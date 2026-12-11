@@ -439,7 +439,7 @@ test('owning an omnibus counts the singles inside it; omnibus-only series count 
     releaseDate: n === 3 ? '2027-02-01' : null,
   }));
   const t = seriesTotals(only, today);
-  assert.equal(totalsLine(t), 'Owned 1 of 2 · 1 missing · latest omnibus 2 (next: omnibus 3, Feb 1, 2027)');
+  assert.equal(totalsLine(t), 'Owned 1 of 2 · 1 missing · latest vol. 2 (next: vol. 3, Feb 1, 2027)');
 });
 
 import { mergeOmnibuses, wikiEditions } from '../supabase/functions/_shared/volume-parse.ts';

@@ -131,7 +131,8 @@ export function seriesTotals(volumes: VolumeInput[], today: string): SeriesTotal
     readCount: views.filter((v) => v.read).length,
     latestReleased: released.length ? released[released.length - 1].number : null,
     nextVolume: next ? { number: next.number, releaseDate: next.releaseDate ?? null } : null,
-    unitLabel: omnibusUnits ? 'omnibus' : 'vol.',
+    // A main omnibus line that is the shelf unit is numbered like volumes ("Vol. 2").
+    unitLabel: omnibusUnits && views[0].edition !== 'omnibus' ? 'omnibus' : 'vol.',
   };
 }
 

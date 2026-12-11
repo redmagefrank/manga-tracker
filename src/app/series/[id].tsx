@@ -141,8 +141,18 @@ export default function SeriesScreen() {
         id: v.id,
         number: cv.number,
         edition: cv.edition ?? 'standard',
-        label: collected ? (range ?? name) : `Vol. ${cv.number}`,
-        sublabel: collected && range ? name : null,
+        // When 2-in-1s etc. are the shelf unit (Vinland Saga), they carry the publisher's own
+        // numbering, "Vol. 2", with the Japanese volumes inside as the second line.
+        label: !collected || (cv.unit && cv.edition === 'omnibus') ? `Vol. ${cv.number}` : (range ?? name),
+        sublabel:
+          collected && cv.unit && cv.edition === 'omnibus'
+            ? cv.coversFrom != null
+              ? `Japanese vols. ${cv.coversFrom}–${cv.coversTo}`
+              : null
+            : collected && range
+              ? name
+              : null,
+        coverKind: cv.unit && cv.edition === 'omnibus' ? 'Vol.' : undefined,
         state: cv.state,
         viaOmnibus: cv.viaOmnibus,
         read: cv.read,

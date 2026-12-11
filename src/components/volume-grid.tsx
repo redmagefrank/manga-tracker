@@ -22,6 +22,8 @@ export type GridVolume = {
   read: boolean;
   wishlist: boolean;
   preordered: boolean;
+  /** Word on the numbered stand-in tile; defaults to "Vol." or the edition's name. */
+  coverKind?: string;
   /** Cover images to try, best first. */
   covers: string[];
   /** Release date shown on upcoming volumes, e.g. "Mar 3, 2027". */
@@ -196,7 +198,7 @@ export function VolumeGrid({
                 <VolumeCover
                   sources={v.covers}
                   number={v.number}
-                  kind={isCollected(v.edition) ? (EDITION_LABEL[v.edition] ?? 'Edition') : 'Vol.'}
+                  kind={v.coverKind ?? (isCollected(v.edition) ? (EDITION_LABEL[v.edition] ?? 'Edition') : 'Vol.')}
                   color={theme.backgroundSelected}
                   dim={v.state !== 'owned'}
                 />
