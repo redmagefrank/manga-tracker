@@ -185,7 +185,7 @@ Success is `Phone notification sent to 1 phone(s)`, and a **[Test]** notificatio
 | `src/components/typeahead.tsx` | Search box with suggestions dropdown |
 | `supabase/functions/` | The new-volume alert job and the volume lookup code it shares with the app |
 | `scripts/setup-alerts.ps1`, `scripts/test-alert.ps1` | Email alert setup, and a test alert (Windows PowerShell) |
-| `scripts/build-android.ps1`, `eas.json`, `.easignore` | Android build with Expo's cloud service (`.easignore` lets `.env.local` and `google-services.json` into the build) |
+| `scripts/build-android.ps1`, `eas.json`, `.easignore` | Android build with Expo's cloud service. The script uploads the folder without Git (`EAS_NO_VCS`), and `.easignore` lets `.env.local` and `google-services.json` into the build |
 | `src/lib/push.native.ts` | Phone notifications: permission, saving the phone's token, opening a tapped alert |
 | `supabase/migrations/` | Database schema, row-level security and the totals view |
 | `tests/` | Unit tests (Node test runner) |

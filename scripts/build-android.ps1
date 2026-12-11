@@ -13,6 +13,16 @@ Set-Location (Split-Path -Parent $PSScriptRoot)
 
 $PackageName = 'com.redmagefrank.mangatracker'
 
+# Pick up programs installed since this window was opened (for example Git), without
+# needing a new PowerShell window.
+$env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+
+# Upload the project folder as it is, using .easignore for what to leave out, instead of
+# going through Git. That way the build gets .env.local and google-services.json (which
+# stay out of Git), and works even where Git isn't installed.
+$env:EAS_NO_VCS = '1'
+$env:EAS_PROJECT_ROOT = (Get-Location).Path
+
 function Step($text) { Write-Host ''; Write-Host "== $text" -ForegroundColor Cyan }
 function Ok($text) { Write-Host "   OK: $text" -ForegroundColor Green }
 function Fail($text) { Write-Host ''; Write-Host "Stopped: $text" -ForegroundColor Red; exit 1 }
