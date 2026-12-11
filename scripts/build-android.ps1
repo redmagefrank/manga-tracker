@@ -97,29 +97,33 @@ $owner = $app.expo.owner
 if (-not $owner) { $owner = ((& npx --yes eas-cli@latest whoami) | Select-Object -First 1).Trim() }
 Ok "project linked (ID $($app.expo.extra.eas.projectId))"
 
-if (-not $BuildOnly) {
-  # --- 6. Firebase key for notifications --------------------------------------------
-  Step '6/7  Giving Expo your Firebase key, so it can deliver notifications'
-  Write-Host '   The Expo credentials page is opening. There:'
-  Write-Host "     1. Under Android, click 'Add application identifier', type $PackageName, click Save."
-  Write-Host '        (Skip if it is already listed; click it instead.)'
-  Write-Host "     2. Under 'FCM V1 service account key', click 'Add a service account key'."
-  Write-Host '     3. Upload the private key file you downloaded from Firebase (a .json file with'
-  Write-Host "        'firebase-adminsdk' in its name), then click Save."
-  Start-Process "https://expo.dev/accounts/$owner/projects/manga-tracker/credentials"
-  Read-Host '   Press Enter here once the key shows as added' | Out-Null
-  Ok 'notification key added'
-}
-
-# --- 7. Build -----------------------------------------------------------------------
-Step '7/7  Building the app in the cloud (usually 10 to 20 minutes)'
+# --- 6. Build -----------------------------------------------------------------------
+Step '6/7  Building the app in the cloud (usually 10 to 20 minutes)'
 Write-Host '   If it asks to generate a new Android Keystore, press Enter (Yes). That is the app''s'
 Write-Host '   signing key; Expo keeps it for you.'
 & npx --yes eas-cli@latest build --platform android --profile phone
 Check 'the build failed. The link above shows the build log; copy the red text and send it to Claude.'
 
+if (-not $BuildOnly) {
+  # --- 7. Firebase key for notifications --------------------------------------------
+  # Done after the build: the build creates the app's entry on expo.dev (with its signing
+  # key), and the notification key is only needed when notifications are sent.
+  Step '7/7  Giving Expo your Firebase key, so it can deliver notifications'
+  Write-Host '   Your Expo project''s Credentials page is opening. There:'
+  Write-Host "     1. Under Android, click $PackageName (the build just added it)."
+  Write-Host "     2. Under 'FCM V1 service account key', click 'Add a service account key'."
+  Write-Host '     3. Upload the private key file from Firebase (a .json file in Downloads with'
+  Write-Host "        'firebase-adminsdk' in its name), then click Save."
+  Write-Host '   If a "Choose Android upload keystore" form appears instead, close it: you clicked'
+  Write-Host '   "Add application identifier". Click the existing identifier instead.'
+  Start-Process "https://expo.dev/accounts/$owner/projects/manga-tracker/credentials"
+  Read-Host '   Press Enter here once the key shows as added' | Out-Null
+  Ok 'notification key added'
+}
+
 Write-Host ''
 Write-Host 'Done. To install it:' -ForegroundColor Green
-Write-Host '   Point your phone''s camera at the QR code above (or open the link on your phone),'
-Write-Host '   tap Download, then Install. If Android asks, allow installing apps from your browser.'
+Write-Host '   Point your phone''s camera at the QR code from step 6 (scroll up), or open'
+Write-Host '   expo.dev on your phone and go to the manga-tracker project, then Builds.'
+Write-Host '   Tap Download (or Install), then Install. If Android asks, allow installing apps from your browser.'
 Write-Host '   Open Manga Tracker, sign in, and tap Allow when it asks about notifications.'

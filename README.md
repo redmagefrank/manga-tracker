@@ -159,8 +159,8 @@ It works through seven steps with a green `OK:` after each:
 - **Alert job:** it updates the alert job so it also notifies phones.
 - **Expo sign-in:** type your Expo username or email, then your password.
 - **Expo project:** if it asks to create a project, press Enter.
-- **Firebase key:** it opens your Expo project's **Credentials** page. Click **Add application identifier**, type `com.redmagefrank.mangatracker`, and save. Then, under **FCM V1 service account key**, click **Add a service account key**, upload the `firebase-adminsdk` file from Downloads, and save. Back in PowerShell, press Enter.
-- **Build:** if it asks to generate a new Android Keystore, press Enter. The build runs on Expo's computers (10 to 20 minutes; the free plan can queue a little first). It ends with a QR code and a link.
+- **Build:** if it asks to generate a new Android Keystore, press Enter (that's the app's signing key; Expo keeps it). The build runs on Expo's computers (10 to 20 minutes; the free plan can queue a little first). It ends with a QR code and a link.
+- **Firebase key:** it opens your Expo project's **Credentials** page. Under **Android**, click `com.redmagefrank.mangatracker` (the build just created it). Under **FCM V1 service account key**, click **Add a service account key**, upload the `firebase-adminsdk` file from Downloads, and click **Save**. Don't use **Add application identifier**: that opens a keystore form you don't need. Back in PowerShell, press Enter.
 
 **4. Install it.** Point the phone's camera at the QR code (or open the link on the phone), tap **Download**, then open the file and tap **Install**. If Android asks, allow your browser to install apps; if Play Protect warns about an unknown app, tap **Install anyway** (it's your own build). Open **Manga Tracker**, sign in, and tap **Allow** for notifications. The bottom of the home screen then says *Phone notifications are on for new volumes*.
 
