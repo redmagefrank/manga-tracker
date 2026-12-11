@@ -1,0 +1,230 @@
+// New-volume alerts, run on a schedule (see README):
+//   mode "refresh": re-checks the English volume lists of the followed series that are due,
+//                   and records new announcements and releases as pending alerts.
+//   mode "send":    emails each person one digest of their pending alerts.
+//   mode "all":     both (the default; handy for a manual run).
+// Add ?dry_run=1 to see what would happen without saving or sending anything.
+//
+// Secrets (supabase secrets set ...): ALERTS_SECRET (required, sent by the scheduler in the
+// x-alerts-secret header), RESEND_API_KEY (to send email), ALERTS_FROM (sender, default
+// Resend's test sender), ALERTS_TO (optional: send every digest to this address instead of
+// the account email), GOOGLE_BOOKS_API_KEY (optional extra volume source).
+// SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
+
+import { createClient } from 'npm:@supabase/supabase-js@2';
+
+import { alertEvents, digestEmail, type AlertFollow, type AlertVolume, type DigestItem } from '../_shared/alerts.ts';
+import { syncEnglishVolumes } from '../_shared/volume-lookup.ts';
+
+const env = (k: string) => Deno.env.get(k) ?? '';
+const REFRESH_AFTER_HOURS = 72; // announcements come weeks ahead, so every few days is plenty
+const DEFAULT_BATCH = 8; // series refreshed per run; each takes a dozen or so requests
+
+type Summary = Record<string, unknown>;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Client = ReturnType<typeof createClient<any>>;
+
+function today(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+async function refresh(db: Client, batch: number, dry: boolean, summary: Summary) {
+  const { data: follows, error } = await db
+    .from('user_series')
+    .select('user_id, series_id, alerts_enabled, alerts_baselined_at, series(*)')
+    .eq('alerts_enabled', true);
+  if (error) throw new Error(error.message);
+  type Row = AlertFollow & { series: Record<string, unknown> & { id: string; volumes_synced_at: string | null } };
+  const rows = (follows ?? []) as unknown as Row[];
+  summary.followed = rows.length;
+
+  // Refresh the series whose lists are oldest, a few per run.
+  const series = new Map(rows.map((r) => [r.series_id, r.series]));
+  const due = [...series.values()]
+    .filter((s) => !s.volumes_synced_at || Date.now() - Date.parse(s.volumes_synced_at) > REFRESH_AFTER_HOURS * 3600e3)
+    .sort((a, b) => (a.volumes_synced_at ?? '').localeCompare(b.volumes_synced_at ?? ''))
+    .slice(0, batch);
+  const refreshed: string[] = [];
+  const failed: string[] = [];
+  for (const s of due) {
+    const title = String(s.title_display);
+    if (dry) {
+      refreshed.push(title);
+      continue;
+    }
+    try {
+      const { data: titles } = await db.from('series_titles').select('title').eq('series_id', s.id);
+      await syncEnglishVolumes(
+        db,
+        s as never,
+        (titles ?? []).map((t: { title: string }) => t.title),
+        {
+          googleKey: env('GOOGLE_BOOKS_API_KEY'),
+          googlePages: 2,
+        },
+      );
+      refreshed.push(title);
+    } catch (e) {
+      failed.push(`${title}: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+  summary.refreshed = refreshed;
+  if (failed.length) summary.failed = failed;
+
+  // Record what's new for each person.
+  const ids = [...series.keys()];
+  if (!ids.length) return;
+  const { data: vols, error: vErr } = await db
+    .from('volumes')
+    .select('id, series_id, number, edition, release_date')
+    .in('series_id', ids);
+  if (vErr) throw new Error(vErr.message);
+  const users = [...new Set(rows.map((r) => r.user_id))];
+  const { data: seen, error: sErr } = await db
+    .from('volume_alerts')
+    .select('user_id, volume_id, kind')
+    .in('user_id', users);
+  if (sErr) throw new Error(sErr.message);
+  const known = new Set(
+    (seen ?? []).map(
+      (a: { user_id: string; volume_id: string; kind: string }) => `${a.user_id}|${a.volume_id}|${a.kind}`,
+    ),
+  );
+  const events = alertEvents(rows, (vols ?? []) as AlertVolume[], known, today());
+  summary.newAlerts = events.filter((e) => e.notify).length;
+  summary.recordedQuietly = events.filter((e) => !e.notify).length;
+  if (dry) return;
+  for (let i = 0; i < events.length; i += 500) {
+    const { error: iErr } = await db
+      .from('volume_alerts')
+      .upsert(events.slice(i, i + 500), { onConflict: 'user_id,volume_id,kind', ignoreDuplicates: true });
+    if (iErr) throw new Error(iErr.message);
+  }
+  for (const r of rows.filter((r) => !r.alerts_baselined_at)) {
+    await db
+      .from('user_series')
+      .update({ alerts_baselined_at: new Date().toISOString() })
+      .eq('user_id', r.user_id)
+      .eq('series_id', r.series_id);
+  }
+}
+
+async function send(db: Client, dry: boolean, summary: Summary) {
+  const { data: pending, error } = await db
+    .from('volume_alerts')
+    .select(
+      'user_id, volume_id, kind, volumes(number, edition, release_date, date_approximate, covers_from, covers_to, series(title_display))',
+    )
+    .eq('notify', true)
+    .is('sent_at', null);
+  if (error) throw new Error(error.message);
+  type Pending = {
+    user_id: string;
+    volume_id: string;
+    kind: 'announced' | 'released';
+    volumes: {
+      number: number;
+      edition: string;
+      release_date: string | null;
+      date_approximate: boolean;
+      covers_from: number | null;
+      covers_to: number | null;
+      series: { title_display: string };
+    };
+  };
+  const byUser = new Map<string, Pending[]>();
+  for (const p of (pending ?? []) as unknown as Pending[]) byUser.set(p.user_id, [...(byUser.get(p.user_id) ?? []), p]);
+
+  const sent: Summary[] = [];
+  for (const [userId, items] of byUser) {
+    const { data: flags } = await db
+      .from('user_volumes')
+      .select('volume_id, owned, preordered')
+      .eq('user_id', userId)
+      .in(
+        'volume_id',
+        items.map((i) => i.volume_id),
+      );
+    const flag = new Map(
+      (flags ?? []).map((f: { volume_id: string; owned: boolean; preordered: boolean }) => [f.volume_id, f]),
+    );
+    const digest: DigestItem[] = items.map((i) => ({
+      kind: i.kind,
+      seriesTitle: i.volumes.series.title_display,
+      number: i.volumes.number,
+      edition: i.volumes.edition,
+      releaseDate: i.volumes.release_date,
+      dateApproximate: i.volumes.date_approximate,
+      coversFrom: i.volumes.covers_from,
+      coversTo: i.volumes.covers_to,
+      owned: flag.get(i.volume_id)?.owned,
+      preordered: flag.get(i.volume_id)?.preordered,
+    }));
+    const email = digestEmail(digest);
+    let to = env('ALERTS_TO');
+    if (!to) {
+      const { data } = await db.auth.admin.getUserById(userId);
+      to = data?.user?.email ?? '';
+    }
+    const entry: Summary = {
+      to: to ? to.replace(/^(.).*@/, '$1…@') : null,
+      subject: email.subject,
+      items: digest.length,
+    };
+    if (dry || !to) {
+      entry.text = email.text;
+      if (!to) entry.skipped = 'no email address';
+      sent.push(entry);
+      continue;
+    }
+    if (!env('RESEND_API_KEY')) throw new Error('Set the RESEND_API_KEY secret to send alert emails.');
+    const res = await fetch(env('RESEND_API_URL') || 'https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env('RESEND_API_KEY')}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from: env('ALERTS_FROM') || 'Manga Tracker <onboarding@resend.dev>',
+        to: [to],
+        subject: email.subject,
+        html: email.html,
+        text: email.text,
+      }),
+    });
+    if (!res.ok) {
+      entry.error = `Email failed (${res.status}): ${(await res.text()).slice(0, 300)}`;
+      sent.push(entry);
+      continue; // left pending: retried on the next send
+    }
+    const now = new Date().toISOString();
+    for (const i of items) {
+      await db
+        .from('volume_alerts')
+        .update({ sent_at: now })
+        .eq('user_id', userId)
+        .eq('volume_id', i.volume_id)
+        .eq('kind', i.kind);
+    }
+    sent.push(entry);
+  }
+  summary.emails = sent;
+}
+
+Deno.serve(async (req) => {
+  if (!env('ALERTS_SECRET') || req.headers.get('x-alerts-secret') !== env('ALERTS_SECRET')) {
+    return new Response('Forbidden', { status: 403 });
+  }
+  const url = new URL(req.url);
+  const body = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
+  const mode = String(url.searchParams.get('mode') ?? body.mode ?? 'all');
+  const dry = url.searchParams.has('dry_run') || Boolean(body.dry_run);
+  const batch = Number(url.searchParams.get('batch') ?? body.batch ?? DEFAULT_BATCH);
+  const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
+  const summary: Summary = { mode, dry_run: dry };
+  try {
+    if (mode === 'refresh' || mode === 'all') await refresh(db, batch, dry, summary);
+    if (mode === 'send' || mode === 'all') await send(db, dry, summary);
+    return Response.json(summary);
+  } catch (e) {
+    summary.error = e instanceof Error ? e.message : String(e);
+    return Response.json(summary, { status: 500 });
+  }
+});

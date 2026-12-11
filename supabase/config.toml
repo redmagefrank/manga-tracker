@@ -1,0 +1,6 @@
+# Minimal Supabase CLI settings, used by `npx supabase functions deploy`.
+project_id = "manga-tracker"
+
+[functions.volume-alerts]
+# Called by the scheduler with its own secret header, not a user sign-in.
+verify_jwt = false

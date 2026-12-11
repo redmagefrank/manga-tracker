@@ -1,29 +1,142 @@
-{"source":"https://openlibrary.org/search.json?q=yuyu%20hakusho&fields=title,subtitle,publish_date,isbn,language&limit=200 (2026-12-11, trimmed ISBN lists)","docs":[
-{"isbn":["9781569319048","9781591163626","9784088712734","9788484494881"],"language":["fre","spa","jpn","eng","chi"],"publish_date":["November 12, 2003","2003","1992","May 2003"],"title":"YuYu Hakusho, Vol. 1"},
-{"isbn":["9781591160823","9781417654697","9784088712741"],"language":["eng","spa","fre"],"publish_date":["June 1991","November 2003","November 19, 2003"],"title":"YuYu Hakusho, Vol. 2"},
-{"isbn":["9788418837678"],"language":["spa"],"publish_date":["2021-08"],"title":"Yuyu Hakusho"},
-{"isbn":["9784088712758","9781591161837","9781417654703"],"language":["eng","spa","chi","fre"],"publish_date":["1992","February 2004","February 18, 2004"],"title":"YuYu Hakusho, Vol. 3"},
-{"isbn":["9781417770526","9781421506951","9784088715162"],"language":["fre","eng","spa"],"publish_date":["August 1, 2006","2006","August 5, 1998"],"title":"Yu Yu Hakusho 10"},
-{"isbn":["9788484495338","9784088712796","9781591168126"],"language":["fre","eng","spa"],"publish_date":["May 31, 2005","January 2005"],"title":"YuYu Hakusho, Vol. 7"},
-{"isbn":["9784088715186","9781421511184","9781435209145"],"language":["eng","spa","fre"],"publish_date":["June 1993","May 1, 2007"],"title":"YuYu Hakusho, Vol. 12"},
-{"isbn":["9781417654710","9784088712765","9781591163251"],"language":["fre","spa","jpn","eng"],"publish_date":["November 1991","June 16, 2004"],"title":"YuYu Hakusho, Vol. 4"},
-{"isbn":["9782871292159","9781421506968","9784088715179"],"language":["fre","eng","chi","spa"],"publish_date":["2006","January 6, 1999","December 5, 2006"],"title":"Yu Yu Hakusho 11"},
-{"isbn":["9781591165217","9784088712772"],"language":["eng","spa","fre"],"publish_date":["October 12, 2004","September 2004"],"title":"YuYu Hakusho, Vol. 5"},
-{"isbn":["9781421502786","9784088715155"],"language":["eng","fre"],"publish_date":["2006","April 4, 2006","May 5, 1998"],"title":"YuYu Hakusho, Vol. 9"},
-{"isbn":["9789573407843","9781421515168","9784088715216"],"language":["eng","spa","fre","chi"],"publish_date":["2008","July 1, 2008","1994"],"title":"Yu Yu Hakusho 15"},
-{"isbn":["9781591166689","9784088712789"],"language":["eng","fre"],"publish_date":["2005","June 1992","February 2, 2005"],"title":"YuYu Hakusho, Vol. 6"},
-{"isbn":["9784088715223","9781421515175"],"language":["eng","spa","fre"],"publish_date":["2008","March 1994"],"title":"Yu Yu Hakusho 16"},
-{"isbn":["9781421511191","9784088715193"],"language":["eng","spa","fre"],"publish_date":["October 2, 2007","February 16, 1999"],"title":"Yu Yu Hakusho 13"},
-{"isbn":["9782871292180","9784088715209","9781421511207"],"language":["eng","fre"],"publish_date":["October 1993","January 29, 2008"],"title":"YuYu Hakusho, Vol. 14"},
-{"isbn":["9782871292494","9784088715254","9781421524504"],"language":["fre","spa","jpn","eng","chi"],"publish_date":["1995","1993","2010"],"title":"YuYu Hakusho, Vol. 19"},
-{"isbn":["9789573407874","9781421524498","9784088715247"],"language":["fre","spa","jpn","eng","chi"],"publish_date":["September 1994","2009","1994"],"title":"Yuyu Hakusho, Vol. 18"},
-{"isbn":["9784088715230","9781421524481"],"language":["eng","spa","fre","jpn"],"publish_date":["August 12, 1999","2005","2009"],"title":"YuYu Hakusho, Vol. 17"},
-{"isbn":["9781417770496","9784088712802","9781421500263"],"language":["spa","fre","eng"],"publish_date":["2006","September 1992","October 10, 2005"],"title":"Yu Yu Hakusho 8"},
-{"isbn":["9784086191920"],"title":"Yūyū Hakusho"},
-{"isbn":["9781417770335","9788484495321"],"language":["eng","spa"],"publish_date":["January 2004","2005"],"title":"YuYu Hakusho, Volume 6"},
-{"isbn":["9788419383440"],"title":"Yu Yu Hakusho 09"},
-{"isbn":["9788419673633"],"publish_date":["Jan 25, 2023"],"title":"Yu Yu Hakusho Edición Kanzenban 11"},
-{"isbn":["9798513803300"],"language":["eng"],"publish_date":["2021"],"title":"Yu Yu Hakusho Coloring Book"},
-{"isbn":["9781591162117"],"language":["eng"],"publish_date":["November 2003"],"title":"Shonen Jump Graphic Novels Power Pack, Vol. 1"},
-{"isbn":["9780761545101"],"language":["eng"],"publish_date":["December 9, 2003"],"title":"Yu-Yu Hakusho"}
-]}
+{
+  "source": "https://openlibrary.org/search.json?q=yuyu%20hakusho&fields=title,subtitle,publish_date,isbn,language&limit=200 (2026-12-11, trimmed ISBN lists)",
+  "docs": [
+    {
+      "isbn": ["9781569319048", "9781591163626", "9784088712734", "9788484494881"],
+      "language": ["fre", "spa", "jpn", "eng", "chi"],
+      "publish_date": ["November 12, 2003", "2003", "1992", "May 2003"],
+      "title": "YuYu Hakusho, Vol. 1"
+    },
+    {
+      "isbn": ["9781591160823", "9781417654697", "9784088712741"],
+      "language": ["eng", "spa", "fre"],
+      "publish_date": ["June 1991", "November 2003", "November 19, 2003"],
+      "title": "YuYu Hakusho, Vol. 2"
+    },
+    { "isbn": ["9788418837678"], "language": ["spa"], "publish_date": ["2021-08"], "title": "Yuyu Hakusho" },
+    {
+      "isbn": ["9784088712758", "9781591161837", "9781417654703"],
+      "language": ["eng", "spa", "chi", "fre"],
+      "publish_date": ["1992", "February 2004", "February 18, 2004"],
+      "title": "YuYu Hakusho, Vol. 3"
+    },
+    {
+      "isbn": ["9781417770526", "9781421506951", "9784088715162"],
+      "language": ["fre", "eng", "spa"],
+      "publish_date": ["August 1, 2006", "2006", "August 5, 1998"],
+      "title": "Yu Yu Hakusho 10"
+    },
+    {
+      "isbn": ["9788484495338", "9784088712796", "9781591168126"],
+      "language": ["fre", "eng", "spa"],
+      "publish_date": ["May 31, 2005", "January 2005"],
+      "title": "YuYu Hakusho, Vol. 7"
+    },
+    {
+      "isbn": ["9784088715186", "9781421511184", "9781435209145"],
+      "language": ["eng", "spa", "fre"],
+      "publish_date": ["June 1993", "May 1, 2007"],
+      "title": "YuYu Hakusho, Vol. 12"
+    },
+    {
+      "isbn": ["9781417654710", "9784088712765", "9781591163251"],
+      "language": ["fre", "spa", "jpn", "eng"],
+      "publish_date": ["November 1991", "June 16, 2004"],
+      "title": "YuYu Hakusho, Vol. 4"
+    },
+    {
+      "isbn": ["9782871292159", "9781421506968", "9784088715179"],
+      "language": ["fre", "eng", "chi", "spa"],
+      "publish_date": ["2006", "January 6, 1999", "December 5, 2006"],
+      "title": "Yu Yu Hakusho 11"
+    },
+    {
+      "isbn": ["9781591165217", "9784088712772"],
+      "language": ["eng", "spa", "fre"],
+      "publish_date": ["October 12, 2004", "September 2004"],
+      "title": "YuYu Hakusho, Vol. 5"
+    },
+    {
+      "isbn": ["9781421502786", "9784088715155"],
+      "language": ["eng", "fre"],
+      "publish_date": ["2006", "April 4, 2006", "May 5, 1998"],
+      "title": "YuYu Hakusho, Vol. 9"
+    },
+    {
+      "isbn": ["9789573407843", "9781421515168", "9784088715216"],
+      "language": ["eng", "spa", "fre", "chi"],
+      "publish_date": ["2008", "July 1, 2008", "1994"],
+      "title": "Yu Yu Hakusho 15"
+    },
+    {
+      "isbn": ["9781591166689", "9784088712789"],
+      "language": ["eng", "fre"],
+      "publish_date": ["2005", "June 1992", "February 2, 2005"],
+      "title": "YuYu Hakusho, Vol. 6"
+    },
+    {
+      "isbn": ["9784088715223", "9781421515175"],
+      "language": ["eng", "spa", "fre"],
+      "publish_date": ["2008", "March 1994"],
+      "title": "Yu Yu Hakusho 16"
+    },
+    {
+      "isbn": ["9781421511191", "9784088715193"],
+      "language": ["eng", "spa", "fre"],
+      "publish_date": ["October 2, 2007", "February 16, 1999"],
+      "title": "Yu Yu Hakusho 13"
+    },
+    {
+      "isbn": ["9782871292180", "9784088715209", "9781421511207"],
+      "language": ["eng", "fre"],
+      "publish_date": ["October 1993", "January 29, 2008"],
+      "title": "YuYu Hakusho, Vol. 14"
+    },
+    {
+      "isbn": ["9782871292494", "9784088715254", "9781421524504"],
+      "language": ["fre", "spa", "jpn", "eng", "chi"],
+      "publish_date": ["1995", "1993", "2010"],
+      "title": "YuYu Hakusho, Vol. 19"
+    },
+    {
+      "isbn": ["9789573407874", "9781421524498", "9784088715247"],
+      "language": ["fre", "spa", "jpn", "eng", "chi"],
+      "publish_date": ["September 1994", "2009", "1994"],
+      "title": "Yuyu Hakusho, Vol. 18"
+    },
+    {
+      "isbn": ["9784088715230", "9781421524481"],
+      "language": ["eng", "spa", "fre", "jpn"],
+      "publish_date": ["August 12, 1999", "2005", "2009"],
+      "title": "YuYu Hakusho, Vol. 17"
+    },
+    {
+      "isbn": ["9781417770496", "9784088712802", "9781421500263"],
+      "language": ["spa", "fre", "eng"],
+      "publish_date": ["2006", "September 1992", "October 10, 2005"],
+      "title": "Yu Yu Hakusho 8"
+    },
+    { "isbn": ["9784086191920"], "title": "Yūyū Hakusho" },
+    {
+      "isbn": ["9781417770335", "9788484495321"],
+      "language": ["eng", "spa"],
+      "publish_date": ["January 2004", "2005"],
+      "title": "YuYu Hakusho, Volume 6"
+    },
+    { "isbn": ["9788419383440"], "title": "Yu Yu Hakusho 09" },
+    { "isbn": ["9788419673633"], "publish_date": ["Jan 25, 2023"], "title": "Yu Yu Hakusho Edición Kanzenban 11" },
+    {
+      "isbn": ["9798513803300"],
+      "language": ["eng"],
+      "publish_date": ["2021"],
+      "title": "Yu Yu Hakusho Coloring Book"
+    },
+    {
+      "isbn": ["9781591162117"],
+      "language": ["eng"],
+      "publish_date": ["November 2003"],
+      "title": "Shonen Jump Graphic Novels Power Pack, Vol. 1"
+    },
+    { "isbn": ["9780761545101"], "language": ["eng"], "publish_date": ["December 9, 2003"], "title": "Yu-Yu Hakusho" }
+  ]
+}

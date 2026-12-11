@@ -108,7 +108,7 @@ test('type-ahead ranks exact and prefix matches first, across languages', () => 
   assert.equal(ranked.at(-1)!.score, 0);
 });
 
-import { parseVolumes, splitVolume } from '../src/lib/volume-parse.ts';
+import { parseVolumes, splitVolume } from '../supabase/functions/_shared/volume-parse.ts';
 
 test('volume numbers are read from listing titles', () => {
   assert.deepEqual(splitVolume("Frieren: Beyond Journey's End, Vol. 3"), {
@@ -189,7 +189,7 @@ test('series names containing numbers are not split wrongly', () => {
 });
 
 import { readFileSync } from 'node:fs';
-import { openLibraryDate, openLibraryListings } from '../src/lib/volume-parse.ts';
+import { openLibraryDate, openLibraryListings } from '../supabase/functions/_shared/volume-parse.ts';
 
 test('Sgt. Frog: Open Library listings give volumes 1 to 21 (real data, Dec 2026)', () => {
   const docs = JSON.parse(readFileSync(new URL('./fixtures/openlibrary-sgt-frog.json', import.meta.url), 'utf8'));
@@ -209,7 +209,7 @@ test('Open Library dates', () => {
   assert.equal(openLibraryDate(['2008', 'May 13, 2008']), '2008-05-13');
 });
 
-import { matchKey, searchNames } from '../src/lib/volume-parse.ts';
+import { matchKey, searchNames } from '../supabase/functions/_shared/volume-parse.ts';
 
 test('Yu Yu Hakusho: "YuYu Hakusho, Vol. 17" counts for "Yu Yu Hakusho" (real data, Dec 2026)', () => {
   const { docs } = JSON.parse(
@@ -242,7 +242,7 @@ test('catalogue searches cover respaced and alternate names', () => {
   assert.deepEqual(searchNames(['Sgt. Frog', 'Keroro Gunsou']), ['Sgt. Frog', 'Keroro Gunsou']);
 });
 
-import { parseOmnibuses, wikiDate, wikiTitleMatches, wikiVolumes } from '../src/lib/volume-parse.ts';
+import { parseOmnibuses, wikiDate, wikiTitleMatches, wikiVolumes } from '../supabase/functions/_shared/volume-parse.ts';
 
 // Shaped like the real "List of That Time I Got Reincarnated as a Slime volumes" (Dec 2026):
 // light novels first, then the manga and its spin-offs, each under its own heading.
@@ -442,7 +442,7 @@ test('owning an omnibus counts the singles inside it; omnibus-only series count 
   assert.equal(totalsLine(t), 'Owned 1 of 2 · 1 missing · latest omnibus 2 (next: omnibus 3, Feb 1, 2027)');
 });
 
-import { mergeOmnibuses, wikiEditions } from '../src/lib/volume-parse.ts';
+import { mergeOmnibuses, wikiEditions } from '../supabase/functions/_shared/volume-parse.ts';
 
 test('Wikipedia: volumes sharing one English ISBN are an omnibus (Hokkaido Gals, real layout Dec 2026)', () => {
   const row = (n: number, date: string, isbn: string) =>
@@ -534,4 +534,83 @@ test('collected editions: deluxe hardcovers are their own line (Monster Musume, 
       ['deluxe', 2, null],
     ],
   );
+});
+
+import { alertEvents, digestEmail } from '../supabase/functions/_shared/alerts.ts';
+
+test('alerts: first check records what exists; later checks notify announcements and releases', () => {
+  const today = '2026-12-11';
+  const vols = [
+    { id: 'v1', series_id: 's', number: 1, edition: 'standard', release_date: '2020-01-01' },
+    { id: 'v2', series_id: 's', number: 2, edition: 'standard', release_date: '2027-02-02' },
+    { id: 'box', series_id: 's', number: 1, edition: 'box-set', release_date: '2027-02-02' },
+  ];
+  const fresh = { user_id: 'u', series_id: 's', alerts_enabled: true, alerts_baselined_at: null };
+  const first = alertEvents([fresh], vols, new Set(), today);
+  assert.deepEqual(
+    first.map((e) => [e.volume_id, e.kind, e.notify]),
+    [
+      ['v1', 'released', false],
+      ['v2', 'announced', false],
+    ],
+  );
+  const known = new Set(first.map((e) => `${e.user_id}|${e.volume_id}|${e.kind}`));
+  const armed = { ...fresh, alerts_baselined_at: '2026-12-01T00:00:00Z' };
+  assert.equal(alertEvents([armed], vols, known, today).length, 0);
+  // A new volume is announced, and later vol. 2 comes out.
+  const more = [...vols, { id: 'v3', series_id: 's', number: 3, edition: 'standard', release_date: '2027-05-04' }];
+  assert.deepEqual(
+    alertEvents([armed], more, known, today).map((e) => [e.volume_id, e.kind, e.notify]),
+    [['v3', 'announced', true]],
+  );
+  assert.deepEqual(
+    alertEvents([armed], vols, known, '2027-02-02').map((e) => [e.volume_id, e.kind, e.notify]),
+    [['v2', 'released', true]],
+  );
+  // Old volumes newly found in a catalogue are recorded, not announced as news.
+  const old = [...vols, { id: 'v0', series_id: 's', number: 9, edition: 'standard', release_date: '2019-05-05' }];
+  assert.deepEqual(
+    alertEvents([armed], old, known, today).map((e) => [e.volume_id, e.notify]),
+    [['v0', false]],
+  );
+  assert.equal(alertEvents([{ ...armed, alerts_enabled: false }], more, known, today).length, 0);
+});
+
+test('alerts: digest email', () => {
+  const one = digestEmail([
+    {
+      kind: 'released',
+      seriesTitle: 'Frieren',
+      number: 15,
+      edition: 'standard',
+      releaseDate: '2026-12-08',
+      preordered: true,
+    },
+  ]);
+  assert.equal(one.subject, 'Out now: Frieren, Vol. 15');
+  assert.match(one.text, /Out now\n- Frieren, Vol\. 15, out Dec 8, 2026 \(you preordered it\)/);
+  const many = digestEmail([
+    {
+      kind: 'announced',
+      seriesTitle: 'Monster Musume',
+      number: 2,
+      edition: 'deluxe',
+      releaseDate: '2027-01-26',
+      coversFrom: 4,
+      coversTo: 6,
+    },
+    { kind: 'released', seriesTitle: 'Dandadan', number: 22, edition: 'standard', releaseDate: '2026-12-09' },
+    {
+      kind: 'announced',
+      seriesTitle: 'Sakamoto <Days>',
+      number: 25,
+      edition: 'standard',
+      releaseDate: '2027-03-01',
+      dateApproximate: true,
+    },
+  ]);
+  assert.equal(many.subject, 'New manga volumes: 1 out now, 2 announced');
+  assert.match(many.text, /Monster Musume, Deluxe edition 2 \(vols\. 4–6\), coming Jan 26, 2027/);
+  assert.match(many.text, /Sakamoto <Days>, Vol\. 25, coming Mar 2027/);
+  assert.match(many.html, /Sakamoto &lt;Days&gt;/);
 });

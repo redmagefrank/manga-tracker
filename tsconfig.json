@@ -8,8 +8,12 @@
       ],
       "@/assets/*": [
         "./assets/*"
+      ],
+      "@shared/*": [
+        "./supabase/functions/_shared/*"
       ]
-    }
+    },
+    "allowImportingTsExtensions": true
   },
   "include": [
     "**/*.ts",
@@ -19,6 +23,7 @@
   ],
   "exclude": [
     "tests",
-    "node_modules"
+    "node_modules",
+    "supabase/functions/volume-alerts"
   ]
 }

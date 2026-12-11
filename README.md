@@ -51,6 +51,56 @@ npm run typecheck
 npx expo lint
 ```
 
+
+## New volume alerts (email)
+
+A small server job emails you when a series you follow gets a newly announced English volume, or when one comes out. It runs on Supabase on a schedule, so nothing needs to be hosted and your computer can be off. Each series has a **New volume alerts** switch on its page (on by default). When alerts start for a series, the volumes already listed are noted quietly, so you only hear about news.
+
+One-time setup:
+
+1. **Database:** run `supabase/migrations/20261212010000_volume_alerts.sql` in the Supabase SQL editor (and `20261212000000_omnibus.sql` if you haven't yet).
+2. **Email:** create a free account at [resend.com](https://resend.com) and make an API key. Its test sender (`onboarding@resend.dev`) delivers only to the address you signed up with, which is all you need for yourself. To send from your own address, verify a domain in Resend and set `ALERTS_FROM`.
+3. **Supabase CLI**, from this folder:
+   ```bash
+   npx supabase login
+   npx supabase link --project-ref YOUR-PROJECT-REF
+   npx supabase secrets set ALERTS_SECRET=pick-a-long-random-string RESEND_API_KEY=re_xxx ALERTS_TO=you@example.com
+   npx supabase functions deploy volume-alerts --no-verify-jwt
+   ```
+   `ALERTS_TO` is optional (otherwise the account's sign-in email is used). You can also set `GOOGLE_BOOKS_API_KEY` there for the extra volume source. If the deploy asks for Docker, add `--use-api`.
+4. **Try it** (shows what it would send, changes nothing). In PowerShell:
+   ```powershell
+   Invoke-RestMethod -Method Post -Uri https://YOUR-PROJECT-REF.supabase.co/functions/v1/volume-alerts `
+     -Headers @{ 'x-alerts-secret' = 'pick-a-long-random-string' } -ContentType 'application/json' -Body '{"dry_run": true}'
+   ```
+   The first real run (without `dry_run`) notes what's already listed and sends nothing.
+5. **Schedule it:** in the SQL editor, with your project ref and secret filled in:
+   ```sql
+   create extension if not exists pg_cron;
+   create extension if not exists pg_net;
+
+   -- Every hour: re-check a few followed series and note what's new.
+   select cron.schedule('volume-alerts-refresh', '0 * * * *', $$
+     select net.http_post(
+       url := 'https://YOUR-PROJECT-REF.supabase.co/functions/v1/volume-alerts',
+       headers := jsonb_build_object('Content-Type', 'application/json', 'x-alerts-secret', 'pick-a-long-random-string'),
+       body := '{"mode": "refresh"}'::jsonb,
+       timeout_milliseconds := 300000);
+   $$);
+
+   -- Once a day at 13:00 UTC (8 AM Eastern): email one digest of everything new.
+   select cron.schedule('volume-alerts-send', '0 13 * * *', $$
+     select net.http_post(
+       url := 'https://YOUR-PROJECT-REF.supabase.co/functions/v1/volume-alerts',
+       headers := jsonb_build_object('Content-Type', 'application/json', 'x-alerts-secret', 'pick-a-long-random-string'),
+       body := '{"mode": "send"}'::jsonb,
+       timeout_milliseconds := 300000);
+   $$);
+   ```
+   Change `0 13 * * *` to move the email time (it's in UTC). Each series is re-checked about every three days; release-day emails don't depend on that, since release dates are already known.
+
+Phone notifications will use the same alert records once the Android app exists.
+
 ## Layout
 
 | Path | What it is |
@@ -62,5 +112,6 @@ npx expo lint
 | `src/lib/anilist.ts` | AniList search |
 | `src/lib/volumes.ts`, `src/lib/volume-parse.ts`, `src/lib/wikipedia.ts` | English volume and omnibus import (Wikipedia, Google Books, Open Library) |
 | `src/components/typeahead.tsx` | Search box with suggestions dropdown |
+| `supabase/functions/` | The new-volume alert job and the volume lookup code it shares with the app |
 | `supabase/migrations/` | Database schema, row-level security and the totals view |
 | `tests/` | Unit tests (Node test runner) |

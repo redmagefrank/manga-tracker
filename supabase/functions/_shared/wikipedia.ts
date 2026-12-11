@@ -9,7 +9,7 @@ import {
   wikiTitleMatches,
   type ParsedOmnibus,
   type ParsedVolume,
-} from './volume-parse';
+} from './volume-parse.ts';
 
 const API = 'https://en.wikipedia.org/w/api.php';
 

@@ -259,6 +259,16 @@ export default function SeriesScreen() {
                 />
               ))}
             </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flexWrap: 'wrap' }}>
+              <Chip
+                label={follow.alerts_enabled ? '✓ New volume alerts on' : 'New volume alerts off'}
+                selected={follow.alerts_enabled}
+                onPress={() => run('alerts', () => updateFollow(series.id, { alerts_enabled: !follow.alerts_enabled }))}
+              />
+              <T size={12} secondary style={{ flexShrink: 1 }}>
+                Email when a new English volume is announced or comes out.
+              </T>
+            </View>
           </Card>
 
           {/* Physical collection */}
