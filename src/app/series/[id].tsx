@@ -80,7 +80,7 @@ export default function SeriesScreen() {
       setBusy('sync');
       setSyncMessage(auto ? 'Looking up English volumes…' : null);
       try {
-        const r = await syncEnglishVolumes(detail.series);
+        const r = await syncEnglishVolumes(detail.series, detail.titles);
         setSyncMessage(
           r.found === 0
             ? null

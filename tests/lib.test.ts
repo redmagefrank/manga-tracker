@@ -91,7 +91,7 @@ test('volume ranges parse', () => {
 
 test('type-ahead ranks exact and prefix matches first, across languages', () => {
   const items = [
-    { id: 'ln', names: ['Frieren: Beyond Journey\'s End (Novel)', 'Sousou no Frieren'] },
+    { id: 'ln', names: ["Frieren: Beyond Journey's End (Novel)", 'Sousou no Frieren'] },
     { id: 'other', names: ['Spy x Family', 'SPY×FAMILY'] },
     { id: 'apothecary', names: ['The Apothecary Diaries', 'Kusuriya no Hitorigoto', '薬屋のひとりごと'] },
     { id: 'frieren', names: ['Frieren', 'Sousou no Frieren', '葬送のフリーレン'] },
@@ -111,7 +111,10 @@ test('type-ahead ranks exact and prefix matches first, across languages', () => 
 import { parseVolumes, splitVolume } from '../src/lib/volume-parse.ts';
 
 test('volume numbers are read from listing titles', () => {
-  assert.deepEqual(splitVolume("Frieren: Beyond Journey's End, Vol. 3"), { base: "Frieren: Beyond Journey's End", number: 3 });
+  assert.deepEqual(splitVolume("Frieren: Beyond Journey's End, Vol. 3"), {
+    base: "Frieren: Beyond Journey's End",
+    number: 3,
+  });
   assert.deepEqual(splitVolume('The Apothecary Diaries 07 (Manga)'), { base: 'The Apothecary Diaries', number: 7 });
   assert.equal(splitVolume('One Piece, Volume 105')?.number, 105);
   assert.equal(splitVolume('Chainsaw Man, Vol. 1').number, 1);
@@ -120,8 +123,18 @@ test('volume numbers are read from listing titles', () => {
 test('English volumes are parsed, de-duplicated and gaps filled', () => {
   const vols = parseVolumes(
     [
-      { title: "Frieren: Beyond Journey's End, Vol. 1", language: 'en', publishedDate: '2021-11-09', isbn13: '9781974725762' },
-      { title: "Frieren: Beyond Journey's End, Vol. 1", language: 'en', publishedDate: '2021', isbn13: '9781974728954' }, // ebook
+      {
+        title: "Frieren: Beyond Journey's End, Vol. 1",
+        language: 'en',
+        publishedDate: '2021-11-09',
+        isbn13: '9781974725762',
+      },
+      {
+        title: "Frieren: Beyond Journey's End, Vol. 1",
+        language: 'en',
+        publishedDate: '2021',
+        isbn13: '9781974728954',
+      }, // ebook
       { title: "Frieren: Beyond Journey's End", subtitle: 'Vol. 2', language: 'en', publishedDate: '2022-01-11' },
       { title: "Frieren: Beyond Journey's End, Vol. 4", language: 'en', publishedDate: '2022-05-10' },
       { title: "Frieren: Beyond Journey's End, Vol. 14", language: 'en', publishedDate: '2027-03-03' },
@@ -131,7 +144,10 @@ test('English volumes are parsed, de-duplicated and gaps filled', () => {
     ],
     ["Frieren: Beyond Journey's End", 'Sousou no Frieren'],
   );
-  assert.deepEqual(vols.map((v) => v.number), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+  assert.deepEqual(
+    vols.map((v) => v.number),
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+  );
   assert.equal(vols[0].releaseDate, '2021-11-09');
   assert.equal(vols[0].isbn, '9781974725762');
   assert.equal(vols[2].inferred, true);
@@ -163,14 +179,13 @@ test('publisher title styles all parse to the same series', () => {
 
 test('series names containing numbers are not split wrongly', () => {
   const vols = parseVolumes(
-    [
-      { title: 'Mob Psycho 100, Vol. 2' },
-      { title: 'Mob Psycho 100' },
-      { title: 'Kaiju No. 8, Vol. 3' },
-    ],
+    [{ title: 'Mob Psycho 100, Vol. 2' }, { title: 'Mob Psycho 100' }, { title: 'Kaiju No. 8, Vol. 3' }],
     ['Mob Psycho 100', 'Kaiju No. 8'],
   );
-  assert.deepEqual(vols.filter((v) => !v.inferred).map((v) => v.number), [2, 3]);
+  assert.deepEqual(
+    vols.filter((v) => !v.inferred).map((v) => v.number),
+    [2, 3],
+  );
 });
 
 import { readFileSync } from 'node:fs';
@@ -179,7 +194,10 @@ import { openLibraryDate, openLibraryListings } from '../src/lib/volume-parse.ts
 test('Sgt. Frog: Open Library listings give volumes 1 to 21 (real data, Dec 2026)', () => {
   const docs = JSON.parse(readFileSync(new URL('./fixtures/openlibrary-sgt-frog.json', import.meta.url), 'utf8'));
   const vols = parseVolumes(openLibraryListings(docs), ['Sgt. Frog', 'Keroro Gunsou']);
-  assert.deepEqual(vols.map((v) => v.number), Array.from({ length: 21 }, (_, i) => i + 1));
+  assert.deepEqual(
+    vols.map((v) => v.number),
+    Array.from({ length: 21 }, (_, i) => i + 1),
+  );
   assert.equal(vols.filter((v) => v.inferred).length, 0);
   assert.equal(vols.find((v) => v.number === 20)!.releaseDate, '2010-11-30');
   assert.equal(vols.find((v) => v.number === 21)!.releaseDate, '2011-11-09');
@@ -189,4 +207,37 @@ test('Open Library dates', () => {
   assert.equal(openLibraryDate(['Nov 30, 2010']), '2010-11-30');
   assert.equal(openLibraryDate(['May 2004']), '2004-05');
   assert.equal(openLibraryDate(['2008', 'May 13, 2008']), '2008-05-13');
+});
+
+import { matchKey, searchNames } from '../src/lib/volume-parse.ts';
+
+test('Yu Yu Hakusho: "YuYu Hakusho, Vol. 17" counts for "Yu Yu Hakusho" (real data, Dec 2026)', () => {
+  const { docs } = JSON.parse(
+    readFileSync(new URL('./fixtures/openlibrary-yuyu-hakusho.json', import.meta.url), 'utf8'),
+  );
+  const vols = parseVolumes(openLibraryListings(docs), ['Yu Yu Hakusho']);
+  assert.deepEqual(
+    vols.map((v) => v.number),
+    Array.from({ length: 19 }, (_, i) => i + 1),
+  );
+  assert.equal(vols.filter((v) => v.inferred).length, 0);
+  assert.ok(vols.every((v) => !v.isbn || /^97(80|81|98)/.test(v.isbn)));
+  // The romaji name with long vowels finds the same volumes.
+  assert.equal(parseVolumes(openLibraryListings(docs), ['Yuu☆Yuu☆Hakusho']).length, 19);
+});
+
+test('series names match regardless of spacing and hyphens', () => {
+  assert.equal(matchKey('YuYu Hakusho'), matchKey('Yu Yu Hakusho'));
+  assert.equal(matchKey('Yu-Yu Hakusho'), matchKey('Yu Yu Hakusho'));
+  assert.notEqual(matchKey('Frieren Prelude'), matchKey('Frieren'));
+});
+
+test('catalogue searches cover respaced and alternate names', () => {
+  assert.deepEqual(searchNames(['Yu Yu Hakusho', 'Yu Yu Hakusho', 'Yuu☆Yuu☆Hakusho', '幽☆遊☆白書']), [
+    'Yu Yu Hakusho',
+    'Yuyu Hakusho',
+    'Yuu☆Yuu☆Hakusho',
+    'Yuuyuu Hakusho',
+  ]);
+  assert.deepEqual(searchNames(['Sgt. Frog', 'Keroro Gunsou']), ['Sgt. Frog', 'Keroro Gunsou']);
 });
