@@ -2,7 +2,10 @@
 
 /** Google Books thumbnails: force https and drop the page-curl effect. */
 export function cleanGoogleCover(url: string): string {
-  return url.replace(/^http:/, 'https:').replace(/&edge=curl/g, '').replace(/zoom=\d/, 'zoom=1');
+  return url
+    .replace(/^http:/, 'https:')
+    .replace(/&edge=curl/g, '')
+    .replace(/zoom=\d/, 'zoom=1');
 }
 
 export function volumeCoverSources(v: { cover_url: string | null; isbn: string | null }): string[] {

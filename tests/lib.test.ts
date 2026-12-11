@@ -241,3 +241,257 @@ test('catalogue searches cover respaced and alternate names', () => {
   ]);
   assert.deepEqual(searchNames(['Sgt. Frog', 'Keroro Gunsou']), ['Sgt. Frog', 'Keroro Gunsou']);
 });
+
+import { parseOmnibuses, wikiDate, wikiTitleMatches, wikiVolumes } from '../src/lib/volume-parse.ts';
+
+// Shaped like the real "List of That Time I Got Reincarnated as a Slime volumes" (Dec 2026):
+// light novels first, then the manga and its spin-offs, each under its own heading.
+const SLIME_WIKI = `
+==Light novels==
+{{Graphic novel list/header
+ | Language = Japanese
+}}
+{{Graphic novel list
+ | VolumeNumber    = 1
+ | RelDate         = May 30, 2014
+ | LicensedRelDate = December 19, 2017
+ | LicensedISBN    = 978-1-9753-0112-7
+}}
+==Manga==
+===''That Time I Got Reincarnated as a Slime''===
+{{Graphic novel list/header
+ | Language        = Japanese
+ | SecondLanguage  = English
+}}
+{{Graphic novel list
+ | VolumeNumber    = 1
+ | RelDate         = October 30, 2015
+ | ISBN            = 978-4-06-376578-6
+ | LicensedRelDate = August 22, 2017<ref>{{cite web|title=Slime 1|publisher=[[Kodansha USA]]}}</ref>
+ | LicensedISBN    = 978-1-63236-506-4
+ | ChapterList     =
+{{Numbered list|start=1
+| {{Nihongo|"Death and Reincarnation"|死亡～そして転生|Shibō ~ Soshite Tensei}}
+}}
+ | LineColor       = BFEFFF
+}}
+{{Graphic novel list
+ | VolumeNumber    = 2
+ | LicensedRelDate = {{Start date|2017|10|24}}
+ | LicensedISBN    = 978-1-63236-507-1
+}}
+{{Graphic novel list
+ | VolumeNumber    = 3
+ | LicensedRelDate = March 2, 2027
+ | LicensedISBN    = 978-1-64651-999-9
+}}
+{{Graphic novel list
+ | VolumeNumber    = 4
+ | LicensedRelDate = —
+ | LicensedISBN    =
+}}
+===''That Time I Got Reincarnated as a Slime: Trinity in Tempest''===
+{{Graphic novel list
+ | VolumeNumber    = 1
+ | LicensedRelDate = May 5, 2020
+ | LicensedISBN    = 978-1-64651-111-1
+}}
+`;
+
+test('Wikipedia: picks the manga section named like the series, skipping novels and spin-offs', () => {
+  const vols = wikiVolumes(SLIME_WIKI, ['That Time I Got Reincarnated as a Slime', 'Tensei Shitara Slime Datta Ken']);
+  assert.deepEqual(
+    vols.map((v) => [v.number, v.releaseDate, v.isbn]),
+    [
+      [1, '2017-08-22', '9781632365064'],
+      [2, '2017-10-24', '9781632365071'],
+      [3, '2027-03-02', '9781646519999'],
+    ],
+  );
+  const spinoff = wikiVolumes(SLIME_WIKI, ['That Time I Got Reincarnated as a Slime: Trinity in Tempest']);
+  assert.deepEqual(
+    spinoff.map((v) => v.number),
+    [1],
+  );
+});
+
+test('Wikipedia: "Blue Lock volumes" headings, generic headings and print dates', () => {
+  const blue = `== ''Blue Lock'' volumes ==
+{{Graphic novel list
+|VolumeNumber    = 1
+|LicensedRelDate = March 16, 2021 (digital)<br>June 21, 2022 (print)
+|LicensedISBN    = 978-1-64-651654-4
+}}
+== ''Blue Lock: Episode Nagi'' volumes ==
+{{Graphic novel list
+|VolumeNumber    = 1
+|LicensedRelDate = May 7, 2024
+|LicensedISBN    = 978-1-64-651999-0
+}}`;
+  assert.deepEqual(
+    wikiVolumes(blue, ['Blue Lock']).map((v) => [v.number, v.releaseDate]),
+    [[1, '2022-06-21']],
+  );
+  const generic = `==Volume list==\n{{Graphic novel list\n| VolumeNumber = 1\n| LicensedRelDate = 2021\n| LicensedISBN = 1974725766\n}}`;
+  assert.deepEqual(
+    wikiVolumes(generic, ['Frieren']).map((v) => [v.number, v.approximateDate, v.isbn]),
+    [[1, true, '9781974725762']],
+  );
+  assert.deepEqual(wikiDate('22 August 2017'), { date: '2017-08-22', approximate: false });
+  assert.ok(wikiTitleMatches('List of Frieren chapters', ["Frieren: Beyond Journey's End"]));
+  assert.ok(wikiTitleMatches('List of YuYu Hakusho chapters', ['Yu Yu Hakusho']));
+  assert.ok(!wikiTitleMatches('List of Blue Exorcist chapters', ['Blue Lock']));
+});
+
+test('Wikipedia volumes anchor the list; other sources fill in but cannot run far past it', () => {
+  const wiki = wikiVolumes(SLIME_WIKI, ['That Time I Got Reincarnated as a Slime']);
+  const listings = [
+    {
+      title: 'That Time I Got Reincarnated as a Slime 1 (Manga)',
+      language: 'en',
+      publishedDate: '2016-01-01',
+      isbn13: '9781632365064',
+      thumbnail: 'https://c/1',
+    },
+    {
+      title: 'That Time I Got Reincarnated as a Slime 2 (Manga)',
+      language: 'en',
+      publishedDate: '2017',
+      isbn13: '9780000000002',
+      thumbnail: 'https://c/other',
+    },
+    { title: 'That Time I Got Reincarnated as a Slime, Vol. 20', language: 'en', publishedDate: '2024' },
+  ];
+  const vols = parseVolumes(listings, ['That Time I Got Reincarnated as a Slime'], wiki);
+  assert.deepEqual(
+    vols.map((v) => v.number),
+    [1, 2, 3],
+  );
+  assert.equal(vols[0].releaseDate, '2017-08-22'); // the Wikipedia date wins
+  assert.equal(vols[0].coverUrl, 'https://c/1'); // same ISBN: cover kept
+  assert.equal(vols[1].coverUrl, null); // different book: cover not borrowed
+});
+
+test('omnibus editions: ranges, N-in-1 numbering and gaps', () => {
+  const L = (title: string, publishedDate = '2025') => ({ title, language: 'en', publishedDate });
+  const hk = parseOmnibuses(
+    [
+      L('Hokkaido Gals Are Super Adorable! (Omnibus) Vol. 1-2', '2025-01-14'),
+      L('Hokkaido Gals Are Super Adorable! (Omnibus) Vol. 3-4'),
+      L('Hokkaido Gals Are Super Adorable! (Omnibus) Vol. 7-8', '2027-02-01'),
+    ],
+    ['Hokkaido Gals Are Super Adorable!'],
+  );
+  assert.deepEqual(
+    hk.map((o) => [o.number, o.coversFrom, o.coversTo, o.inferred]),
+    [
+      [1, 1, 2, false],
+      [2, 3, 4, false],
+      [3, 5, 6, true],
+      [4, 7, 8, false],
+    ],
+  );
+  assert.equal(
+    parseVolumes([L('Hokkaido Gals Are Super Adorable! (Omnibus) Vol. 1-2')], ['Hokkaido Gals Are Super Adorable!'])
+      .length,
+    0,
+  );
+  const fma = parseOmnibuses(
+    [
+      L('Fullmetal Alchemist (3-in-1 Edition), Vol. 2: Includes vols. 4, 5 & 6'),
+      L('Fullmetal Alchemist 3-in-1 Edition, Vol. 3'),
+      L('Fullmetal Alchemist Box Set'),
+    ],
+    ['Fullmetal Alchemist'],
+  );
+  assert.deepEqual(
+    fma.map((o) => [o.number, o.coversFrom, o.coversTo]),
+    [
+      [1, 1, 3],
+      [2, 4, 6],
+      [3, 7, 9],
+    ],
+  );
+});
+
+test('owning an omnibus counts the singles inside it; omnibus-only series count omnibuses', () => {
+  const today = '2026-12-11';
+  const singles = [1, 2, 3, 4].map((n) => ({ number: n, owned: n === 4, read: false }));
+  const omni = { number: 1, edition: 'omnibus', coversFrom: 1, coversTo: 2, owned: true, read: false };
+  const views = classifyVolumes([...singles, omni], today);
+  assert.deepEqual(
+    views.filter((v) => v.unit).map((v) => [v.number, v.state, v.viaOmnibus]),
+    [
+      [1, 'owned', true],
+      [2, 'owned', true],
+      [3, 'missing-gap', false],
+      [4, 'owned', false],
+    ],
+  );
+  const unowned = classifyVolumes([...singles, { ...omni, owned: false }], today).find((v) => v.edition === 'omnibus');
+  assert.equal(unowned?.state, 'optional');
+
+  const only = [1, 2, 3].map((n) => ({
+    number: n,
+    edition: 'omnibus',
+    owned: n !== 2,
+    read: false,
+    releaseDate: n === 3 ? '2027-02-01' : null,
+  }));
+  const t = seriesTotals(only, today);
+  assert.equal(totalsLine(t), 'Owned 1 of 2 · 1 missing · latest omnibus 2 (next: omnibus 3, Feb 1, 2027)');
+});
+
+import { mergeOmnibuses, wikiEditions } from '../src/lib/volume-parse.ts';
+
+test('Wikipedia: volumes sharing one English ISBN are an omnibus (Hokkaido Gals, real layout Dec 2026)', () => {
+  const row = (n: number, date: string, isbn: string) =>
+    `{{Graphic novel list\n| VolumeNumber    = ${n}\n| OriginalRelDate = 2020\n| LicensedRelDate = ${date}\n| LicensedISBN    = ${isbn}\n}}\n`;
+  const text =
+    '==== Volumes ====\n{{Graphic novel list/header\n| OneLanguage = no\n}}\n' +
+    row(1, 'December 9, 2025', '979-8-89561-702-1') +
+    row(2, 'December 9, 2025', '979-8-89561-702-1') +
+    row(3, 'March 31, 2026', '979-8-89561-863-9') +
+    row(4, 'March 31, 2026', '979-8-89561-863-9') +
+    row(5, '—', '') +
+    row(6, '—', '');
+  const { volumes, omnibuses } = wikiEditions(text, ['Hokkaido Gals Are Super Adorable!']);
+  assert.equal(volumes.length, 0);
+  assert.deepEqual(
+    omnibuses.map((o) => [o.number, o.coversFrom, o.coversTo, o.releaseDate, o.isbn]),
+    [
+      [1, 1, 2, '2025-12-09', '9798895617021'],
+      [2, 3, 4, '2026-03-31', '9798895618639'],
+    ],
+  );
+  const merged = mergeOmnibuses(omnibuses, [
+    {
+      number: 1,
+      coversFrom: 1,
+      coversTo: 2,
+      releaseDate: '2025',
+      approximateDate: true,
+      isbn: '9798895617021',
+      coverUrl: 'https://c/1',
+      inferred: false,
+    },
+    {
+      number: 3,
+      coversFrom: 5,
+      coversTo: 6,
+      releaseDate: '2027-01-01',
+      approximateDate: false,
+      isbn: null,
+      coverUrl: null,
+      inferred: false,
+    },
+  ]);
+  assert.deepEqual(
+    merged.map((o) => [o.number, o.coversFrom, o.releaseDate, o.coverUrl]),
+    [
+      [1, 1, '2025-12-09', 'https://c/1'],
+      [2, 3, '2026-03-31', null],
+      [3, 5, '2027-01-01', null],
+    ],
+  );
+});

@@ -70,8 +70,7 @@ export default function Library() {
   const totalMissing = useMemo(() => {
     if (!library) return 0;
     const today = todayIso();
-    return library
-      .reduce((sum, e) => sum + seriesTotals(toVolumeInputs(e), today).missingCount, 0);
+    return library.reduce((sum, e) => sum + seriesTotals(toVolumeInputs(e), today).missingCount, 0);
   }, [library]);
 
   return (
@@ -97,7 +96,9 @@ export default function Library() {
         ))}
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, alignItems: 'center' }}>
-        <T size={13} secondary>Sort</T>
+        <T size={13} secondary>
+          Sort
+        </T>
         {SORTS.map((s) => (
           <Chip key={s.key} label={s.label} selected={sort === s.key} onPress={() => setSort(s.key)} />
         ))}

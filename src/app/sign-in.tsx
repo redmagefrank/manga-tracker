@@ -27,14 +27,29 @@ export default function SignIn() {
   return (
     <Screen>
       <View style={{ flex: 1, justifyContent: 'center', gap: Spacing.three }}>
-        <T size={32} weight="700">Manga Tracker</T>
+        <T size={32} weight="700">
+          Manga Tracker
+        </T>
         <T secondary>Track what you read and what is on your shelf.</T>
-        <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
+        <Field
+          label="Email"
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          keyboardType="email-address"
+          autoComplete="email"
+        />
         <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" />
         <ErrorText error={error} />
         {notice ? <T secondary>{notice}</T> : null}
         <Button label="Sign in" onPress={() => submit('in')} busy={busy === 'in'} disabled={!email || !password} />
-        <Button label="Create account" kind="secondary" onPress={() => submit('up')} busy={busy === 'up'} disabled={!email || password.length < 6} />
+        <Button
+          label="Create account"
+          kind="secondary"
+          onPress={() => submit('up')}
+          busy={busy === 'up'}
+          disabled={!email || password.length < 6}
+        />
       </View>
     </Screen>
   );

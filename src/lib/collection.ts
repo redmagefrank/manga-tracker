@@ -10,17 +10,28 @@ export type VolumeInput = {
   read: boolean;
   wishlist?: boolean;
   preordered?: boolean;
+  /** Omnibus editions: the single volumes collected in it. */
+  coversFrom?: number | null;
+  coversTo?: number | null;
 };
 
 /**
  * missing-gap: released, not owned, and below the highest owned volume (a hole in the shelf).
  * missing:     released, not owned, after the highest owned volume.
  * upcoming:    not released yet.
- * owned:       owned (read or not; read is shown separately).
+ * owned:       owned (read or not; read is shown separately), or collected in an owned omnibus.
+ * optional:    an omnibus you don't own, when the series is tracked by single volumes.
  */
-export type VolumeState = 'owned' | 'missing-gap' | 'missing' | 'upcoming';
+export type VolumeState = 'owned' | 'missing-gap' | 'missing' | 'upcoming' | 'optional';
 
-export type VolumeView = VolumeInput & { state: VolumeState; released: boolean };
+export type VolumeView = VolumeInput & {
+  state: VolumeState;
+  released: boolean;
+  /** Counts toward the series totals (single volumes, or omnibuses for omnibus-only releases). */
+  unit: boolean;
+  /** Owned because an owned omnibus collects it. */
+  viaOmnibus: boolean;
+};
 
 export type SeriesTotals = {
   releasedCount: number;
@@ -30,6 +41,8 @@ export type SeriesTotals = {
   readCount: number;
   latestReleased: number | null;
   nextVolume: { number: number; releaseDate: string | null } | null;
+  /** "vol." or "omnibus": what the numbers in the totals count. */
+  unitLabel: 'vol.' | 'omnibus';
 };
 
 export function isReleased(releaseDate: string | null | undefined, today: string): boolean {
@@ -43,40 +56,62 @@ export function todayIso(now: Date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
-/** Only standard editions count toward totals; special editions and box sets are extras. */
-function isStandard(v: VolumeInput): boolean {
-  return !v.edition || v.edition === 'standard';
+const isOmnibus = (v: VolumeInput) => v.edition === 'omnibus';
+/** Standard single volumes. Special editions and box sets are extras. */
+const isStandard = (v: VolumeInput) => !v.edition || v.edition === 'standard';
+
+/**
+ * The shelf unit of a series: single volumes, or omnibuses when the series is only
+ * published as omnibuses in English (e.g. 2-in-1 editions).
+ */
+function unitOf(volumes: VolumeInput[]): (v: VolumeInput) => boolean {
+  return volumes.some(isStandard) ? isStandard : isOmnibus;
 }
 
 export function classifyVolumes(volumes: VolumeInput[], today: string): VolumeView[] {
-  const standard = volumes.filter(isStandard);
-  const highestOwned = standard.reduce((max, v) => (v.owned && v.number > max ? v.number : max), -Infinity);
+  const isUnit = unitOf(volumes);
+  // Singles collected in an owned omnibus count as owned.
+  const covered = new Set<number>();
+  for (const o of volumes) {
+    if (isOmnibus(o) && o.owned && o.coversFrom != null && o.coversTo != null) {
+      for (let n = o.coversFrom; n <= o.coversTo; n++) covered.add(n);
+    }
+  }
+  const ownedUnit = (v: VolumeInput) => v.owned || (isStandard(v) && covered.has(v.number));
+  const highestOwned = volumes
+    .filter(isUnit)
+    .reduce((max, v) => (ownedUnit(v) && v.number > max ? v.number : max), -Infinity);
   return [...volumes]
-    .sort((a, b) => a.number - b.number || (a.edition ?? '').localeCompare(b.edition ?? ''))
+    .sort((a, b) => (a.edition ?? '').localeCompare(b.edition ?? '') || a.number - b.number)
     .map((v) => {
       const released = isReleased(v.releaseDate, today);
+      const unit = isUnit(v);
+      const viaOmnibus = !v.owned && isStandard(v) && covered.has(v.number);
       let state: VolumeState;
-      if (v.owned) state = 'owned';
+      if (v.owned || viaOmnibus) state = 'owned';
       else if (!released) state = 'upcoming';
-      else if (isStandard(v) && v.number < highestOwned) state = 'missing-gap';
+      else if (!unit) state = 'optional';
+      else if (v.number < highestOwned) state = 'missing-gap';
       else state = 'missing';
-      return { ...v, released, state };
+      return { ...v, released, state, unit, viaOmnibus };
     });
 }
 
 export function seriesTotals(volumes: VolumeInput[], today: string): SeriesTotals {
-  const views = classifyVolumes(volumes.filter(isStandard), today);
+  const views = classifyVolumes(volumes, today).filter((v) => v.unit);
   const released = views.filter((v) => v.released);
   const upcoming = views.filter((v) => !v.released);
   const next = upcoming[0];
+  const omnibusUnits = views.length > 0 && views[0].edition === 'omnibus';
   return {
     releasedCount: released.length,
-    ownedCount: views.filter((v) => v.owned).length,
+    ownedCount: released.filter((v) => v.state === 'owned').length,
     missingCount: views.filter((v) => v.state === 'missing' || v.state === 'missing-gap').length,
     gapCount: views.filter((v) => v.state === 'missing-gap').length,
     readCount: views.filter((v) => v.read).length,
     latestReleased: released.length ? released[released.length - 1].number : null,
     nextVolume: next ? { number: next.number, releaseDate: next.releaseDate ?? null } : null,
+    unitLabel: omnibusUnits ? 'omnibus' : 'vol.',
   };
 }
 
@@ -98,11 +133,11 @@ export function totalsLine(t: SeriesTotals): string {
   if (t.releasedCount === 0 && !t.nextVolume) return 'No volumes added yet';
   const parts = [`Owned ${t.ownedCount} of ${t.releasedCount}`];
   parts.push(t.missingCount === 0 ? 'none missing' : `${t.missingCount} missing`);
-  if (t.latestReleased !== null) parts.push(`latest vol. ${t.latestReleased}`);
+  if (t.latestReleased !== null) parts.push(`latest ${t.unitLabel} ${t.latestReleased}`);
   let line = parts.join(' · ');
   if (t.nextVolume) {
     const when = t.nextVolume.releaseDate ? `, ${formatDate(t.nextVolume.releaseDate)}` : '';
-    line += ` (next: vol. ${t.nextVolume.number}${when})`;
+    line += ` (next: ${t.unitLabel} ${t.nextVolume.number}${when})`;
   }
   return line;
 }

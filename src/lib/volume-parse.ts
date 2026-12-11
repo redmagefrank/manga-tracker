@@ -161,9 +161,18 @@ export function splitVolume(fullTitle: string): { base: string; number: number }
  * so volumes missing from the listings but numbered below a known volume are filled in
  * (marked inferred) and treated as released with no date.
  */
-export function parseVolumes(listings: BookListing[], seriesTitles: string[]): ParsedVolume[] {
+export function parseVolumes(
+  listings: BookListing[],
+  seriesTitles: string[],
+  reference: ParsedVolume[] = [],
+): ParsedVolume[] {
   const wanted = wantedKeys(seriesTitles);
-  const byNumber = new Map<number, ParsedVolume>();
+  // Reference volumes (from a Wikipedia volume list) come first; their dates and ISBNs win.
+  const byNumber = new Map<number, ParsedVolume>(reference.map((v) => [v.number, { ...v }]));
+  const locked = new Set(reference.filter((v) => v.releaseDate && !v.approximateDate).map((v) => v.number));
+  // Listings may run a little past the reference list (it can lag new releases), but a
+  // number far beyond it is a different edition or format (e.g. light novels).
+  const ceiling = reference.length ? Math.max(...reference.map((v) => v.number)) + 2 : Infinity;
 
   for (const l of listings) {
     if (l.language && !['en', 'eng'].includes(l.language)) continue;
@@ -179,7 +188,7 @@ export function parseVolumes(listings: BookListing[], seriesTitles: string[]): P
         break;
       }
     }
-    if (!split) continue;
+    if (!split || split.number > ceiling) continue;
 
     const { date, approximate } = toIsoDate(l.publishedDate);
     const prev = byNumber.get(split.number);
@@ -196,6 +205,7 @@ export function parseVolumes(listings: BookListing[], seriesTitles: string[]): P
     }
     // Prefer an exact date over an approximate one, then the earliest date.
     const better =
+      !locked.has(split.number) &&
       date &&
       (!prev.releaseDate ||
         (prev.approximateDate && !approximate) ||
@@ -204,8 +214,10 @@ export function parseVolumes(listings: BookListing[], seriesTitles: string[]): P
       prev.releaseDate = date;
       prev.approximateDate = approximate;
     }
+    // A cover only belongs to this volume if it comes from the same book (or the ISBN is unknown).
+    if (!prev.coverUrl && l.thumbnail && (!prev.isbn || !l.isbn13 || prev.isbn === l.isbn13))
+      prev.coverUrl = l.thumbnail;
     prev.isbn ??= l.isbn13 ?? null;
-    prev.coverUrl ??= l.thumbnail ?? null;
   }
 
   const highestKnown = Math.max(0, ...byNumber.keys());
@@ -230,6 +242,7 @@ export type OpenLibraryDoc = {
   publish_date?: string[];
   isbn?: string[];
   language?: string[];
+  cover_i?: number;
 };
 
 /** Open Library dates come as "2023-11-28", "Nov 28, 2023", "May 2004" or "2023". Keeps the earliest, preferring full dates. */
@@ -263,7 +276,420 @@ export function openLibraryListings(docs: OpenLibraryDoc[]): BookListing[] {
       language: d.language?.includes('eng') ? 'en' : d.language?.length ? d.language[0] : null,
       publishedDate: openLibraryDate(d.publish_date),
       isbn13: isbns.find((i) => ENGLISH_ISBN.test(i)) ?? isbns[0] ?? null,
+      // Open Library merges editions in several languages; its cover is only safe for English-only records.
+      thumbnail:
+        d.cover_i && d.language?.length === 1 && d.language[0] === 'eng'
+          ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg`
+          : null,
     });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Wikipedia volume lists
+//
+// "List of <series> chapters/volumes" articles keep one {{Graphic novel list}}
+// template per volume, with the English release date (LicensedRelDate) and
+// English ISBN (LicensedISBN), including announced upcoming volumes.
+// ---------------------------------------------------------------------------
+
+export type WikiSection = { heading: string; path: string[]; volumes: ParsedVolume[] };
+
+function stripRefs(s: string): string {
+  return s
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<ref[^>/]*\/>/gi, '')
+    .replace(/<ref[^>]*>[\s\S]*?<\/ref>/gi, '');
+}
+
+/** Index just past the "}}" that closes the template opening at `start`. */
+function templateEnd(text: string, start: number): number {
+  let depth = 0;
+  for (let i = start; i < text.length - 1; i++) {
+    if (text[i] === '{' && text[i + 1] === '{') {
+      depth++;
+      i++;
+    } else if (text[i] === '}' && text[i + 1] === '}') {
+      depth--;
+      i++;
+      if (depth === 0) return i + 1;
+    }
+  }
+  return text.length;
+}
+
+/** Top-level `key = value` parameters of a template body (without the outer braces). */
+export function templateParams(body: string): Record<string, string> {
+  const parts: string[] = [];
+  let depth = 0;
+  let cur = '';
+  for (let i = 0; i < body.length; i++) {
+    const two = body.slice(i, i + 2);
+    if (two === '{{' || two === '[[') {
+      depth++;
+      cur += two;
+      i++;
+    } else if ((two === '}}' || two === ']]') && depth > 0) {
+      depth--;
+      cur += two;
+      i++;
+    } else if (body[i] === '|' && depth === 0) {
+      parts.push(cur);
+      cur = '';
+    } else cur += body[i];
+  }
+  parts.push(cur);
+  const out: Record<string, string> = {};
+  for (const p of parts.slice(1)) {
+    const eq = p.indexOf('=');
+    if (eq > 0) out[p.slice(0, eq).trim().toLowerCase()] = p.slice(eq + 1).trim();
+  }
+  return out;
+}
+
+const MONTHS = [
+  'january',
+  'february',
+  'march',
+  'april',
+  'may',
+  'june',
+  'july',
+  'august',
+  'september',
+  'october',
+  'november',
+  'december',
+];
+
+/** "August 22, 2017", "22 August 2017", "{{Start date|2017|08|22}}", "2017-08-22", "August 2017", "2017". */
+export function wikiDate(raw: string | undefined): { date: string | null; approximate: boolean } {
+  if (!raw) return { date: null, approximate: false };
+  // Several dates ("March 16, 2021 (digital)<br>June 21, 2022 (print)"): the print one is the shelf date.
+  const lines = stripRefs(raw)
+    .split(/<br\s*\/?>|\n/i)
+    .filter((l) => l.trim());
+  const s =
+    lines.find((l) => /\b(?:print|physical|paperback)\b/i.test(l)) ??
+    lines.find((l) => !/digital/i.test(l)) ??
+    lines[0] ??
+    '';
+  const tpl = s.match(/\{\{\s*(?:start date|dts|date)\s*\|\s*(\d{4})\s*(?:\|\s*(\d{1,2})\s*)?(?:\|\s*(\d{1,2})\s*)?/i);
+  const pad = (n: string | number) => String(n).padStart(2, '0');
+  if (tpl) {
+    const [, y, m, d] = tpl;
+    if (d) return { date: `${y}-${pad(m)}-${pad(d)}`, approximate: false };
+    if (m) return { date: `${y}-${pad(m)}-01`, approximate: true };
+    return { date: `${y}-01-01`, approximate: true };
+  }
+  const text = s.replace(/\{\{[^}]*\}\}/g, ' ').replace(/\[\[(?:[^|\]]*\|)?([^\]]*)\]\]/g, '$1');
+  let m = text.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return { date: `${m[1]}-${m[2]}-${m[3]}`, approximate: false };
+  const month = (w: string) => MONTHS.findIndex((x) => x.startsWith(w.toLowerCase().slice(0, 3))) + 1;
+  m = text.match(/([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})/);
+  if (m && month(m[1]) > 0) return { date: `${m[3]}-${pad(month(m[1]))}-${pad(m[2])}`, approximate: false };
+  m = text.match(/(\d{1,2})\s+([A-Za-z]{3,9})\.?\s+(\d{4})/);
+  if (m && month(m[2]) > 0) return { date: `${m[3]}-${pad(month(m[2]))}-${pad(m[1])}`, approximate: false };
+  m = text.match(/([A-Za-z]{3,9})\.?\s+(\d{4})/);
+  if (m && month(m[1]) > 0) return { date: `${m[2]}-${pad(month(m[1]))}-01`, approximate: true };
+  m = text.match(/\b(19|20)(\d{2})\b/);
+  if (m) return { date: `${m[1]}${m[2]}-01-01`, approximate: true };
+  return { date: null, approximate: false };
+}
+
+/** ISBN-13 from "978-1-63236-506-4" or an ISBN-10. */
+export function isbn13(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const s = stripRefs(raw).replace(/\{\{\s*isbn\s*\|([^}]*)\}\}/i, '$1');
+  const m = s.replace(/[\s-]/g, '').match(/97[89]\d{10}|\d{9}[\dXx]/);
+  if (!m) return null;
+  if (m[0].length === 13) return m[0];
+  const core = '978' + m[0].slice(0, 9);
+  const sum = [...core].reduce((acc, d, i) => acc + Number(d) * (i % 2 ? 3 : 1), 0);
+  return core + ((10 - (sum % 10)) % 10);
+}
+
+const NOT_RELEASED = /^\s*(?:[-—–]|n\/?a|tba|tbd|none|unreleased)?\s*$/i;
+
+/**
+ * Reads every {{Graphic novel list}} in an article and groups the English volumes by
+ * the section they sit in. Volumes with no English release date or ISBN are left out.
+ */
+export function wikiSections(wikitext: string): WikiSection[] {
+  const text = stripRefs(wikitext);
+  const headings: { at: number; level: number; title: string }[] = [];
+  for (const m of text.matchAll(/^(={2,6})\s*(.+?)\s*\1\s*$/gm))
+    headings.push({ at: m.index!, level: m[1].length, title: m[2] });
+  const sections = new Map<number, WikiSection>();
+  const start = /\{\{\s*Graphic novel list\s*(?=\|)/gi;
+  for (const m of text.matchAll(start)) {
+    const end = templateEnd(text, m.index!);
+    const params = templateParams(text.slice(m.index! + 2, end - 2));
+    const number = Number((params.volumenumber ?? '').replace(/\{\{[^}]*\}\}|<[^>]+>/g, '').match(/\d+/)?.[0]);
+    if (!Number.isFinite(number) || number <= 0) continue;
+    const rel = params.licensedreldate ?? '';
+    const isbn = isbn13(params.licensedisbn);
+    const relText = rel
+      .replace(/\{\{\s*(?:start date|dts|date)[^}]*\}\}/gi, 'DATE')
+      .replace(/<[^>]+>|\{\{[^}]*\}\}/g, '');
+    if (NOT_RELEASED.test(relText) && !isbn) continue;
+    const { date, approximate } = wikiDate(rel);
+    // Section path: the nearest heading of each level above this template.
+    const above = headings.filter((h) => h.at < m.index!);
+    const path: string[] = [];
+    let level = 99;
+    let headAt = -1;
+    for (let i = above.length - 1; i >= 0; i--) {
+      if (above[i].level < level) {
+        if (headAt < 0) headAt = above[i].at;
+        path.unshift(above[i].title);
+        level = above[i].level;
+      }
+    }
+    let sec = sections.get(headAt);
+    if (!sec) {
+      sec = { heading: path[path.length - 1] ?? '', path, volumes: [] };
+      sections.set(headAt, sec);
+    }
+    if (sec.volumes.some((v) => v.number === number)) continue;
+    sec.volumes.push({
+      number,
+      releaseDate: date,
+      approximateDate: approximate,
+      isbn: isbn && ENGLISH_ISBN.test(isbn) ? isbn : null,
+      coverUrl: null,
+      inferred: false,
+    });
+  }
+  return [...sections.values()];
+}
+
+const NOVEL_HEADING = /novel|prose|artbook|fanbook|guide ?book/i;
+const plainHeading = (h: string) =>
+  h
+    .replace(/'{2,}/g, '')
+    .replace(/\[\[(?:[^|\]]*\|)?([^\]]*)\]\]/g, '$1')
+    .replace(/\s+(?:manga\s+)?(?:volumes|chapters|tankobon|tankōbon)$/i, '')
+    .trim();
+
+/**
+ * Picks the English volumes of this series from an article's sections. Novel sections are
+ * skipped. When sections are named after works (spin-offs on the same page), only the one
+ * named like the series counts; generic sections ("Volumes", "Volumes 1–20") all count.
+ */
+export function wikiVolumes(wikitext: string, seriesTitles: string[]): ParsedVolume[] {
+  const wanted = wantedKeys(seriesTitles);
+  const sections = wikiSections(wikitext).filter((s) => !s.path.some((h) => NOVEL_HEADING.test(h)));
+  const named = (s: WikiSection) => s.path.some((h) => wanted.has(matchKey(plainHeading(h))));
+  const isWorkTitle = (h: string) => /^''[^']/.test(h.trim()) || /^\[\[/.test(h.trim());
+  let chosen = sections.filter(named);
+  if (!chosen.length) chosen = sections.filter((s) => !s.path.some(isWorkTitle));
+  const byNumber = new Map<number, ParsedVolume>();
+  for (const s of chosen) for (const v of s.volumes) if (!byNumber.has(v.number)) byNumber.set(v.number, v);
+  return [...byNumber.values()].sort((a, b) => a.number - b.number);
+}
+
+/** The series name a "List of … chapters" article is about, for matching it to a series. */
+export function wikiListSubject(pageTitle: string): string | null {
+  const m = pageTitle.match(/^List of (.+?) (?:manga )?(?:chapters|volumes)(?: \(.*\))?$/i);
+  return m ? m[1] : null;
+}
+
+/** True when the article title names this series (or a shorter form of its name, like "Frieren"). */
+export function wikiTitleMatches(pageTitle: string, seriesTitles: string[]): boolean {
+  const subject = wikiListSubject(pageTitle) ?? pageTitle.replace(/\s*\((?:manga|.*series)\)$/i, '');
+  const key = matchKey(subject);
+  if (key.length < 3) return false;
+  return [...wantedKeys(seriesTitles)].some((w) => w === key || (w.startsWith(key) && key.length >= 5));
+}
+
+// ---------------------------------------------------------------------------
+// Omnibus editions ("(Omnibus) Vol. 1-2", "3-in-1 Edition, Vol. 2 (Includes Vols. 4, 5 & 6)")
+// ---------------------------------------------------------------------------
+
+export type ParsedOmnibus = ParsedVolume & {
+  /** First and last single volume collected in it, when known. */
+  coversFrom: number | null;
+  coversTo: number | null;
+};
+
+const OMNIBUS = /\bomnibus\b|\b([2-9])[- ]in[- ]1\b/i;
+const NOT_OMNIBUS = /\b(box ?set|light novel|novel|artbook|art book|fanbook|guidebook|coloring|anthology)\b/i;
+const OMNIBUS_MARK = /\s*[([]?\s*(?:omnibus(?:\s+edition)?|[2-9][- ]in[- ]1(?:\s+edition)?)\s*[)\]]?/gi;
+const RANGE = /\b(?:vols?\.?|volumes?|books?)\s*0*(\d{1,3})\s*(?:-|–|—|&|and|to)\s*0*(\d{1,3})\b/i;
+const INCLUDES = /\b(?:includes?|contains?|collects?)\s+(?:vols?\.?|volumes?)\s*([\d\s,&–-]+(?:and\s+\d+)?)/i;
+
+function omnibusParts(
+  text: string,
+): { base: string; number: number | null; from: number | null; to: number | null; perBook: number | null } | null {
+  if (!OMNIBUS.test(text)) return null;
+  const perBook = Number(text.match(/\b([2-9])[- ]in[- ]1\b/i)?.[1]) || null;
+  let from: number | null = null;
+  let to: number | null = null;
+  let rest = text;
+  const inc = text.match(INCLUDES);
+  if (inc) {
+    const nums = (inc[1].match(/\d+/g) ?? []).map(Number);
+    if (nums.length >= 2) [from, to] = [Math.min(...nums), Math.max(...nums)];
+    rest = text.slice(0, inc.index).replace(/[\s(,:;-]+$/, '');
+  }
+  rest = rest.replace(OMNIBUS_MARK, ' ').replace(/\s+/g, ' ').trim();
+  let base: string;
+  let number: number | null = null;
+  const range = rest.match(RANGE);
+  if (range && range.index !== undefined && from === null) {
+    from = Number(range[1]);
+    to = Number(range[2]);
+    base = rest.slice(0, range.index);
+  } else {
+    const sp = splitVolume(rest);
+    if (!sp) return null;
+    base = sp.base;
+    number = sp.number;
+  }
+  if (from !== null && (to === null || to < from || to - from > 10)) [from, to] = [null, null];
+  if (number !== null && from === null && perBook) [from, to] = [(number - 1) * perBook + 1, number * perBook];
+  return { base, number, from, to, perBook };
+}
+
+/**
+ * English omnibus editions of a series. Each is numbered in its own sequence; the singles
+ * it collects are kept when the listing says (or when "N-in-1" and the number give them).
+ */
+export function parseOmnibuses(listings: BookListing[], seriesTitles: string[]): ParsedOmnibus[] {
+  const wanted = wantedKeys(seriesTitles);
+  const found = new Map<string, ParsedOmnibus>();
+  for (const l of listings) {
+    if (l.language && !['en', 'eng'].includes(l.language)) continue;
+    if (l.isbn13 && !ENGLISH_ISBN.test(l.isbn13)) continue;
+    const candidates = [l.title, [l.title, l.subtitle].filter(Boolean).join(', ')];
+    if (candidates.some((c) => NOT_OMNIBUS.test(c))) continue;
+    let parts: ReturnType<typeof omnibusParts> = null;
+    for (const c of candidates) {
+      const p = omnibusParts(c);
+      if (p && wanted.has(matchKey(p.base)) && (p.number !== null || p.from !== null)) {
+        parts = p;
+        break;
+      }
+    }
+    if (!parts) continue;
+    const key = parts.from !== null ? `r${parts.from}-${parts.to}` : `n${parts.number}`;
+    const { date, approximate } = toIsoDate(l.publishedDate);
+    const prev = found.get(key);
+    if (!prev) {
+      found.set(key, {
+        number: parts.number ?? 0,
+        coversFrom: parts.from,
+        coversTo: parts.to,
+        releaseDate: date,
+        approximateDate: approximate,
+        isbn: l.isbn13 ?? null,
+        coverUrl: l.thumbnail ?? null,
+        inferred: false,
+      });
+      continue;
+    }
+    if (
+      date &&
+      (!prev.releaseDate ||
+        (prev.approximateDate && !approximate) ||
+        (prev.approximateDate === approximate && date < prev.releaseDate))
+    ) {
+      prev.releaseDate = date;
+      prev.approximateDate = approximate;
+    }
+    if (!prev.coverUrl && l.thumbnail && (!prev.isbn || !l.isbn13 || prev.isbn === l.isbn13))
+      prev.coverUrl = l.thumbnail;
+    prev.isbn ??= l.isbn13 ?? null;
+    if (!prev.number && parts.number) prev.number = parts.number;
+  }
+
+  let list = [...found.values()];
+  // Merge entries for the same book found once by number and once by range.
+  const byNumber = new Map<number, ParsedOmnibus>();
+  for (const o of list.filter((o) => o.coversFrom !== null && o.number)) byNumber.set(o.number, o);
+  list = list.filter((o) => o.coversFrom !== null || !byNumber.has(o.number));
+
+  const ranged = list.filter((o) => o.coversFrom !== null).sort((a, b) => a.coversFrom! - b.coversFrom!);
+  const size = ranged.length ? ranged[0].coversTo! - ranged[0].coversFrom! + 1 : 0;
+  const uniform =
+    size > 1 && ranged.every((o) => o.coversTo! - o.coversFrom! + 1 === size && (o.coversFrom! - 1) % size === 0);
+  // Numbered by the singles they collect when the listings only give ranges ("Vol. 3-4").
+  for (const o of list) if (!o.number && o.coversFrom !== null && uniform) o.number = (o.coversFrom - 1) / size + 1;
+  if (uniform) {
+    for (const o of list)
+      if (o.coversFrom === null && o.number) [o.coversFrom, o.coversTo] = [(o.number - 1) * size + 1, o.number * size];
+  } else {
+    let n = 0;
+    for (const o of ranged) if (!o.number) o.number = ++n;
+  }
+  const out = new Map<number, ParsedOmnibus>();
+  for (const o of list) if (o.number > 0 && !out.has(o.number)) out.set(o.number, o);
+  // Fill missing books in a regular N-in-1 run below the highest known one.
+  const highest = Math.max(0, ...out.keys());
+  for (let n = 1; n < highest; n++) {
+    if (out.has(n)) continue;
+    const from = uniform ? (n - 1) * size + 1 : null;
+    out.set(n, {
+      number: n,
+      coversFrom: from,
+      coversTo: from && from + size - 1,
+      releaseDate: null,
+      approximateDate: false,
+      isbn: null,
+      coverUrl: null,
+      inferred: true,
+    });
+  }
+  return [...out.values()].sort((a, b) => a.number - b.number);
+}
+
+/**
+ * Splits a Wikipedia volume list into single volumes and omnibus editions. Wikipedia lists
+ * Japanese volumes; when consecutive volumes share one English ISBN, they were published
+ * together in English (e.g. Seven Seas' 2-in-1 editions).
+ */
+export function wikiEditions(
+  wikitext: string,
+  seriesTitles: string[],
+): { volumes: ParsedVolume[]; omnibuses: ParsedOmnibus[] } {
+  const all = wikiVolumes(wikitext, seriesTitles);
+  const volumes: ParsedVolume[] = [];
+  const omnibuses: ParsedOmnibus[] = [];
+  for (let i = 0; i < all.length; ) {
+    const v = all[i];
+    let j = i + 1;
+    while (v.isbn && j < all.length && all[j].isbn === v.isbn && all[j].number === all[j - 1].number + 1) j++;
+    if (j - i > 1) {
+      omnibuses.push({
+        ...v,
+        number: omnibuses.length + 1,
+        coversFrom: v.number,
+        coversTo: all[j - 1].number,
+        coverUrl: null,
+      });
+    } else volumes.push(v);
+    i = j;
+  }
+  return { volumes, omnibuses };
+}
+
+/** Adds omnibuses found in book listings to a reference list (from Wikipedia), matched by the volumes they collect. */
+export function mergeOmnibuses(reference: ParsedOmnibus[], found: ParsedOmnibus[]): ParsedOmnibus[] {
+  if (!reference.length) return found;
+  const out = reference.map((o) => ({ ...o }));
+  for (const f of found) {
+    if (f.inferred) continue;
+    const same = out.find(
+      (o) => (f.coversFrom != null && o.coversFrom === f.coversFrom) || (f.isbn && o.isbn === f.isbn),
+    );
+    if (same) {
+      if (!same.coverUrl && f.coverUrl && (!same.isbn || !f.isbn || same.isbn === f.isbn)) same.coverUrl = f.coverUrl;
+      same.isbn ??= f.isbn;
+    } else if (f.coversFrom != null && f.coversFrom > Math.max(...out.map((o) => o.coversTo ?? 0))) {
+      out.push({ ...f, number: out.length + 1 });
+    }
   }
   return out;
 }

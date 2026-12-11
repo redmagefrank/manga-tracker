@@ -1,0 +1,95 @@
+// English Wikipedia volume lists: the most complete public source for English release
+// dates and ISBNs, including announced upcoming volumes. The API allows browser calls
+// with origin=*.
+
+import {
+  matchKey,
+  searchNames,
+  wikiEditions,
+  wikiTitleMatches,
+  type ParsedOmnibus,
+  type ParsedVolume,
+} from './volume-parse';
+
+const API = 'https://en.wikipedia.org/w/api.php';
+
+async function api<T>(params: Record<string, string>): Promise<T> {
+  const res = await fetch(
+    `${API}?${new URLSearchParams({ origin: '*', format: 'json', formatversion: '2', ...params })}`,
+  );
+  if (!res.ok) throw new Error(`Wikipedia request failed (${res.status})`);
+  return res.json();
+}
+
+async function search(q: string): Promise<string[]> {
+  const r = await api<{ query?: { search: { title: string }[] } }>({
+    action: 'query',
+    list: 'search',
+    srsearch: q,
+    srlimit: '8',
+  });
+  return r.query?.search.map((s) => s.title) ?? [];
+}
+
+async function wikitext(title: string): Promise<string> {
+  const r = await api<{ parse?: { wikitext: string } }>({
+    action: 'parse',
+    page: title,
+    prop: 'wikitext',
+    redirects: '1',
+  });
+  return r.parse?.wikitext ?? '';
+}
+
+/** Other parts of a split list, e.g. "List of One Piece chapters (1–186)", "(187–388)". */
+async function listParts(title: string): Promise<string[]> {
+  const base = title.replace(/\s*\(.*\)$/, '');
+  const r = await api<{ query?: { allpages: { title: string }[] } }>({
+    action: 'query',
+    list: 'allpages',
+    apprefix: base,
+    apfilterredir: 'nonredirects',
+    aplimit: '50',
+  });
+  const parts = (r.query?.allpages ?? []).map((p) => p.title).filter((t) => t === base || t.startsWith(`${base} (`));
+  return parts.length ? parts : [title];
+}
+
+/**
+ * Finds the series' volume list on Wikipedia and returns its English volumes and omnibuses.
+ * Tries "List of … chapters/volumes" articles first, then the series' own article.
+ * Returns empty lists when nothing matches; never throws.
+ */
+export type WikiEditions = { volumes: ParsedVolume[]; omnibuses: ParsedOmnibus[] };
+
+export async function wikipediaVolumes(names: string[]): Promise<WikiEditions> {
+  try {
+    const queries = searchNames(names, 3);
+    const lists: string[] = [];
+    const articles: string[] = [];
+    for (const q of queries) {
+      for (const t of await search(`List of ${q} chapters`)) {
+        if (!wikiTitleMatches(t, names)) continue;
+        if (/^List of /i.test(t)) {
+          if (/(chapters|volumes)( \(.*\))?$/i.test(t) && !lists.includes(t)) lists.push(t);
+        } else if (!articles.includes(t)) articles.push(t);
+      }
+      if (lists.length) break;
+    }
+    // Prefer the list whose subject is the series' own name over a shorter, broader one.
+    lists.sort((a, b) => matchKey(b).length - matchKey(a).length);
+    for (const list of lists.slice(0, 2)) {
+      const parts = await listParts(list);
+      const texts = await Promise.all(parts.slice(0, 15).map(wikitext));
+      const eds = wikiEditions(texts.join('\n'), names);
+      if (eds.volumes.length || eds.omnibuses.length) return eds;
+    }
+    for (const article of articles.slice(0, 1)) {
+      const eds = wikiEditions(await wikitext(article), names);
+      if (eds.volumes.length || eds.omnibuses.length) return eds;
+    }
+  } catch {
+    // Wikipedia is an extra source; the other sources still apply.
+  }
+  return { volumes: [], omnibuses: [] };
+}

@@ -3,7 +3,9 @@ import { Card, Screen, T } from '@/components/ui';
 export default function Setup() {
   return (
     <Screen>
-      <T size={22} weight="700">Connect a Supabase project</T>
+      <T size={22} weight="700">
+        Connect a Supabase project
+      </T>
       <Card>
         <T>The app needs a Supabase project for sign-in and storage. See the README for the full steps:</T>
         <T secondary>1. Create a project at supabase.com.</T>

@@ -27,7 +27,15 @@ export type Series = {
 export const READING_STATUSES = ['reading', 'caught_up', 'planning', 'paused', 'completed', 'dropped'] as const;
 export type ReadingStatus = (typeof READING_STATUSES)[number];
 
-export const READ_SOURCES = ['Physical', 'MANGA Plus', 'VIZ Shonen Jump', 'K Manga', 'Azuki', 'MangaDex', 'Other'] as const;
+export const READ_SOURCES = [
+  'Physical',
+  'MANGA Plus',
+  'VIZ Shonen Jump',
+  'K Manga',
+  'Azuki',
+  'MangaDex',
+  'Other',
+] as const;
 
 export type UserSeries = {
   series_id: string;
@@ -54,13 +62,30 @@ export type Volume = {
   source: string;
   first_chapter: number | null;
   last_chapter: number | null;
+  covers_from: number | null;
+  covers_to: number | null;
   user_volumes: UserVolume[];
 };
 
 export type LibraryEntry = UserSeries & { series: Series; volumes: Volume[] };
 
 const VOLUME_COLUMNS =
-  'id, series_id, number, edition, isbn, release_date, date_approximate, cover_url, source, first_chapter, last_chapter, user_volumes(owned, read, wishlist, preordered)';
+  'id, series_id, number, edition, isbn, release_date, date_approximate, cover_url, source, first_chapter, last_chapter, covers_from, covers_to, user_volumes(owned, read, wishlist, preordered)';
+// Before the omnibus migration has been run the covers_* columns don't exist yet.
+const VOLUME_COLUMNS_V1 = VOLUME_COLUMNS.replace(', covers_from, covers_to', '');
+
+/** Loads volumes, still working on a database without the omnibus columns. */
+async function selectVolumes(
+  build: (columns: string) => PromiseLike<{ data: unknown; error: { message: string } | null }>,
+) {
+  const res = await build(VOLUME_COLUMNS);
+  if (res.error && /covers_(from|to)/.test(res.error.message)) {
+    const old = await build(VOLUME_COLUMNS_V1);
+    const rows = check(old) as Volume[] | null;
+    return { data: (rows ?? []).map((v) => ({ ...v, covers_from: null, covers_to: null })), error: null };
+  }
+  return res;
+}
 
 function check<T>(res: { data: T; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message);
@@ -132,17 +157,15 @@ export async function addSeriesFromAniList(m: AniListManga): Promise<AddResult> 
         .select('id')
         .single(),
     );
-    if (!created) throw new Error("Could not create the series");
+    if (!created) throw new Error('Could not create the series');
     seriesId = created.id as string;
   }
 
   if (entries.length) {
-    await supabase
-      .from('series_titles')
-      .upsert(
-        entries.map((e) => ({ series_id: seriesId, ...e })),
-        { onConflict: 'series_id,normalized', ignoreDuplicates: true },
-      );
+    await supabase.from('series_titles').upsert(
+      entries.map((e) => ({ series_id: seriesId, ...e })),
+      { onConflict: 'series_id,normalized', ignoreDuplicates: true },
+    );
   }
 
   const existingFollow = check(
@@ -158,9 +181,12 @@ export async function addSeriesFromAniList(m: AniListManga): Promise<AddResult> 
 /** Finds library series whose names match a typed query, so search can say "already in your library". */
 export function libraryMatches(library: LibraryEntry[], m: AniListManga): LibraryEntry | undefined {
   const keys = new Set(
-    buildTitleEntries({ romaji: m.title.romaji, english: m.title.english, native: m.title.native, synonyms: m.synonyms }).map(
-      (e) => e.normalized,
-    ),
+    buildTitleEntries({
+      romaji: m.title.romaji,
+      english: m.title.english,
+      native: m.title.native,
+      synonyms: m.synonyms,
+    }).map((e) => e.normalized),
   );
   return library.find((entry) => {
     if (entry.series.anilist_id === m.id) return true;
@@ -177,17 +203,24 @@ export async function loadLibrary(): Promise<LibraryEntry[]> {
   const follows = check(
     await supabase
       .from('user_series')
-      .select('series_id, reading_status, read_source, read_url, current_chapter, collects_physical, alerts_enabled, notes, series(*)')
+      .select(
+        'series_id, reading_status, read_source, read_url, current_chapter, collects_physical, alerts_enabled, notes, series(*)',
+      )
       .order('updated_at', { ascending: false }),
   ) as unknown as (UserSeries & { series: Series })[];
 
   if (!follows.length) return [];
   const volumes = check(
-    await supabase
-      .from('volumes')
-      .select(VOLUME_COLUMNS)
-      .in('series_id', follows.map((f) => f.series_id))
-      .order('number'),
+    await selectVolumes((c) =>
+      supabase
+        .from('volumes')
+        .select(c)
+        .in(
+          'series_id',
+          follows.map((f) => f.series_id),
+        )
+        .order('number'),
+    ),
   ) as unknown as Volume[];
 
   return follows.map((f) => ({ ...f, volumes: volumes.filter((v) => v.series_id === f.series_id) }));
@@ -200,10 +233,12 @@ export async function loadSeries(seriesId: string): Promise<SeriesDetail> {
     supabase.from('series').select('*').eq('id', seriesId).single(),
     supabase
       .from('user_series')
-      .select('series_id, reading_status, read_source, read_url, current_chapter, collects_physical, alerts_enabled, notes')
+      .select(
+        'series_id, reading_status, read_source, read_url, current_chapter, collects_physical, alerts_enabled, notes',
+      )
       .eq('series_id', seriesId)
       .maybeSingle(),
-    supabase.from('volumes').select(VOLUME_COLUMNS).eq('series_id', seriesId).order('number'),
+    selectVolumes((c) => supabase.from('volumes').select(c).eq('series_id', seriesId).order('number')),
     supabase.from('series_titles').select('title').eq('series_id', seriesId),
   ]);
   return {
@@ -283,9 +318,10 @@ export async function markChaptersRead(seriesId: string, from: number, upTo: num
         .select('id'),
     ) as { id: string }[];
     check(
-      await supabase
-        .from('user_chapters')
-        .upsert(chapters.map((c) => ({ chapter_id: c.id })), { onConflict: 'user_id,chapter_id', ignoreDuplicates: true }),
+      await supabase.from('user_chapters').upsert(
+        chapters.map((c) => ({ chapter_id: c.id })),
+        { onConflict: 'user_id,chapter_id', ignoreDuplicates: true },
+      ),
     );
   }
   await updateFollow(seriesId, { current_chapter: upTo });

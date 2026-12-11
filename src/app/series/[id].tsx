@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 
 import { Button, Card, Chip, ErrorText, Screen, T } from '@/components/ui';
+import { toVolumeInputs } from '@/components/series-card';
 import { GridLegend, VolumeGrid, type GridVolume } from '@/components/volume-grid';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -20,7 +21,7 @@ import {
   type UserVolume,
 } from '@/lib/data';
 import { volumeCoverSources } from '@/lib/covers';
-import { googleBooksKey, needsVolumeSync, syncEnglishVolumes } from '@/lib/volumes';
+import { needsVolumeSync, syncEnglishVolumes } from '@/lib/volumes';
 
 const STATUS_LABEL: Record<ReadingStatus, string> = {
   reading: 'Reading',
@@ -111,31 +112,35 @@ export default function SeriesScreen() {
   const today = todayIso();
   const follow = detail?.follow ?? null;
 
-  const grid: GridVolume[] = useMemo(() => {
-    if (!detail) return [];
+  const { grid, omnibusGrid } = useMemo(() => {
+    if (!detail) return { grid: [] as GridVolume[], omnibusGrid: [] as GridVolume[] };
     const byKey = new Map(detail.volumes.map((v) => [`${v.number}|${v.edition}`, v]));
-    return classifyVolumes(
-      detail.volumes.map((v) => ({
-        number: v.number,
-        edition: v.edition,
-        releaseDate: v.release_date,
-        ...userVolume(v),
-      })),
-      today,
-    ).map((cv) => {
+    const views = classifyVolumes(toVolumeInputs(detail), today).map((cv): GridVolume & { unit: boolean } => {
       const v = byKey.get(`${cv.number}|${cv.edition}`)!;
+      const omnibus = cv.edition === 'omnibus';
+      const range = omnibus && cv.coversFrom != null ? `Vols. ${cv.coversFrom}–${cv.coversTo}` : null;
       return {
         id: v.id,
         number: cv.number,
         edition: cv.edition ?? 'standard',
+        label: omnibus ? (range ?? `Omnibus ${cv.number}`) : `Vol. ${cv.number}`,
+        sublabel: omnibus && range ? `Omnibus ${cv.number}` : null,
         state: cv.state,
+        viaOmnibus: cv.viaOmnibus,
         read: cv.read,
         wishlist: Boolean(cv.wishlist),
         preordered: Boolean(cv.preordered),
         dateLabel: cv.state === 'upcoming' && v.release_date ? shortDate(v.release_date, v.date_approximate) : null,
         covers: volumeCoverSources(v),
+        unit: cv.unit,
       };
     });
+    // Standard singles (or omnibuses, for omnibus-only series) form the main grid;
+    // omnibuses of a series sold as singles get their own row.
+    return {
+      grid: views.filter((v) => v.unit),
+      omnibusGrid: views.filter((v) => !v.unit && v.edition === 'omnibus'),
+    };
   }, [detail, today]);
 
   if (!detail) {
@@ -148,15 +153,7 @@ export default function SeriesScreen() {
   }
 
   const { series } = detail;
-  const totals = seriesTotals(
-    detail.volumes.map((v) => ({
-      number: v.number,
-      edition: v.edition,
-      releaseDate: v.release_date,
-      ...userVolume(v),
-    })),
-    today,
-  );
+  const totals = seriesTotals(toVolumeInputs(detail), today);
   const otherNames = detail.titles.filter((t) => t !== series.title_display);
 
   /**
@@ -253,31 +250,34 @@ export default function SeriesScreen() {
               <T weight="600">{totalsLine(totals)}</T>
               {totals.gapCount > 0 ? (
                 <T size={13} color={theme.gap}>
-                  {totals.gapCount} {totals.gapCount === 1 ? 'volume is' : 'volumes are'} missing below your highest
-                  owned volume.
+                  {totals.gapCount}{' '}
+                  {totals.unitLabel === 'omnibus'
+                    ? totals.gapCount === 1
+                      ? 'omnibus is'
+                      : 'omnibuses are'
+                    : totals.gapCount === 1
+                      ? 'volume is'
+                      : 'volumes are'}{' '}
+                  missing below your highest owned {totals.unitLabel === 'omnibus' ? 'omnibus' : 'volume'}.
                 </T>
               ) : null}
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flexWrap: 'wrap' }}>
                 <T size={12} secondary style={{ flexShrink: 1 }}>
                   {busy === 'sync'
-                    ? 'Looking up English volumes on Google Books and Open Library…'
-                    : !googleBooksKey
-                      ? 'Add a Google Books API key to fill in volumes automatically (see README).'
-                      : series.volumes_sync_note
-                        ? series.volumes_sync_note
-                        : series.volumes_synced_at
-                          ? `English volumes from Google Books and Open Library, checked ${formatDate(series.volumes_synced_at.slice(0, 10))}.`
-                          : 'English volumes have not been looked up yet.'}
+                    ? 'Looking up English volumes on Wikipedia, Google Books and Open Library…'
+                    : series.volumes_sync_note
+                      ? series.volumes_sync_note
+                      : series.volumes_synced_at
+                        ? `English volumes from Wikipedia, Google Books and Open Library, checked ${formatDate(series.volumes_synced_at.slice(0, 10))}.`
+                        : 'English volumes have not been looked up yet.'}
                 </T>
-                {googleBooksKey ? (
-                  <Button
-                    small
-                    kind="secondary"
-                    label="Refresh volumes"
-                    onPress={() => sync(false)}
-                    busy={busy === 'sync'}
-                  />
-                ) : null}
+                <Button
+                  small
+                  kind="secondary"
+                  label="Refresh volumes"
+                  onPress={() => sync(false)}
+                  busy={busy === 'sync'}
+                />
               </View>
               {syncMessage && busy !== 'sync' ? (
                 <T size={12} secondary>
@@ -295,14 +295,25 @@ export default function SeriesScreen() {
                     onPressCover={(v) => flip(v.id, v.state === 'upcoming' ? 'preordered' : 'owned')}
                     onToggleRead={(v) => flip(v.id, 'read')}
                   />
+                  {omnibusGrid.length ? (
+                    <>
+                      <T weight="600" style={{ marginTop: Spacing.two }}>
+                        Omnibus editions
+                      </T>
+                      <T size={13} secondary>
+                        Owning an omnibus counts the volumes inside it as owned.
+                      </T>
+                      <VolumeGrid
+                        volumes={omnibusGrid}
+                        onPressCover={(v) => flip(v.id, v.state === 'upcoming' ? 'preordered' : 'owned')}
+                        onToggleRead={(v) => flip(v.id, 'read')}
+                      />
+                    </>
+                  ) : null}
                 </>
               ) : (
                 <T secondary>
-                  {busy === 'sync'
-                    ? 'Loading volumes…'
-                    : googleBooksKey
-                      ? 'No English volumes found yet. Try Refresh volumes.'
-                      : 'Add a Google Books API key to load volumes.'}
+                  {busy === 'sync' ? 'Loading volumes…' : 'No English volumes found yet. Try Refresh volumes.'}
                 </T>
               )}
             </>

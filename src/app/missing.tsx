@@ -6,8 +6,14 @@ import { toVolumeInputs } from '@/components/series-card';
 import { Card, ErrorText, Screen, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { classifyVolumes, todayIso } from '@/lib/collection';
+import { classifyVolumes, todayIso, type VolumeView } from '@/lib/collection';
 import { useLibrary } from '@/lib/use-library';
+
+/** "vol. 1, 3", or "omnibus 2 (vols. 3–4)" for omnibus-only series. */
+function listLabel(vols: VolumeView[]): string {
+  if (vols[0]?.edition !== 'omnibus') return `vol. ${vols.map((v) => v.number).join(', ')}`;
+  return `omnibus ${vols.map((v) => (v.coversFrom != null ? `${v.number} (vols. ${v.coversFrom}–${v.coversTo})` : v.number)).join(', ')}`;
+}
 
 /** Every released volume not owned, across the whole collection: a shopping list. */
 export default function Missing() {
@@ -20,12 +26,19 @@ export default function Missing() {
     return library
       .map((e) => {
         const vols = classifyVolumes(toVolumeInputs(e), today).filter(
-          (v) => (v.edition ?? 'standard') === 'standard' && (v.state === 'missing' || v.state === 'missing-gap'),
+          (v) => v.unit && (v.state === 'missing' || v.state === 'missing-gap'),
         );
-        return { entry: e, gaps: vols.filter((v) => v.state === 'missing-gap'), newer: vols.filter((v) => v.state === 'missing') };
+        return {
+          entry: e,
+          gaps: vols.filter((v) => v.state === 'missing-gap'),
+          newer: vols.filter((v) => v.state === 'missing'),
+        };
       })
       .filter((r) => r.gaps.length + r.newer.length > 0)
-      .sort((a, b) => b.gaps.length - a.gaps.length || a.entry.series.title_display.localeCompare(b.entry.series.title_display));
+      .sort(
+        (a, b) =>
+          b.gaps.length - a.gaps.length || a.entry.series.title_display.localeCompare(b.entry.series.title_display),
+      );
   }, [library]);
 
   const total = rows.reduce((s, r) => s + r.gaps.length + r.newer.length, 0);
@@ -36,7 +49,9 @@ export default function Missing() {
       {!library && !error ? <ActivityIndicator /> : null}
       {library ? (
         <T secondary>
-          {total === 0 ? 'Nothing missing. Every released volume you track is on your shelf.' : `${total} volumes missing across ${rows.length} series.`}
+          {total === 0
+            ? 'Nothing missing. Every released volume you track is on your shelf.'
+            : `${total} volumes missing across ${rows.length} series.`}
         </T>
       ) : null}
       {rows.map(({ entry, gaps, newer }) => (
@@ -46,10 +61,14 @@ export default function Missing() {
               <T weight="600">{entry.series.title_display}</T>
               <View style={{ gap: Spacing.one }}>
                 {gaps.length ? (
-                  <T size={14} color={theme.gap}>Gaps: vol. {gaps.map((v) => v.number).join(', ')}</T>
+                  <T size={14} color={theme.gap}>
+                    Gaps: {listLabel(gaps)}
+                  </T>
                 ) : null}
                 {newer.length ? (
-                  <T size={14} color={theme.missing}>Not yet bought: vol. {newer.map((v) => v.number).join(', ')}</T>
+                  <T size={14} color={theme.missing}>
+                    Not yet bought: {listLabel(newer)}
+                  </T>
                 ) : null}
               </View>
             </Card>

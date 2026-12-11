@@ -1,11 +1,22 @@
 // Fetches the English volumes released so far for a series and saves them.
-// Sources: Google Books API (needs a free API key in EXPO_PUBLIC_GOOGLE_BOOKS_API_KEY)
+// Sources: Wikipedia volume lists (English dates and ISBNs, including upcoming volumes),
+// Google Books API (needs a free API key in EXPO_PUBLIC_GOOGLE_BOOKS_API_KEY)
 // and Open Library search (no key). Listings from both are merged, so a volume missing
 // from one is usually found in the other.
 
 import type { Series } from './data';
 import { supabase } from './supabase';
-import { openLibraryListings, parseVolumes, searchNames, type BookListing, type ParsedVolume } from './volume-parse';
+import { wikipediaVolumes } from './wikipedia';
+import {
+  openLibraryListings,
+  mergeOmnibuses,
+  parseOmnibuses,
+  parseVolumes,
+  searchNames,
+  type BookListing,
+  type ParsedOmnibus,
+  type ParsedVolume,
+} from './volume-parse';
 
 const API = 'https://www.googleapis.com/books/v1/volumes';
 const PAGE = 40;
@@ -13,7 +24,7 @@ const MAX_PAGES = 10; // up to 400 listings: long series have print, ebook and r
 const VARIANT_PAGES = 2; // other spellings of the name: enough to catch volumes listed only under that spelling
 const STALE_AFTER_DAYS = 7;
 // Lists checked before the matching rules last improved are refreshed on next open.
-const RULES_UPDATED_AT = Date.parse('2026-12-11T23:00:00Z');
+const RULES_UPDATED_AT = Date.parse('2026-12-12T02:00:00Z');
 
 export const googleBooksKey = process.env.EXPO_PUBLIC_GOOGLE_BOOKS_API_KEY ?? '';
 
@@ -77,7 +88,7 @@ const OPEN_LIBRARY = 'https://openlibrary.org/search.json';
 async function fetchOpenLibrary(field: 'title' | 'q', value: string): Promise<BookListing[]> {
   const params = new URLSearchParams({
     [field]: value,
-    fields: 'title,subtitle,publish_date,isbn,language',
+    fields: 'title,subtitle,publish_date,isbn,language,cover_i',
     limit: '200',
   });
   const res = await fetch(`${OPEN_LIBRARY}?${params}`);
@@ -92,18 +103,21 @@ async function fetchOpenLibrary(field: 'title' | 'q', value: string): Promise<Bo
  * with respaced spellings ("YuYu Hakusho"), because a catalogue often files later volumes
  * under a different spelling from earlier ones. The English name gets the deepest search.
  */
+export type EnglishEditions = { volumes: ParsedVolume[]; omnibuses: ParsedOmnibus[] };
+
 export async function findEnglishVolumes(
   series: Pick<Series, 'title_english' | 'title_display' | 'title_romaji'>,
   otherNames: string[] = [],
-): Promise<ParsedVolume[]> {
+): Promise<EnglishEditions> {
   const allNames = [series.title_english, series.title_display, series.title_romaji, ...otherNames].filter(
     Boolean,
   ) as string[];
   const queries = searchNames(allNames);
-  if (!queries.length) return [];
+  if (!queries.length) return { volumes: [], omnibuses: [] };
 
   const google = (async () => {
     const out: BookListing[] = [];
+    if (!googleBooksKey) return out; // optional: Wikipedia and Open Library work without a key
     for (const [i, q] of queries.entries()) out.push(...(await fetchListings(q, i === 0 ? MAX_PAGES : VARIANT_PAGES)));
     return out;
   })();
@@ -123,12 +137,15 @@ export async function findEnglishVolumes(
     return out;
   })();
 
-  const [g, o] = await Promise.all([google, openLibrary]);
-  return parseVolumes([...g, ...o], allNames);
+  const [g, o, wiki] = await Promise.all([google, openLibrary, wikipediaVolumes(allNames)]);
+  const listings = [...g, ...o];
+  const omnibuses = mergeOmnibuses(wiki.omnibuses, parseOmnibuses(listings, allNames));
+  // Wikipedia shows the English release is omnibus-only: don't guess singles from stray listings.
+  const omnibusOnly = wiki.omnibuses.length > 0 && wiki.volumes.length === 0;
+  return { volumes: omnibusOnly ? [] : parseVolumes(listings, allNames, wiki.volumes), omnibuses };
 }
 
 export function needsVolumeSync(series: Series & { volumes_synced_at?: string | null }): boolean {
-  if (!googleBooksKey) return false;
   if (!series.volumes_synced_at) return true;
   if (Date.parse(series.volumes_synced_at) < RULES_UPDATED_AT) return true;
   const age = Date.now() - Date.parse(series.volumes_synced_at);
@@ -137,49 +154,54 @@ export function needsVolumeSync(series: Series & { volumes_synced_at?: string | 
 
 export type SyncResult = { found: number; added: number; updated: number };
 
-/**
- * Saves the found volumes. Volumes entered by hand keep their values; only empty
- * fields are filled in. Imported volumes are refreshed with the latest dates.
- */
-export async function syncEnglishVolumes(series: Series, otherNames: string[] = []): Promise<SyncResult> {
-  if (!googleBooksKey) throw new Error('Add EXPO_PUBLIC_GOOGLE_BOOKS_API_KEY to .env.local to fetch volume lists.');
-  const found = await findEnglishVolumes(series, otherNames);
+type ExistingRow = {
+  id: string;
+  number: number;
+  source: string;
+  release_date: string | null;
+  isbn: string | null;
+  cover_url: string | null;
+  covers_from: number | null;
+  covers_to: number | null;
+};
 
-  const existingRes = await supabase
-    .from('volumes')
-    .select('id, number, source, release_date, isbn, cover_url')
-    .eq('series_id', series.id)
-    .eq('edition', 'standard');
-  if (existingRes.error) throw new Error(existingRes.error.message);
-  const existing = new Map(
-    (
-      existingRes.data as {
-        id: string;
-        number: number;
-        source: string;
-        release_date: string | null;
-        isbn: string | null;
-        cover_url: string | null;
-      }[]
-    ).map((v) => [v.number, v]),
-  );
+/** Saves one edition's list (single volumes or omnibuses). */
+async function saveEdition(
+  seriesId: string,
+  edition: 'standard' | 'omnibus',
+  found: (ParsedVolume & { coversFrom?: number | null; coversTo?: number | null })[],
+): Promise<{ added: number; updated: number }> {
+  if (!found.length) return { added: 0, updated: 0 };
+  const columns =
+    edition === 'omnibus'
+      ? 'id, number, source, release_date, isbn, cover_url, covers_from, covers_to'
+      : 'id, number, source, release_date, isbn, cover_url';
+  const existingRes = await supabase.from('volumes').select(columns).eq('series_id', seriesId).eq('edition', edition);
+  if (existingRes.error) {
+    if (edition === 'omnibus' && /covers_(from|to)/.test(existingRes.error.message)) {
+      throw new Error('Run the omnibus database migration (see README) to track omnibus editions.');
+    }
+    throw new Error(existingRes.error.message);
+  }
+  const existing = new Map((existingRes.data as unknown as ExistingRow[]).map((v) => [v.number, v]));
 
-  let added = 0;
   let updated = 0;
   const inserts = [];
   for (const v of found) {
-    const source = v.inferred ? 'inferred' : 'google_books';
+    const source = v.inferred ? 'inferred' : 'imported';
+    const range = edition === 'omnibus' ? { covers_from: v.coversFrom ?? null, covers_to: v.coversTo ?? null } : {};
     const row = existing.get(v.number);
     if (!row) {
       inserts.push({
-        series_id: series.id,
+        series_id: seriesId,
         number: v.number,
-        edition: 'standard',
+        edition,
         release_date: v.releaseDate,
         date_approximate: v.approximateDate,
         isbn: v.isbn,
         cover_url: v.coverUrl,
         source,
+        ...range,
       });
       continue;
     }
@@ -192,9 +214,17 @@ export async function syncEnglishVolumes(series: Series, otherNames: string[] = 
     } else if (!v.inferred) {
       if (v.releaseDate !== row.release_date)
         Object.assign(patch, { release_date: v.releaseDate, date_approximate: v.approximateDate });
-      if (v.isbn && !row.isbn) patch.isbn = v.isbn;
+      // A corrected ISBN brings its own cover.
+      if (v.isbn && v.isbn !== row.isbn) Object.assign(patch, { isbn: v.isbn, cover_url: v.coverUrl });
       if (v.coverUrl && !row.cover_url) patch.cover_url = v.coverUrl;
-      if (row.source === 'inferred') patch.source = 'google_books';
+      if (row.source === 'inferred') patch.source = 'imported';
+    }
+    if (
+      edition === 'omnibus' &&
+      v.coversFrom != null &&
+      (row.covers_from !== v.coversFrom || row.covers_to !== v.coversTo)
+    ) {
+      Object.assign(patch, range);
     }
     if (Object.keys(patch).length) {
       const { error } = await supabase.from('volumes').update(patch).eq('id', row.id);
@@ -207,13 +237,30 @@ export async function syncEnglishVolumes(series: Series, otherNames: string[] = 
       .from('volumes')
       .upsert(inserts, { onConflict: 'series_id,number,edition', ignoreDuplicates: true });
     if (error) throw new Error(error.message);
-    added = inserts.length;
   }
+  return { added: inserts.length, updated };
+}
 
-  const note = found.length ? null : 'No English volumes found on Google Books. It may not be licensed in English yet.';
+/**
+ * Saves the found single volumes and omnibus editions. Volumes entered by hand keep
+ * their values; only empty fields are filled in. Imported volumes are refreshed.
+ */
+export async function syncEnglishVolumes(series: Series, otherNames: string[] = []): Promise<SyncResult> {
+  const { volumes, omnibuses } = await findEnglishVolumes(series, otherNames);
+  const a = await saveEdition(series.id, 'standard', volumes);
+  let b = { added: 0, updated: 0 };
+  let omnibusError: Error | null = null;
+  try {
+    b = await saveEdition(series.id, 'omnibus', omnibuses);
+  } catch (e) {
+    omnibusError = e instanceof Error ? e : new Error(String(e));
+  }
+  const found = volumes.length + omnibuses.length;
+  const note = found ? null : 'No English volumes found. It may not be licensed in English yet.';
   await supabase
     .from('series')
     .update({ volumes_synced_at: new Date().toISOString(), volumes_sync_note: note })
     .eq('id', series.id);
-  return { found: found.length, added, updated };
+  if (omnibusError) throw omnibusError;
+  return { found, added: a.added + b.added, updated: a.updated + b.updated };
 }

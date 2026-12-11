@@ -53,7 +53,16 @@ export function T({
   return (
     <Text
       numberOfLines={numberOfLines}
-      style={[{ fontSize: scale(size), lineHeight: Math.round(scale(size) * 1.4), fontWeight: weight, color: color ?? (secondary ? theme.textSecondary : theme.text) }, style]}>
+      style={[
+        {
+          fontSize: scale(size),
+          lineHeight: Math.round(scale(size) * 1.4),
+          fontWeight: weight,
+          color: color ?? (secondary ? theme.textSecondary : theme.text),
+        },
+        style,
+      ]}
+    >
       {children}
     </Text>
   );
@@ -86,8 +95,15 @@ export function Button({
         styles.button,
         small && styles.buttonSmall,
         { backgroundColor: bg, opacity: disabled ? 0.5 : pressed ? 0.75 : 1 },
-      ]}>
-      {busy ? <ActivityIndicator color={fg} /> : <T size={small ? 14 : 16} weight="600" color={fg}>{label}</T>}
+      ]}
+    >
+      {busy ? (
+        <ActivityIndicator color={fg} />
+      ) : (
+        <T size={small ? 14 : 16} weight="600" color={fg}>
+          {label}
+        </T>
+      )}
     </Pressable>
   );
 }
@@ -112,8 +128,12 @@ export function Chip({
       onPress={onPress}
       style={[
         styles.chip,
-        { borderColor: selected ? toneColor : theme.border, backgroundColor: selected ? theme.backgroundSelected : 'transparent' },
-      ]}>
+        {
+          borderColor: selected ? toneColor : theme.border,
+          backgroundColor: selected ? theme.backgroundSelected : 'transparent',
+        },
+      ]}
+    >
       <T size={13} weight={selected ? '600' : '500'} color={selected ? toneColor : theme.textSecondary}>
         {label}
       </T>
@@ -126,7 +146,11 @@ export function Field(props: TextInputProps & { label?: string }) {
   const { label, style, ...rest } = props;
   return (
     <View style={{ gap: Spacing.one }}>
-      {label ? <T size={13} secondary>{label}</T> : null}
+      {label ? (
+        <T size={13} secondary>
+          {label}
+        </T>
+      ) : null}
       <TextInput
         placeholderTextColor={theme.textSecondary}
         {...rest}
@@ -148,7 +172,11 @@ export function Card({ children, style }: { children: ReactNode; style?: StylePr
 export function ErrorText({ error }: { error: string | null }) {
   const theme = useTheme();
   if (!error) return null;
-  return <T size={14} color={theme.gap}>{error}</T>;
+  return (
+    <T size={14} color={theme.gap}>
+      {error}
+    </T>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -171,6 +199,12 @@ const styles = StyleSheet.create({
   },
   buttonSmall: { paddingVertical: scale(6), minHeight: scale(34), paddingHorizontal: scale(12) },
   chip: { borderWidth: 1, borderRadius: 999, paddingVertical: scale(4), paddingHorizontal: scale(12) },
-  field: { borderWidth: 1, borderRadius: scale(10), paddingHorizontal: scale(12), paddingVertical: scale(10), fontSize: scale(16) },
+  field: {
+    borderWidth: 1,
+    borderRadius: scale(10),
+    paddingHorizontal: scale(12),
+    paddingVertical: scale(10),
+    fontSize: scale(16),
+  },
   card: { borderRadius: scale(12), padding: scale(Spacing.three), gap: scale(Spacing.two) },
 });

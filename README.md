@@ -5,7 +5,8 @@ Track the manga you read and the volumes on your shelf, on iPhone, Android and t
 **Phase 1 (this version)** covers the tracker core:
 
 - Type-ahead search: suggestions appear as you type in English, romaji or Japanese, closest match first, with series already in your library at the top. Every known name is stored and normalized, so the same series is never added twice.
-- English volumes released to date are filled in automatically from Google Books and Open Library, with release dates, ISBNs and the next upcoming volume. The list refreshes weekly or on demand; volumes entered by hand are never overwritten.
+- English volumes released to date are filled in automatically from Wikipedia's volume lists, Google Books and Open Library, with release dates, ISBNs, covers and announced upcoming volumes.
+- Omnibus editions (2-in-1, 3-in-1, ...) are tracked too. Owning one counts the volumes inside it as owned, and series published in English only as omnibuses are tracked by omnibus. The list refreshes weekly or on demand; volumes entered by hand are never overwritten.
 - Cover thumbnails for every series.
 - A reading status per series (reading, completed, paused and so on).
 - A cover grid per series: click a cover to add it to or remove it from your collection, and use the Read button under it to mark it read. Upcoming volumes toggle Preordered. Volumes can be owned in any order.
@@ -34,7 +35,7 @@ Chapter and volume release alerts by push and email come in Phase 2 and 3. See t
    ```bash
    cp .env.example .env.local
    ```
-   For automatic volume lists, also add a free Google Books API key: in the [Google Cloud console](https://console.cloud.google.com/apis/credentials) enable the **Books API**, create an API key, and set `EXPO_PUBLIC_GOOGLE_BOOKS_API_KEY`. The key ships inside the app, so restrict it to the Books API (and to your site's address once it is hosted).
+   Optionally, add a free Google Books API key for extra volume data and covers (Wikipedia and Open Library work without one): in the [Google Cloud console](https://console.cloud.google.com/apis/credentials) enable the **Books API**, create an API key, and set `EXPO_PUBLIC_GOOGLE_BOOKS_API_KEY`. The key ships inside the app, so restrict it to the Books API (and to your site's address once it is hosted).
 4. Install and run:
    ```bash
    npm install
@@ -59,7 +60,7 @@ npx expo lint
 | `src/lib/collection.ts` | Owned, Read, Missing and gap logic and the series totals line |
 | `src/lib/data.ts` | Supabase reads and writes |
 | `src/lib/anilist.ts` | AniList search |
-| `src/lib/volumes.ts`, `src/lib/volume-parse.ts` | English volume import from Google Books |
+| `src/lib/volumes.ts`, `src/lib/volume-parse.ts`, `src/lib/wikipedia.ts` | English volume and omnibus import (Wikipedia, Google Books, Open Library) |
 | `src/components/typeahead.tsx` | Search box with suggestions dropdown |
 | `supabase/migrations/` | Database schema, row-level security and the totals view |
 | `tests/` | Unit tests (Node test runner) |
