@@ -1,14 +1,18 @@
 // Fetches the English volumes released so far for a series and saves them.
-// Source: Google Books API (needs a free API key in EXPO_PUBLIC_GOOGLE_BOOKS_API_KEY).
+// Sources: Google Books API (needs a free API key in EXPO_PUBLIC_GOOGLE_BOOKS_API_KEY)
+// and Open Library search (no key). Listings from both are merged, so a volume missing
+// from one is usually found in the other.
 
 import type { Series } from './data';
 import { supabase } from './supabase';
-import { parseVolumes, type BookListing, type ParsedVolume } from './volume-parse';
+import { openLibraryListings, parseVolumes, type BookListing, type ParsedVolume } from './volume-parse';
 
 const API = 'https://www.googleapis.com/books/v1/volumes';
 const PAGE = 40;
-const MAX_PAGES = 5; // up to 200 listings, enough for long series with print and ebook editions
+const MAX_PAGES = 10; // up to 400 listings: long series have print, ebook and reprint entries per volume
 const STALE_AFTER_DAYS = 7;
+// Lists checked before the matching rules last improved are refreshed on next open.
+const RULES_UPDATED_AT = Date.parse('2026-12-11T18:30:00Z');
 
 export const googleBooksKey = process.env.EXPO_PUBLIC_GOOGLE_BOOKS_API_KEY ?? '';
 
@@ -58,24 +62,41 @@ async function fetchListings(title: string): Promise<BookListing[]> {
         thumbnail: (v.imageLinks?.thumbnail ?? v.imageLinks?.smallThumbnail ?? null)?.replace(/^http:/, 'https:') ?? null,
       });
     }
-    if (items.length < PAGE) break;
+    if (items.length < PAGE || (page + 1) * PAGE >= (json.totalItems ?? 0)) break;
   }
   return out;
 }
 
-/** Finds English volumes by trying the English title first, then the other names. */
+const OPEN_LIBRARY = 'https://openlibrary.org/search.json';
+
+async function fetchOpenLibrary(title: string): Promise<BookListing[]> {
+  const params = new URLSearchParams({ title, fields: 'title,subtitle,publish_date,isbn,language', limit: '200' });
+  const res = await fetch(`${OPEN_LIBRARY}?${params}`);
+  if (!res.ok) return [];
+  const json = await res.json();
+  return openLibraryListings(json.docs ?? []);
+}
+
+/** Finds English volumes from Google Books and Open Library, matching any of the series' names. */
 export async function findEnglishVolumes(series: Pick<Series, 'title_english' | 'title_display' | 'title_romaji'>): Promise<ParsedVolume[]> {
   const names = [...new Set([series.title_english, series.title_display, series.title_romaji].filter(Boolean) as string[])];
-  for (const name of names) {
-    const volumes = parseVolumes(await fetchListings(name), names);
-    if (volumes.length) return volumes;
+  const searchName = series.title_english ?? series.title_display;
+  const [google, openLibrary] = await Promise.all([
+    fetchListings(searchName),
+    fetchOpenLibrary(searchName).catch(() => [] as BookListing[]),
+  ]);
+  let listings = [...google, ...openLibrary];
+  // Not found under the English name: try the romaji name on Google Books too.
+  if (!parseVolumes(listings, names).length && series.title_romaji && series.title_romaji !== searchName) {
+    listings = listings.concat(await fetchListings(series.title_romaji));
   }
-  return [];
+  return parseVolumes(listings, names);
 }
 
 export function needsVolumeSync(series: Series & { volumes_synced_at?: string | null }): boolean {
   if (!googleBooksKey) return false;
   if (!series.volumes_synced_at) return true;
+  if (Date.parse(series.volumes_synced_at) < RULES_UPDATED_AT) return true;
   const age = Date.now() - Date.parse(series.volumes_synced_at);
   return age > STALE_AFTER_DAYS * 24 * 60 * 60 * 1000;
 }

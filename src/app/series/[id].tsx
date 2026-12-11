@@ -264,13 +264,13 @@ export default function SeriesScreen() {
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flexWrap: 'wrap' }}>
                   <T size={12} secondary style={{ flexShrink: 1 }}>
                     {busy === 'sync'
-                      ? 'Looking up English volumes on Google Books…'
+                      ? 'Looking up English volumes on Google Books and Open Library…'
                       : !googleBooksKey
                         ? 'Add a Google Books API key to fill in volumes automatically (see README).'
                         : series.volumes_sync_note
                           ? series.volumes_sync_note
                           : series.volumes_synced_at
-                            ? `English volumes from Google Books, checked ${formatDate(series.volumes_synced_at.slice(0, 10))}.`
+                            ? `English volumes from Google Books and Open Library, checked ${formatDate(series.volumes_synced_at.slice(0, 10))}.`
                             : 'English volumes have not been looked up yet.'}
                   </T>
                   {googleBooksKey ? (

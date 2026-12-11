@@ -111,8 +111,8 @@ test('type-ahead ranks exact and prefix matches first, across languages', () => 
 import { parseVolumes, splitVolume } from '../src/lib/volume-parse.ts';
 
 test('volume numbers are read from listing titles', () => {
-  assert.deepEqual(splitVolume("Frieren: Beyond Journey's End, Vol. 3"), { base: "Frieren: Beyond Journey's End, ", number: 3 });
-  assert.equal(splitVolume('The Apothecary Diaries 07 (Manga)'), null);
+  assert.deepEqual(splitVolume("Frieren: Beyond Journey's End, Vol. 3"), { base: "Frieren: Beyond Journey's End", number: 3 });
+  assert.deepEqual(splitVolume('The Apothecary Diaries 07 (Manga)'), { base: 'The Apothecary Diaries', number: 7 });
   assert.equal(splitVolume('One Piece, Volume 105')?.number, 105);
   assert.equal(splitVolume('Chainsaw Man, Vol. 1').number, 1);
 });
@@ -137,4 +137,56 @@ test('English volumes are parsed, de-duplicated and gaps filled', () => {
   assert.equal(vols[2].inferred, true);
   assert.equal(vols[2].releaseDate, null);
   assert.equal(vols.at(-1)!.releaseDate, '2027-03-03');
+});
+
+test('publisher title styles all parse to the same series', () => {
+  const titles = ['The Apothecary Diaries', 'Kusuriya no Hitorigoto'];
+  const vols = parseVolumes(
+    [
+      { title: 'The Apothecary Diaries 12', isbn13: '9781646097685' },
+      { title: 'The Apothecary Diaries 15 (Manga)', isbn13: '9781646094561' },
+      { title: 'The Apothecary Diaries, Vol. 10', isbn13: '9781646096213', publishedDate: '2023-11-28' },
+      { title: 'The Apothecary Diaries (Manga), Vol. 16', isbn13: '9798899100208' },
+      { title: 'The Apothecary Diaries (Manga), Vol. 03', isbn13: '9781646095544' },
+      { title: 'The Apothecary Diaries Manga, Vol. 15', isbn13: '9781646099139' },
+      { title: 'The Apothecary Diaries (Manga), Vol. 05', isbn13: '9786525916019' }, // Brazilian edition
+      { title: 'The Apothecary Diaries (Light Novel), Vol. 4', isbn13: '9781646090000' },
+      { title: 'The Apothecary Diaries Vols. 1-3 Box Set', isbn13: '9781646090001' },
+    ],
+    titles,
+  );
+  const real = vols.filter((v) => !v.inferred).map((v) => v.number);
+  assert.deepEqual(real, [3, 10, 12, 15, 16]);
+  assert.equal(vols.length, 16); // 1-16, gaps inferred
+  assert.equal(vols.find((v) => v.number === 5)!.isbn, null); // Brazilian ISBN ignored
+});
+
+test('series names containing numbers are not split wrongly', () => {
+  const vols = parseVolumes(
+    [
+      { title: 'Mob Psycho 100, Vol. 2' },
+      { title: 'Mob Psycho 100' },
+      { title: 'Kaiju No. 8, Vol. 3' },
+    ],
+    ['Mob Psycho 100', 'Kaiju No. 8'],
+  );
+  assert.deepEqual(vols.filter((v) => !v.inferred).map((v) => v.number), [2, 3]);
+});
+
+import { readFileSync } from 'node:fs';
+import { openLibraryDate, openLibraryListings } from '../src/lib/volume-parse.ts';
+
+test('Sgt. Frog: Open Library listings give volumes 1 to 21 (real data, Dec 2026)', () => {
+  const docs = JSON.parse(readFileSync(new URL('./fixtures/openlibrary-sgt-frog.json', import.meta.url), 'utf8'));
+  const vols = parseVolumes(openLibraryListings(docs), ['Sgt. Frog', 'Keroro Gunsou']);
+  assert.deepEqual(vols.map((v) => v.number), Array.from({ length: 21 }, (_, i) => i + 1));
+  assert.equal(vols.filter((v) => v.inferred).length, 0);
+  assert.equal(vols.find((v) => v.number === 20)!.releaseDate, '2010-11-30');
+  assert.equal(vols.find((v) => v.number === 21)!.releaseDate, '2011-11-09');
+});
+
+test('Open Library dates', () => {
+  assert.equal(openLibraryDate(['Nov 30, 2010']), '2010-11-30');
+  assert.equal(openLibraryDate(['May 2004']), '2004-05');
+  assert.equal(openLibraryDate(['2008', 'May 13, 2008']), '2008-05-13');
 });

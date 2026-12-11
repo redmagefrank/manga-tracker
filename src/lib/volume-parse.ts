@@ -20,19 +20,35 @@ export type ParsedVolume = {
   inferred: boolean; // true when the volume was missing from the listings but lies below a known released volume
 };
 
-const SPECIAL_EDITION = /\b(box ?set|omnibus|\d+-in-\d+|collector'?s|deluxe|complete collection|light novel|novel|artbook|art book|fanbook|guidebook|coloring|anthology|official guide)\b/i;
-const VOLUME_RE = /(?:\b(?:vol(?:ume)?)\.?\s*|#)(\d{1,3})(?!\d)/i;
+const SPECIAL_EDITION = /\b(box ?set|omnibus|\d+-in-\d+|collector'?s|deluxe|complete collection|light novel|novel|artbook|art book|fanbook|guidebook|coloring|anthology|official guide|vols?\.?\s*\d+\s*[-–&]\s*\d+)\b/i;
+// "Vol. 3", "Volume 03", "Book 3", "#3"
+const VOLUME_KEYWORD = /[,:;]?\s*\b(?:vol(?:ume)?\.?|book|#)\s*0*(\d{1,3})(?!\d)/i;
+// "Title 07", "Title 15 (Manga)"
+const TRAILING_NUMBER = /^(.*?\D)\s+0*(\d{1,3})\s*(?:\((?:manga|graphic novel|comic)\))?\s*$/i;
+// Words publishers add around the series name: "(Manga)", "Manga", "The Manga"
+const NAME_NOISE = /\s*\((?:manga|graphic novel|comic)\)|\s+(?:the\s+)?manga$/gi;
+
+// English-language ISBN ranges: 978-0, 978-1 and 979-8.
+const ENGLISH_ISBN = /^(?:9780|9781|9798)/;
 
 function norm(s: string): string {
   return s
     .normalize('NFKC')
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/['’‘`]/g, '')
     .replace(/&/g, ' and ')
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Normalized series-name key used for matching listings, ignoring "The" and "(Manga)". */
+export function nameKey(s: string): string {
+  return norm(s.replace(NAME_NOISE, ' '))
+    .replace(/\bmanga$/, '')
+    .replace(/^the /, '')
     .trim();
 }
 
@@ -45,13 +61,24 @@ export function toIsoDate(d: string | null | undefined): { date: string | null; 
   return { date: null, approximate: false };
 }
 
-/** Pulls the volume number out of "Frieren: Beyond Journey's End, Vol. 3" and returns the title part before it. */
+/** Pulls the volume number out of a listing title and returns the series-name part before it. */
 export function splitVolume(fullTitle: string): { base: string; number: number } | null {
-  const m = fullTitle.match(VOLUME_RE);
-  if (!m || m.index === undefined) return null;
-  const number = Number(m[1]);
-  if (!Number.isFinite(number) || number <= 0 || number > 300) return null;
-  return { base: fullTitle.slice(0, m.index), number };
+  const title = fullTitle.trim();
+  let base: string | null = null;
+  let number = NaN;
+  const kw = title.match(VOLUME_KEYWORD);
+  if (kw && kw.index !== undefined) {
+    base = title.slice(0, kw.index);
+    number = Number(kw[1]);
+  } else {
+    const tr = title.match(TRAILING_NUMBER);
+    if (tr) {
+      base = tr[1];
+      number = Number(tr[2]);
+    }
+  }
+  if (base === null || !Number.isFinite(number) || number <= 0 || number > 300) return null;
+  return { base, number };
 }
 
 /**
@@ -63,16 +90,24 @@ export function splitVolume(fullTitle: string): { base: string; number: number }
  * (marked inferred) and treated as released with no date.
  */
 export function parseVolumes(listings: BookListing[], seriesTitles: string[]): ParsedVolume[] {
-  const wanted = new Set(seriesTitles.filter(Boolean).map(norm));
+  const wanted = new Set(seriesTitles.filter(Boolean).map(nameKey));
   const byNumber = new Map<number, ParsedVolume>();
 
   for (const l of listings) {
-    if (l.language && l.language !== 'en') continue;
-    const full = [l.title, l.subtitle].filter(Boolean).join(', ');
-    if (SPECIAL_EDITION.test(full)) continue;
-    const split = splitVolume(full);
+    if (l.language && !['en', 'eng'].includes(l.language)) continue;
+    if (l.isbn13 && !ENGLISH_ISBN.test(l.isbn13)) continue; // e.g. Brazilian or Spanish editions
+    // Subtitles sometimes carry the volume ("Vol. 2"); sometimes a real subtitle follows it.
+    const candidates = [l.title, [l.title, l.subtitle].filter(Boolean).join(', ')];
+    if (candidates.some((c) => SPECIAL_EDITION.test(c))) continue;
+    let split: { base: string; number: number } | null = null;
+    for (const c of candidates) {
+      const sp = splitVolume(c);
+      if (sp && wanted.has(nameKey(sp.base))) {
+        split = sp;
+        break;
+      }
+    }
     if (!split) continue;
-    if (!wanted.has(norm(split.base))) continue;
 
     const { date, approximate } = toIsoDate(l.publishedDate);
     const prev = byNumber.get(split.number);
@@ -106,4 +141,42 @@ export function parseVolumes(listings: BookListing[], seriesTitles: string[]): P
     }
   }
   return [...byNumber.values()].sort((a, b) => a.number - b.number);
+}
+
+export type OpenLibraryDoc = { title?: string; subtitle?: string; publish_date?: string[]; isbn?: string[]; language?: string[] };
+
+/** Open Library dates come as "2023-11-28", "Nov 28, 2023", "May 2004" or "2023". Keeps the earliest, preferring full dates. */
+export function openLibraryDate(dates: string[] | undefined): string | null {
+  let best: string | null = null;
+  for (const d of dates ?? []) {
+    let iso: string | null = null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d)) iso = d;
+    else if (/^\d{4}$/.test(d)) iso = d;
+    else if (/^[A-Za-z]+\.? \d{4}$/.test(d)) {
+      const t = Date.parse(`1 ${d} UTC`);
+      if (!Number.isNaN(t)) iso = new Date(t).toISOString().slice(0, 7); // month only
+    } else {
+      const t = Date.parse(`${d} UTC`);
+      if (!Number.isNaN(t)) iso = new Date(t).toISOString().slice(0, 10);
+    }
+    if (!iso) continue;
+    if (!best || iso.length > best.length || (iso.length === best.length && iso < best)) best = iso;
+  }
+  return best;
+}
+
+export function openLibraryListings(docs: OpenLibraryDoc[]): BookListing[] {
+  const out: BookListing[] = [];
+  for (const d of docs) {
+    if (!d.title) continue;
+    const isbns = (d.isbn ?? []).filter((i) => i.length === 13);
+    out.push({
+      title: d.title,
+      subtitle: d.subtitle,
+      language: d.language?.includes('eng') ? 'en' : d.language?.length ? d.language[0] : null,
+      publishedDate: openLibraryDate(d.publish_date),
+      isbn13: isbns.find((i) => ENGLISH_ISBN.test(i)) ?? isbns[0] ?? null,
+    });
+  }
+  return out;
 }
