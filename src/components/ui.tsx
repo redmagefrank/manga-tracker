@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { MaxContentWidth, scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export function Screen({ children, scroll = true }: { children: ReactNode; scroll?: boolean }) {
@@ -53,7 +53,7 @@ export function T({
   return (
     <Text
       numberOfLines={numberOfLines}
-      style={[{ fontSize: size, lineHeight: Math.round(size * 1.4), fontWeight: weight, color: color ?? (secondary ? theme.textSecondary : theme.text) }, style]}>
+      style={[{ fontSize: scale(size), lineHeight: Math.round(scale(size) * 1.4), fontWeight: weight, color: color ?? (secondary ? theme.textSecondary : theme.text) }, style]}>
       {children}
     </Text>
   );
@@ -157,20 +157,20 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    padding: Spacing.three,
-    gap: Spacing.three,
+    padding: scale(Spacing.three),
+    gap: scale(Spacing.three),
     flexGrow: 1,
   },
   button: {
-    paddingVertical: 12,
-    paddingHorizontal: Spacing.three,
-    borderRadius: 10,
+    paddingVertical: scale(12),
+    paddingHorizontal: scale(Spacing.three),
+    borderRadius: scale(10),
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 44,
+    minHeight: scale(44),
   },
-  buttonSmall: { paddingVertical: 6, minHeight: 34, paddingHorizontal: 12 },
-  chip: { borderWidth: 1, borderRadius: 999, paddingVertical: 4, paddingHorizontal: 12 },
-  field: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16 },
-  card: { borderRadius: 12, padding: Spacing.three, gap: Spacing.two },
+  buttonSmall: { paddingVertical: scale(6), minHeight: scale(34), paddingHorizontal: scale(12) },
+  chip: { borderWidth: 1, borderRadius: 999, paddingVertical: scale(4), paddingHorizontal: scale(12) },
+  field: { borderWidth: 1, borderRadius: scale(10), paddingHorizontal: scale(12), paddingVertical: scale(10), fontSize: scale(16) },
+  card: { borderRadius: scale(12), padding: scale(Spacing.three), gap: scale(Spacing.two) },
 });

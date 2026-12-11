@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { T } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export type Suggestion = {
@@ -213,7 +213,7 @@ export function Typeahead({
 const styles = StyleSheet.create({
   wrap: { position: 'relative', zIndex: 10 },
   inputRow: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 10, paddingHorizontal: 12 },
-  input: { flex: 1, fontSize: 16, paddingVertical: 10, outlineStyle: 'none' } as object,
+  input: { flex: 1, fontSize: scale(16), paddingVertical: scale(10), outlineStyle: 'none' } as object,
   dropdown: {
     position: 'absolute',
     top: '100%',
@@ -223,13 +223,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 10,
     paddingVertical: 4,
-    maxHeight: 460,
+    maxHeight: scale(460),
     overflow: 'hidden',
   },
   nativeShadow: { shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 8 },
   section: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 2, letterSpacing: 0.5 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two + 2, paddingHorizontal: 12, paddingVertical: 6 },
-  thumb: { width: 30, height: 45, borderRadius: 4, overflow: 'hidden' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: scale(Spacing.two + 2), paddingHorizontal: scale(12), paddingVertical: scale(6) },
+  thumb: { width: scale(34), height: scale(51), borderRadius: 4, overflow: 'hidden' },
   tag: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 1 },
   footer: { paddingHorizontal: 12, paddingVertical: 10, borderTopWidth: 1, marginTop: 4 },
 });

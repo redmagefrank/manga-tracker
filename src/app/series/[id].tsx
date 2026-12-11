@@ -1,17 +1,15 @@
 import { Image } from 'expo-image';
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Switch, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 
-import { Button, Card, Chip, ErrorText, Field, Screen, T } from '@/components/ui';
+import { Button, Card, Chip, ErrorText, Screen, T } from '@/components/ui';
 import { GridLegend, VolumeGrid, type GridVolume } from '@/components/volume-grid';
-import { Spacing } from '@/constants/theme';
+import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { classifyVolumes, formatDate, seriesTotals, shortDate, todayIso, totalsLine } from '@/lib/collection';
 import {
   loadSeries,
-  markChaptersRead,
-  READ_SOURCES,
   READING_STATUSES,
   removeFromLibrary,
   setVolumeFlags,
@@ -103,7 +101,7 @@ export default function SeriesScreen() {
   // Fill in the English volume list the first time a collected series is opened,
   // and refresh it when it is more than a week old.
   useEffect(() => {
-    if (!detail?.follow?.collects_physical || autoSynced.current) return;
+    if (!detail?.follow || autoSynced.current) return;
     if (!needsVolumeSync(detail.series)) return;
     autoSynced.current = true;
     const t = setTimeout(() => sync(true), 0);
@@ -112,13 +110,17 @@ export default function SeriesScreen() {
 
   const today = todayIso();
   const follow = detail?.follow ?? null;
-  const currentChapter = follow?.current_chapter ?? 0;
 
   const grid: GridVolume[] = useMemo(() => {
     if (!detail) return [];
     const byKey = new Map(detail.volumes.map((v) => [`${v.number}|${v.edition}`, v]));
     return classifyVolumes(
-      detail.volumes.map((v) => ({ number: v.number, edition: v.edition, releaseDate: v.release_date, ...userVolume(v) })),
+      detail.volumes.map((v) => ({
+        number: v.number,
+        edition: v.edition,
+        releaseDate: v.release_date,
+        ...userVolume(v),
+      })),
       today,
     ).map((cv) => {
       const v = byKey.get(`${cv.number}|${cv.edition}`)!;
@@ -130,12 +132,11 @@ export default function SeriesScreen() {
         read: cv.read,
         wishlist: Boolean(cv.wishlist),
         preordered: Boolean(cv.preordered),
-        chaptersRead: v.last_chapter !== null && currentChapter >= v.last_chapter,
         dateLabel: cv.state === 'upcoming' && v.release_date ? shortDate(v.release_date, v.date_approximate) : null,
         covers: volumeCoverSources(v),
       };
     });
-  }, [detail, today, currentChapter]);
+  }, [detail, today]);
 
   if (!detail) {
     return (
@@ -148,14 +149,15 @@ export default function SeriesScreen() {
 
   const { series } = detail;
   const totals = seriesTotals(
-    detail.volumes.map((v) => ({ number: v.number, edition: v.edition, releaseDate: v.release_date, ...userVolume(v) })),
+    detail.volumes.map((v) => ({
+      number: v.number,
+      edition: v.edition,
+      releaseDate: v.release_date,
+      ...userVolume(v),
+    })),
     today,
   );
   const otherNames = detail.titles.filter((t) => t !== series.title_display);
-
-  // Chapters read online that no known volume collects yet.
-  const lastCollected = detail.volumes.reduce((max, v) => (v.last_chapter !== null && v.last_chapter > max ? v.last_chapter : max), 0);
-  const aheadOfPrint = lastCollected > 0 && currentChapter > lastCollected;
 
   /**
    * One click flips a volume: Owned for released volumes, Preordered for upcoming ones,
@@ -193,15 +195,31 @@ export default function SeriesScreen() {
 
       {/* Header */}
       <View style={{ flexDirection: 'row', gap: Spacing.three }}>
-        <View style={{ width: 110, aspectRatio: 2 / 3, borderRadius: 8, overflow: 'hidden', backgroundColor: series.cover_color ?? theme.backgroundElement }}>
+        <View
+          style={{
+            width: scale(130),
+            aspectRatio: 2 / 3,
+            borderRadius: 8,
+            overflow: 'hidden',
+            backgroundColor: series.cover_color ?? theme.backgroundElement,
+          }}
+        >
           {series.cover_url ? <Image source={series.cover_url} style={{ flex: 1 }} contentFit="cover" /> : null}
         </View>
         <View style={{ flex: 1, gap: 2 }}>
-          <T size={20} weight="700">{series.title_display}</T>
+          <T size={20} weight="700">
+            {series.title_display}
+          </T>
           {otherNames.slice(0, 4).map((n) => (
-            <T key={n} size={13} secondary>{n}</T>
+            <T key={n} size={13} secondary>
+              {n}
+            </T>
           ))}
-          {series.status ? <T size={12} secondary>{series.status === 'RELEASING' ? 'Ongoing' : series.status.toLowerCase()}</T> : null}
+          {series.status ? (
+            <T size={12} secondary>
+              {series.status === 'RELEASING' ? 'Ongoing' : series.status.toLowerCase()}
+            </T>
+          ) : null}
         </View>
       </View>
 
@@ -209,98 +227,85 @@ export default function SeriesScreen() {
         <Button label="Add to my library" onPress={() => router.push('/search')} />
       ) : (
         <>
-          {/* Reading */}
+          {/* Status */}
           <Card>
-            <T size={18} weight="700">Reading</T>
+            <T size={18} weight="700">
+              Status
+            </T>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
               {READING_STATUSES.map((s) => (
-                <Chip key={s} label={STATUS_LABEL[s]} selected={follow.reading_status === s} onPress={() => run('status', () => updateFollow(series.id, { reading_status: s }))} />
+                <Chip
+                  key={s}
+                  label={STATUS_LABEL[s]}
+                  selected={follow.reading_status === s}
+                  onPress={() => run('status', () => updateFollow(series.id, { reading_status: s }))}
+                />
               ))}
             </View>
-            <ChapterCounter
-              current={follow.current_chapter}
-              busy={busy === 'chapter'}
-              onSet={(n) => run('chapter', () => markChaptersRead(series.id, (follow.current_chapter ?? 0) + 1, n))}
-            />
-            {aheadOfPrint ? (
-              <T size={13} secondary>
-                Chapters {Math.floor(lastCollected) + 1} to {currentChapter} are read but not collected in a volume yet.
-              </T>
-            ) : null}
-
-            <T size={13} secondary style={{ marginTop: Spacing.two }}>Where I read it</T>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
-              {READ_SOURCES.map((s) => (
-                <Chip key={s} label={s} selected={follow.read_source === s} onPress={() => run('source', () => updateFollow(series.id, { read_source: follow.read_source === s ? null : s }))} />
-              ))}
-            </View>
-            <ReadLink
-              url={follow.read_url}
-              onSave={(url) => run('link', () => updateFollow(series.id, { read_url: url || null }))}
-            />
           </Card>
 
           {/* Physical collection */}
           <Card>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <T size={18} weight="700">Physical collection</T>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two }}>
-                <T size={13} secondary>I collect this</T>
-                <Switch
-                  value={follow.collects_physical}
-                  onValueChange={(v) => run('physical', () => updateFollow(series.id, { collects_physical: v }))}
-                />
-              </View>
-            </View>
-
-            {follow.collects_physical ? (
-              <>
-                <T weight="600">{totalsLine(totals)}</T>
-                {totals.gapCount > 0 ? (
-                  <T size={13} color={theme.gap}>
-                    {totals.gapCount} {totals.gapCount === 1 ? 'volume is' : 'volumes are'} missing below your highest owned volume.
-                  </T>
+            <T size={18} weight="700">
+              Physical collection
+            </T>
+            <>
+              <T weight="600">{totalsLine(totals)}</T>
+              {totals.gapCount > 0 ? (
+                <T size={13} color={theme.gap}>
+                  {totals.gapCount} {totals.gapCount === 1 ? 'volume is' : 'volumes are'} missing below your highest
+                  owned volume.
+                </T>
+              ) : null}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flexWrap: 'wrap' }}>
+                <T size={12} secondary style={{ flexShrink: 1 }}>
+                  {busy === 'sync'
+                    ? 'Looking up English volumes on Google Books and Open Library…'
+                    : !googleBooksKey
+                      ? 'Add a Google Books API key to fill in volumes automatically (see README).'
+                      : series.volumes_sync_note
+                        ? series.volumes_sync_note
+                        : series.volumes_synced_at
+                          ? `English volumes from Google Books and Open Library, checked ${formatDate(series.volumes_synced_at.slice(0, 10))}.`
+                          : 'English volumes have not been looked up yet.'}
+                </T>
+                {googleBooksKey ? (
+                  <Button
+                    small
+                    kind="secondary"
+                    label="Refresh volumes"
+                    onPress={() => sync(false)}
+                    busy={busy === 'sync'}
+                  />
                 ) : null}
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flexWrap: 'wrap' }}>
-                  <T size={12} secondary style={{ flexShrink: 1 }}>
-                    {busy === 'sync'
-                      ? 'Looking up English volumes on Google Books and Open Library…'
-                      : !googleBooksKey
-                        ? 'Add a Google Books API key to fill in volumes automatically (see README).'
-                        : series.volumes_sync_note
-                          ? series.volumes_sync_note
-                          : series.volumes_synced_at
-                            ? `English volumes from Google Books and Open Library, checked ${formatDate(series.volumes_synced_at.slice(0, 10))}.`
-                            : 'English volumes have not been looked up yet.'}
+              </View>
+              {syncMessage && busy !== 'sync' ? (
+                <T size={12} secondary>
+                  {syncMessage}
+                </T>
+              ) : null}
+              <GridLegend />
+              {grid.length ? (
+                <>
+                  <T size={13} secondary>
+                    Click a cover to add it to or remove it from your collection. Upcoming volumes toggle Preordered.
                   </T>
-                  {googleBooksKey ? (
-                    <Button small kind="secondary" label="Refresh volumes" onPress={() => sync(false)} busy={busy === 'sync'} />
-                  ) : null}
-                </View>
-                {syncMessage && busy !== 'sync' ? <T size={12} secondary>{syncMessage}</T> : null}
-                <GridLegend />
-                {grid.length ? (
-                  <>
-                    <T size={13} secondary>
-                      Click a cover to add it to or remove it from your collection. Upcoming volumes toggle Preordered.
-                    </T>
-                    <VolumeGrid
-                      volumes={grid}
-                      onPressCover={(v) => flip(v.id, v.state === 'upcoming' ? 'preordered' : 'owned')}
-                      onToggleRead={(v) => flip(v.id, 'read')}
-                    />
-                  </>
-                ) : (
-                  <T secondary>
-                    {busy === 'sync' ? 'Loading volumes…' : googleBooksKey ? 'No English volumes found yet. Try Refresh volumes.' : 'Add a Google Books API key to load volumes.'}
-                  </T>
-                )}
-
-
-              </>
-            ) : (
-              <T secondary>Tracked by chapters only. Turn this on to track the volumes on your shelf.</T>
-            )}
+                  <VolumeGrid
+                    volumes={grid}
+                    onPressCover={(v) => flip(v.id, v.state === 'upcoming' ? 'preordered' : 'owned')}
+                    onToggleRead={(v) => flip(v.id, 'read')}
+                  />
+                </>
+              ) : (
+                <T secondary>
+                  {busy === 'sync'
+                    ? 'Loading volumes…'
+                    : googleBooksKey
+                      ? 'No English volumes found yet. Try Refresh volumes.'
+                      : 'Add a Google Books API key to load volumes.'}
+                </T>
+              )}
+            </>
           </Card>
 
           <Button
@@ -317,48 +322,5 @@ export default function SeriesScreen() {
         </>
       )}
     </Screen>
-  );
-}
-
-function ChapterCounter({ current, onSet, busy }: { current: number | null; onSet: (n: number) => void; busy: boolean }) {
-  const [value, setValue] = useState('');
-  const next = (current ?? 0) + 1;
-  const typed = Number(value);
-  return (
-    <View style={{ gap: Spacing.two }}>
-      <T size={16}>
-        {current !== null ? `Read through chapter ${current}` : 'No chapters read yet'}
-      </T>
-      <View style={{ flexDirection: 'row', gap: Spacing.two, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-        <Button small label={`Read ch. ${next}`} onPress={() => onSet(next)} busy={busy} />
-        <View style={{ width: 120 }}>
-          <Field placeholder="Chapter" value={value} onChangeText={setValue} keyboardType="decimal-pad" />
-        </View>
-        <Button
-          small
-          kind="secondary"
-          label="Set"
-          disabled={!value || !Number.isFinite(typed) || typed <= 0}
-          onPress={() => {
-            onSet(typed);
-            setValue('');
-          }}
-        />
-      </View>
-    </View>
-  );
-}
-
-function ReadLink({ url, onSave }: { url: string | null; onSave: (url: string) => void }) {
-  const [value, setValue] = useState(url ?? '');
-  const dirty = value.trim() !== (url ?? '');
-  return (
-    <View style={{ gap: Spacing.two }}>
-      <Field placeholder="Link to the series page (optional)" value={value} onChangeText={setValue} autoCapitalize="none" keyboardType="url" />
-      <View style={{ flexDirection: 'row', gap: Spacing.two }}>
-        {dirty ? <Button small label="Save link" onPress={() => onSave(value.trim())} /> : null}
-        {url ? <Button small kind="secondary" label="Open" onPress={() => Linking.openURL(url)} /> : null}
-      </View>
-    </View>
   );
 }

@@ -80,4 +80,9 @@ export const Spacing = {
 } as const;
 
 export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
-export const MaxContentWidth = 800;
+/** Everything is drawn larger on the web, where the app is used on a desktop screen. */
+export const WebScale = Platform.OS === 'web' ? 1.25 : 1;
+/** Scales a size for the current platform. */
+export const scale = (n: number) => Math.round(n * WebScale);
+
+export const MaxContentWidth = Platform.OS === 'web' ? 1120 : 800;

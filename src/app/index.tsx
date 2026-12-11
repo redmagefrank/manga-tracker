@@ -4,22 +4,21 @@ import { ActivityIndicator, useWindowDimensions, View } from 'react-native';
 
 import { SeriesCard, toVolumeInputs } from '@/components/series-card';
 import { Button, Chip, ErrorText, Field, Screen, T } from '@/components/ui';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { MaxContentWidth, scale, Spacing } from '@/constants/theme';
 import { seriesTotals, todayIso } from '@/lib/collection';
 import type { LibraryEntry } from '@/lib/data';
 import { supabase } from '@/lib/supabase';
 import { normalizeTitle } from '@/lib/titles';
 import { useLibrary } from '@/lib/use-library';
 
-type Filter = 'all' | 'reading' | 'missing' | 'physical' | 'digital';
+type Filter = 'all' | 'missing' | 'complete' | 'reading';
 type Sort = 'recent' | 'title' | 'missing';
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: 'all', label: 'All' },
-  { key: 'reading', label: 'Reading' },
   { key: 'missing', label: 'Missing volumes' },
-  { key: 'physical', label: 'Collecting' },
-  { key: 'digital', label: 'Online only' },
+  { key: 'complete', label: 'Complete on shelf' },
+  { key: 'reading', label: 'Reading' },
 ];
 
 const SORTS: { key: Sort; label: string }[] = [
@@ -35,9 +34,11 @@ export default function Library() {
   const [query, setQuery] = useState('');
   const { width } = useWindowDimensions();
 
-  const contentWidth = Math.min(width, MaxContentWidth) - Spacing.three * 2;
-  const columns = contentWidth > 640 ? 5 : contentWidth > 480 ? 4 : contentWidth > 340 ? 3 : 2;
-  const cardWidth = Math.floor((contentWidth - Spacing.three * (columns - 1)) / columns);
+  const gap = scale(Spacing.three);
+  const contentWidth = Math.min(width, MaxContentWidth) - gap * 2;
+  // Covers about 190 px wide on desktop and 150 px on phones.
+  const columns = Math.max(2, Math.floor((contentWidth + gap) / (scale(150) + gap)));
+  const cardWidth = Math.floor((contentWidth - gap * (columns - 1)) / columns);
 
   const shown = useMemo(() => {
     if (!library) return [];
@@ -53,11 +54,9 @@ export default function Library() {
         case 'reading':
           return e.reading_status === 'reading' || e.reading_status === 'caught_up';
         case 'missing':
-          return e.collects_physical && t.missingCount > 0;
-        case 'physical':
-          return e.collects_physical;
-        case 'digital':
-          return !e.collects_physical;
+          return t.missingCount > 0;
+        case 'complete':
+          return t.releasedCount > 0 && t.missingCount === 0;
         default:
           return true;
       }
@@ -72,7 +71,6 @@ export default function Library() {
     if (!library) return 0;
     const today = todayIso();
     return library
-      .filter((e) => e.collects_physical)
       .reduce((sum, e) => sum + seriesTotals(toVolumeInputs(e), today).missingCount, 0);
   }, [library]);
 
@@ -108,11 +106,11 @@ export default function Library() {
       <ErrorText error={error} />
       {!library && !error ? <ActivityIndicator /> : null}
       {library && library.length === 0 ? (
-        <T secondary>Your library is empty. Add a series to start tracking chapters and volumes.</T>
+        <T secondary>Your library is empty. Add a series to start tracking your volumes.</T>
       ) : null}
       {library && library.length > 0 && shown.length === 0 ? <T secondary>No series match this filter.</T> : null}
 
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.three }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap }}>
         {shown.map((entry) => (
           <SeriesCard key={entry.series_id} entry={entry} width={cardWidth} />
         ))}

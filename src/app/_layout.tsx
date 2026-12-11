@@ -3,6 +3,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 
+import { scale } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { supabaseConfigured } from '@/lib/supabase';
 
@@ -19,7 +20,7 @@ function RootStack() {
   const signedIn = Boolean(session);
 
   return (
-    <Stack>
+    <Stack screenOptions={{ headerTitleStyle: { fontSize: scale(18), fontWeight: '600' } }}>
       <Stack.Protected guard={!supabaseConfigured}>
         <Stack.Screen name="setup" options={{ title: 'Setup needed' }} />
       </Stack.Protected>

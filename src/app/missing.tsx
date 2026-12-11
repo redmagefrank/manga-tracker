@@ -18,7 +18,6 @@ export default function Missing() {
     if (!library) return [];
     const today = todayIso();
     return library
-      .filter((e) => e.collects_physical)
       .map((e) => {
         const vols = classifyVolumes(toVolumeInputs(e), today).filter(
           (v) => (v.edition ?? 'standard') === 'standard' && (v.state === 'missing' || v.state === 'missing-gap'),

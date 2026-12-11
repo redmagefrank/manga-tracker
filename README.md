@@ -5,14 +5,14 @@ Track the manga you read and the volumes on your shelf, on iPhone, Android and t
 **Phase 1 (this version)** covers the tracker core:
 
 - Type-ahead search: suggestions appear as you type in English, romaji or Japanese, closest match first, with series already in your library at the top. Every known name is stored and normalized, so the same series is never added twice.
-- English volumes released to date are filled in automatically from Google Books, with release dates, ISBNs and the next upcoming volume. The list refreshes weekly or on demand; volumes entered by hand are never overwritten.
+- English volumes released to date are filled in automatically from Google Books and Open Library, with release dates, ISBNs and the next upcoming volume. The list refreshes weekly or on demand; volumes entered by hand are never overwritten.
 - Cover thumbnails for every series.
-- A reading counter per series, with reading status and a "where I read it" source and link (MANGA Plus, VIZ, K Manga, physical, or any URL).
-- A volume grid per series with separate **Owned** and **Read** marks, plus Wishlist and Preordered. Volumes can be owned in any order.
+- A reading status per series (reading, completed, paused and so on).
+- A cover grid per series: click a cover to add it to or remove it from your collection, and use the Read button under it to mark it read. Upcoming volumes toggle Preordered. Volumes can be owned in any order.
 - Missing volumes are highlighted. A gap below your highest owned volume is shown in red, and newer unowned volumes in amber.
 - Series totals, for example `Owned 12 of 15 · 3 missing · latest vol. 15 (next: vol. 16, Mar 3, 2027)`.
 - A Missing volumes view across the whole collection, to use as a shopping list.
-- Chapters are tracked separately from volumes. Give a volume its chapter range and the app shows when its chapters were already read online, or which chapters are read but not in a volume yet.
+- Chapter tracking is switched off for now to keep the focus on the physical collection. The database tables for it are still there, so it can come back later.
 
 Chapter and volume release alerts by push and email come in Phase 2 and 3. See the [plan](https://claude.ai/artifact/ERENgb51pib7CoEVLDFf86).
 

@@ -5,7 +5,7 @@ import { Pressable, View } from 'react-native';
 
 import { Typeahead, type Suggestion } from '@/components/typeahead';
 import { Button, Card, ErrorText, Screen, T } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { displayTitle, searchManga, type AniListManga } from '@/lib/anilist';
 import { addSeriesFromAniList, libraryMatches, type LibraryEntry } from '@/lib/data';
@@ -107,7 +107,7 @@ export default function Search() {
         key,
         title: r.item.series.title_display,
         matchedName: r.matchedName,
-        meta: r.item.current_chapter !== null ? `Read through ch. ${r.item.current_chapter}` : 'In your library',
+        meta: 'In your library',
         coverUrl: r.item.series.cover_url,
         coverColor: r.item.series.cover_color,
         tag: 'In library',
@@ -224,7 +224,7 @@ function ResultCard({
   return (
     <Card style={{ flexDirection: 'row', gap: Spacing.three }}>
       <View
-        style={{ width: 72, aspectRatio: 2 / 3, borderRadius: 6, overflow: 'hidden', backgroundColor: m.coverImage.color ?? theme.backgroundSelected }}>
+        style={{ width: scale(80), aspectRatio: 2 / 3, borderRadius: 6, overflow: 'hidden', backgroundColor: m.coverImage.color ?? theme.backgroundSelected }}>
         {m.coverImage.large ? <Image source={m.coverImage.large} style={{ flex: 1 }} contentFit="cover" /> : null}
       </View>
       <View style={{ flex: 1, gap: 2 }}>
