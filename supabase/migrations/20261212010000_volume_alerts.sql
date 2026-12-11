@@ -16,6 +16,7 @@ create index if not exists volume_alerts_pending_idx on public.volume_alerts (us
 
 alter table public.volume_alerts enable row level security;
 -- People can read their own alert history; only the alert job (service role) writes.
+drop policy if exists own_alerts on public.volume_alerts;
 create policy own_alerts on public.volume_alerts for select to authenticated using (user_id = auth.uid());
 
 -- When alerts started for a followed series (null = not yet: the next check records what exists).
