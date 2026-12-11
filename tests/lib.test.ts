@@ -8,7 +8,7 @@ import {
   totalsLine,
   type VolumeInput,
 } from '../src/lib/collection.ts';
-import { buildTitleEntries, kanaToRomaji, normalizeTitle, titleKeys } from '../src/lib/titles.ts';
+import { buildTitleEntries, kanaToRomaji, normalizeTitle, rankByQuery, titleKeys } from '../src/lib/titles.ts';
 
 test('kana romanizes with Hepburn, sokuon and long vowel marks', () => {
   assert.equal(kanaToRomaji('ちょっと'), 'chotto');
@@ -87,4 +87,23 @@ test('volume ranges parse', () => {
   assert.deepEqual(parseVolumeRange('1-3, 5, 7 to 8'), [1, 2, 3, 5, 7, 8]);
   assert.deepEqual(parseVolumeRange('4-2'), [2, 3, 4]);
   assert.throws(() => parseVolumeRange('abc'));
+});
+
+test('type-ahead ranks exact and prefix matches first, across languages', () => {
+  const items = [
+    { id: 'ln', names: ['Frieren: Beyond Journey\'s End (Novel)', 'Sousou no Frieren'] },
+    { id: 'other', names: ['Spy x Family', 'SPY×FAMILY'] },
+    { id: 'apothecary', names: ['The Apothecary Diaries', 'Kusuriya no Hitorigoto', '薬屋のひとりごと'] },
+    { id: 'frieren', names: ['Frieren', 'Sousou no Frieren', '葬送のフリーレン'] },
+  ];
+  const byName = (q: string) => rankByQuery(items, (i) => i.names, q).map((r) => r.item.id);
+  assert.equal(byName('frieren')[0], 'frieren');
+  assert.equal(byName('kusuriya')[0], 'apothecary');
+  assert.equal(byName('apothecary')[0], 'apothecary');
+  assert.equal(byName('diaries')[0], 'apothecary');
+  assert.equal(byName('薬屋')[0], 'apothecary');
+  assert.equal(byName('sōsō')[0], 'ln');
+  const ranked = rankByQuery(items, (i) => i.names, 'kusu');
+  assert.equal(ranked[0].matchedName, 'Kusuriya no Hitorigoto');
+  assert.equal(ranked.at(-1)!.score, 0);
 });

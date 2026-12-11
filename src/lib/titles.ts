@@ -152,3 +152,49 @@ export function buildTitleEntries(names: {
   }
   return out;
 }
+
+/** How closely one name matches a typed query. 0 means no direct text match. */
+export function matchScore(name: string, query: string): number {
+  const nameKeys = titleKeys(name);
+  const queryKeys = titleKeys(query);
+  let best = 0;
+  for (const k of nameKeys) {
+    for (const q of queryKeys) {
+      if (!q) continue;
+      let s = 0;
+      if (k === q) s = 100;
+      else if (k.startsWith(q)) s = 80;
+      else if ((' ' + k).includes(' ' + q)) s = 60; // a later word starts with the query
+      else if (k.includes(q)) s = 40;
+      else if (k.replace(/ /g, '').includes(q.replace(/ /g, ''))) s = 30; // spacing differs: "onepiece"
+      if (s > best) best = s;
+    }
+  }
+  return best;
+}
+
+export type Ranked<T> = { item: T; score: number; matchedName: string | null };
+
+/**
+ * Orders items by their best-matching name. Items with equal scores keep their
+ * incoming order (the search service's own relevance), and items with no direct
+ * text match (found through an alias the service knows) come last.
+ */
+export function rankByQuery<T>(items: T[], names: (item: T) => (string | null | undefined)[], query: string): Ranked<T>[] {
+  return items
+    .map((item, index) => {
+      let score = 0;
+      let matchedName: string | null = null;
+      for (const n of names(item)) {
+        if (!n) continue;
+        const s = matchScore(n, query);
+        if (s > score) {
+          score = s;
+          matchedName = n;
+        }
+      }
+      return { item, score, matchedName, index };
+    })
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map(({ item, score, matchedName }) => ({ item, score, matchedName }));
+}

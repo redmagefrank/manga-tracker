@@ -1,118 +1,251 @@
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, View } from 'react-native';
 
-import { Button, Card, ErrorText, Field, Screen, T } from '@/components/ui';
+import { Typeahead, type Suggestion } from '@/components/typeahead';
+import { Button, Card, ErrorText, Screen, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { searchManga, type AniListManga } from '@/lib/anilist';
-import { addSeriesFromAniList, libraryMatches } from '@/lib/data';
+import { displayTitle, searchManga, type AniListManga } from '@/lib/anilist';
+import { addSeriesFromAniList, libraryMatches, type LibraryEntry } from '@/lib/data';
+import { rankByQuery } from '@/lib/titles';
 import { useLibrary } from '@/lib/use-library';
 
 const FORMAT_LABEL: Record<string, string> = { MANGA: 'Manga', NOVEL: 'Light novel', ONE_SHOT: 'One-shot' };
 const COUNTRY_LABEL: Record<string, string> = { JP: 'Japan', KR: 'Korea', CN: 'China', TW: 'Taiwan' };
+const MAX_LIBRARY_SUGGESTIONS = 3;
+const MAX_ANILIST_SUGGESTIONS = 8;
+
+const mangaNames = (m: AniListManga) => [m.title.english, m.title.romaji, m.title.native, ...m.synonyms];
+const entryNames = (e: LibraryEntry) => [e.series.title_display, e.series.title_english, e.series.title_romaji, e.series.title_native];
+
+type Target =
+  | { kind: 'library'; entry: LibraryEntry }
+  | { kind: 'anilist'; manga: AniListManga; inLibrary?: LibraryEntry };
+
+function metaLine(m: AniListManga, withVolumes = false) {
+  return [
+    FORMAT_LABEL[m.format ?? ''] ?? m.format,
+    COUNTRY_LABEL[m.countryOfOrigin ?? ''] ?? m.countryOfOrigin,
+    m.startDate?.year,
+    withVolumes && m.volumes ? `${m.volumes} vols (JP)` : null,
+    m.status === 'RELEASING' ? 'Ongoing' : m.status === 'FINISHED' ? 'Finished' : m.status?.toLowerCase(),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
 
 export default function Search() {
-  const theme = useTheme();
   const { library } = useLibrary();
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<AniListManga[] | null>(null);
+  const [results, setResults] = useState<{ query: string; items: AniListManga[] } | null>(null);
   const [loading, setLoading] = useState(false);
-  const [adding, setAdding] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<AniListManga | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const cache = useRef(new Map<string, AniListManga[]>());
 
-  // Debounced search as the person types.
+  // Fetch suggestions as the person types: short debounce, cached per query,
+  // and a stale response never overwrites a newer one.
   useEffect(() => {
     const q = query.trim();
     if (q.length < 2) return;
+    const key = q.toLowerCase();
+    const cached = cache.current.get(key);
     let cancelled = false;
-    const timer = setTimeout(async () => {
-      setLoading(true);
-      try {
-        const found = await searchManga(q);
-        if (!cancelled) {
-          setResults(found);
-          setError(null);
+    const timer = setTimeout(
+      async () => {
+        if (cached) {
+          setResults({ query: q, items: cached });
+          return;
         }
-      } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }, 400);
+        setLoading(true);
+        try {
+          const found = await searchManga(q);
+          cache.current.set(key, found);
+          if (!cancelled) {
+            setResults({ query: q, items: found });
+            setError(null);
+          }
+        } catch (e) {
+          if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        } finally {
+          if (!cancelled) setLoading(false);
+        }
+      },
+      cached ? 0 : 250,
+    );
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
   }, [query]);
 
-  // Results for an earlier, longer query are hidden once the box is cleared.
-  const shown = query.trim().length < 2 ? null : results;
+  const active = query.trim().length >= 2;
+  const items = useMemo(() => (active && results ? results.items : []), [active, results]);
 
-  async function add(m: AniListManga) {
-    setAdding(m.id);
-    setError(null);
+  const { suggestions, sections, byKey } = useMemo(() => {
+    const byKey = new Map<string, Target>();
+    if (!active) return { suggestions: [] as Suggestion[], sections: [], byKey };
+
+    const fromLibrary = rankByQuery(library ?? [], entryNames, query)
+      .filter((r) => r.score > 0)
+      .slice(0, MAX_LIBRARY_SUGGESTIONS);
+    const libraryIds = new Set(fromLibrary.map((r) => r.item.series_id));
+
+    const fromAniList = rankByQuery(items, mangaNames, query)
+      .map((r) => ({ ...r, inLibrary: library ? libraryMatches(library, r.item) : undefined }))
+      .filter((r) => !(r.inLibrary && libraryIds.has(r.inLibrary.series_id)))
+      .slice(0, MAX_ANILIST_SUGGESTIONS);
+
+    const suggestions: Suggestion[] = [];
+    for (const r of fromLibrary) {
+      const key = `lib-${r.item.series_id}`;
+      byKey.set(key, { kind: 'library', entry: r.item });
+      suggestions.push({
+        key,
+        title: r.item.series.title_display,
+        matchedName: r.matchedName,
+        meta: r.item.current_chapter !== null ? `Read through ch. ${r.item.current_chapter}` : 'In your library',
+        coverUrl: r.item.series.cover_url,
+        coverColor: r.item.series.cover_color,
+        tag: 'In library',
+      });
+    }
+    for (const r of fromAniList) {
+      const key = `al-${r.item.id}`;
+      byKey.set(key, { kind: 'anilist', manga: r.item, inLibrary: r.inLibrary });
+      suggestions.push({
+        key,
+        title: displayTitle(r.item),
+        matchedName: r.matchedName,
+        meta: metaLine(r.item),
+        coverUrl: r.item.coverImage.large,
+        coverColor: r.item.coverImage.color,
+        tag: r.inLibrary ? 'In library' : undefined,
+      });
+    }
+    return {
+      suggestions,
+      byKey,
+      sections: [
+        { label: 'In your library', count: fromLibrary.length },
+        { label: 'Add from AniList', count: fromAniList.length },
+      ],
+    };
+  }, [active, library, items, query]);
+
+  function select(s: Suggestion) {
+    const target = byKey.get(s.key);
+    if (!target) return;
+    if (target.kind === 'library') {
+      router.push({ pathname: '/series/[id]', params: { id: target.entry.series_id } });
+    } else if (target.inLibrary) {
+      router.push({ pathname: '/series/[id]', params: { id: target.inLibrary.series_id } });
+    } else {
+      setPreview(target.manga);
+      setShowAll(false);
+    }
+  }
+
+  const ranked = useMemo(() => rankByQuery(items, mangaNames, query).map((r) => r.item), [items, query]);
+  const waiting = loading || (active && results?.query !== query.trim() && !error);
+
+  return (
+    <Screen>
+      <Typeahead
+        value={query}
+        onChangeText={(t) => {
+          setQuery(t);
+          setPreview(null);
+          setShowAll(false);
+        }}
+        placeholder="Start typing a title in English, romaji or Japanese"
+        suggestions={suggestions}
+        sections={sections}
+        loading={waiting}
+        footer={items.length ? `See all ${items.length} results for "${query.trim()}"` : undefined}
+        onSelect={select}
+        onSubmit={() => {
+          setPreview(null);
+          setShowAll(true);
+        }}
+        onFooter={() => {
+          setPreview(null);
+          setShowAll(true);
+        }}
+      />
+      <T size={13} secondary>
+        Suggestions update as you type. Use the arrow keys and Enter, or click one. Series data from AniList.
+      </T>
+      <ErrorText error={error} />
+
+      {preview ? <ResultCard manga={preview} library={library} onError={setError} /> : null}
+
+      {showAll && !preview ? (
+        <>
+          {!waiting && ranked.length === 0 ? <T secondary>No matches.</T> : null}
+          {ranked.map((m) => (
+            <ResultCard key={m.id} manga={m} library={library} onError={setError} />
+          ))}
+        </>
+      ) : null}
+    </Screen>
+  );
+}
+
+function ResultCard({
+  manga: m,
+  library,
+  onError,
+}: {
+  manga: AniListManga;
+  library: LibraryEntry[] | null;
+  onError: (e: string) => void;
+}) {
+  const theme = useTheme();
+  const [adding, setAdding] = useState(false);
+  const inLibrary = library ? libraryMatches(library, m) : undefined;
+  const names = [...new Set([m.title.english, m.title.romaji, m.title.native].filter(Boolean) as string[])];
+  const [main, ...others] = names;
+
+  async function add() {
+    setAdding(true);
     try {
       const result = await addSeriesFromAniList(m);
       router.replace({ pathname: '/series/[id]', params: { id: result.seriesId } });
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setAdding(null);
+      onError(e instanceof Error ? e.message : String(e));
+      setAdding(false);
     }
   }
 
   return (
-    <Screen>
-      <Field
-        autoFocus
-        placeholder="Search in English, romaji or Japanese"
-        value={query}
-        onChangeText={setQuery}
-        autoCorrect={false}
-      />
-      <T size={13} secondary>Series data from AniList. Each result shows every name it is known by.</T>
-      <ErrorText error={error} />
-      {loading ? <ActivityIndicator /> : null}
-      {shown && shown.length === 0 && !loading ? <T secondary>No matches.</T> : null}
-
-      {shown?.map((m) => {
-        const inLibrary = library ? libraryMatches(library, m) : undefined;
-        const names = [m.title.english, m.title.romaji, m.title.native].filter(Boolean) as string[];
-        const [main, ...others] = [...new Set(names)];
-        const meta = [
-          FORMAT_LABEL[m.format ?? ''] ?? m.format,
-          COUNTRY_LABEL[m.countryOfOrigin ?? ''] ?? m.countryOfOrigin,
-          m.startDate?.year,
-          m.volumes ? `${m.volumes} vols (JP)` : null,
-          m.status === 'RELEASING' ? 'Ongoing' : m.status === 'FINISHED' ? 'Finished' : m.status?.toLowerCase(),
-        ].filter(Boolean);
-
-        return (
-          <Card key={m.id} style={{ flexDirection: 'row', gap: Spacing.three }}>
-            <View style={{ width: 64, aspectRatio: 2 / 3, borderRadius: 6, overflow: 'hidden', backgroundColor: m.coverImage.color ?? theme.backgroundSelected }}>
-              {m.coverImage.large ? <Image source={m.coverImage.large} style={{ flex: 1 }} contentFit="cover" /> : null}
-            </View>
-            <View style={{ flex: 1, gap: 2 }}>
-              <T weight="600">{main}</T>
-              {others.map((n) => (
-                <T key={n} size={13} secondary>{n}</T>
-              ))}
-              <T size={12} secondary>{meta.join(' · ')}</T>
-              <View style={{ flexDirection: 'row', marginTop: Spacing.two }}>
-                {inLibrary ? (
-                  <Pressable onPress={() => router.replace({ pathname: '/series/[id]', params: { id: inLibrary.series_id } })}>
-                    <T size={14} weight="600" color={theme.owned}>In your library · open</T>
-                  </Pressable>
-                ) : (
-                  <Button label="Add" small onPress={() => add(m)} busy={adding === m.id} disabled={adding !== null} />
-                )}
-              </View>
-            </View>
-          </Card>
-        );
-      })}
-    </Screen>
+    <Card style={{ flexDirection: 'row', gap: Spacing.three }}>
+      <View
+        style={{ width: 72, aspectRatio: 2 / 3, borderRadius: 6, overflow: 'hidden', backgroundColor: m.coverImage.color ?? theme.backgroundSelected }}>
+        {m.coverImage.large ? <Image source={m.coverImage.large} style={{ flex: 1 }} contentFit="cover" /> : null}
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <T weight="600">{main}</T>
+        {others.map((n) => (
+          <T key={n} size={13} secondary>{n}</T>
+        ))}
+        {m.synonyms.length ? (
+          <T size={12} secondary numberOfLines={2}>Also known as: {m.synonyms.slice(0, 4).join(', ')}</T>
+        ) : null}
+        <T size={12} secondary>{metaLine(m, true)}</T>
+        <View style={{ flexDirection: 'row', marginTop: Spacing.two }}>
+          {inLibrary ? (
+            <Pressable onPress={() => router.replace({ pathname: '/series/[id]', params: { id: inLibrary.series_id } })}>
+              <T size={14} weight="600" color={theme.owned}>In your library · open</T>
+            </Pressable>
+          ) : (
+            <Button label="Add to my library" small onPress={add} busy={adding} />
+          )}
+        </View>
+      </View>
+    </Card>
   );
 }
