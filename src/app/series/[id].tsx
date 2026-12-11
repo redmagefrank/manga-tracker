@@ -38,10 +38,11 @@ export default function SeriesScreen() {
   const theme = useTheme();
   const [detail, setDetail] = useState<SeriesDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const autoSynced = useRef(false);
+  // Saves for the same volume run one after another, so quick double clicks land in order.
+  const saveQueue = useRef(new Map<string, Promise<unknown>>());
 
   const reload = useCallback(async () => {
     try {
@@ -151,26 +152,39 @@ export default function SeriesScreen() {
     today,
   );
   const otherNames = detail.titles.filter((t) => t !== series.title_display);
-  const selectedVolumes = detail.volumes.filter((v) => selected.has(v.id));
-  const single = selectedVolumes.length === 1 ? selectedVolumes[0] : null;
 
   // Chapters read online that no known volume collects yet.
   const lastCollected = detail.volumes.reduce((max, v) => (v.last_chapter !== null && v.last_chapter > max ? v.last_chapter : max), 0);
   const aheadOfPrint = lastCollected > 0 && currentChapter > lastCollected;
 
-  const toggle = (volumeId: string) =>
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(volumeId)) next.delete(volumeId);
-      else next.add(volumeId);
-      return next;
-    });
-
-  const flag = (patch: Partial<UserVolume>, label: string) =>
-    run(label, async () => {
-      await setVolumeFlags(selectedVolumes, patch);
-      setSelected(new Set());
-    });
+  /**
+   * One click flips a volume: Owned for released volumes, Preordered for upcoming ones,
+   * or Read from the small button under the cover. The screen updates at once and the
+   * change is saved in the background; if saving fails the screen is reloaded.
+   */
+  const flip = (volumeId: string, field: 'owned' | 'read' | 'preordered') => {
+    const volume = detail.volumes.find((v) => v.id === volumeId);
+    if (!volume) return;
+    const current = userVolume(volume);
+    const patch: Partial<UserVolume> = { [field]: !current[field] };
+    if (field === 'owned' && patch.owned) Object.assign(patch, { wishlist: false, preordered: false });
+    setDetail((d) =>
+      d
+        ? {
+            ...d,
+            volumes: d.volumes.map((v) => (v.id === volumeId ? { ...v, user_volumes: [{ ...current, ...patch }] } : v)),
+          }
+        : d,
+    );
+    const previous = saveQueue.current.get(volumeId) ?? Promise.resolve();
+    const next = previous
+      .then(() => setVolumeFlags([{ ...volume, user_volumes: [current] }], patch))
+      .catch(async (e) => {
+        setError(e instanceof Error ? e.message : String(e));
+        await reload();
+      });
+    saveQueue.current.set(volumeId, next);
+  };
 
   return (
     <Screen>
@@ -267,8 +281,14 @@ export default function SeriesScreen() {
                 <GridLegend />
                 {grid.length ? (
                   <>
-                    <T size={13} secondary>Tap volumes to select them, then mark them below.</T>
-                    <VolumeGrid volumes={grid} selected={selected} onToggle={toggle} />
+                    <T size={13} secondary>
+                      Click a cover to add it to or remove it from your collection. Upcoming volumes toggle Preordered.
+                    </T>
+                    <VolumeGrid
+                      volumes={grid}
+                      onPressCover={(v) => flip(v.id, v.state === 'upcoming' ? 'preordered' : 'owned')}
+                      onToggleRead={(v) => flip(v.id, 'read')}
+                    />
                   </>
                 ) : (
                   <T secondary>
@@ -276,37 +296,6 @@ export default function SeriesScreen() {
                   </T>
                 )}
 
-                {selectedVolumes.length > 0 ? (
-                  <View style={{ gap: Spacing.two }}>
-                    <T weight="600">
-                      {selectedVolumes.length === 1 ? `Volume ${selectedVolumes[0].number}` : `${selectedVolumes.length} volumes selected`}
-                    </T>
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
-                      <Button small label="Owned" onPress={() => flag({ owned: true }, 'owned')} busy={busy === 'owned'} />
-                      <Button small kind="secondary" label="Not owned" onPress={() => flag({ owned: false }, 'unowned')} busy={busy === 'unowned'} />
-                      <Button small label="Read" onPress={() => flag({ read: true }, 'read')} busy={busy === 'read'} />
-                      <Button small kind="secondary" label="Unread" onPress={() => flag({ read: false }, 'unread')} busy={busy === 'unread'} />
-                      <Button small kind="secondary" label="Wishlist" onPress={() => flag({ wishlist: true, preordered: false }, 'wish')} busy={busy === 'wish'} />
-                      <Button small kind="secondary" label="Preordered" onPress={() => flag({ preordered: true, wishlist: false }, 'pre')} busy={busy === 'pre'} />
-                      <Button small kind="secondary" label="Clear selection" onPress={() => setSelected(new Set())} />
-                    </View>
-                    {single ? (
-                      <T size={13} secondary>
-                        {[
-                          single.release_date
-                            ? `${single.release_date > today ? 'Releases' : 'Released'} ${shortDate(single.release_date, single.date_approximate)}`
-                            : 'Released',
-                          single.isbn ? `ISBN ${single.isbn}` : null,
-                          single.first_chapter !== null && single.last_chapter !== null
-                            ? `Chapters ${single.first_chapter} to ${single.last_chapter}${currentChapter >= single.last_chapter ? ', all read online' : ''}`
-                            : null,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </T>
-                    ) : null}
-                  </View>
-                ) : null}
 
               </>
             ) : (
