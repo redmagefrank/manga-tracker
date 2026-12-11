@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useState } from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { T } from '@/components/ui';
 import { isPlaceholderCover } from '@/lib/covers';
@@ -44,6 +44,8 @@ const BROWSER_UA =
   'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 const coverSource = (uri: string) => (Platform.OS === 'web' ? uri : { uri, headers: { 'User-Agent': BROWSER_UA } });
 
+const hostOf = (url: string) => url.replace(/^https?:\/\//, '').split('/')[0];
+
 /** Tries each cover source in turn and falls back to a plain numbered card. */
 function VolumeCover({
   sources,
@@ -63,8 +65,13 @@ function VolumeCover({
   const [index, setIndex] = useState(0);
   // A source is shown only once it has loaded as a real cover, so stand-ins never flash.
   const [shown, setShown] = useState<string | null>(null);
+  // Why each source was skipped, shown when you tap "Why no cover?" (helps track down gaps).
+  const [skipped, setSkipped] = useState<string[]>([]);
   const src = sources[index];
-  const next = () => setIndex((i) => i + 1);
+  const next = (why: string) => {
+    setSkipped((s) => [...s, `${hostOf(src)}: ${why}`]);
+    setIndex((i) => i + 1);
+  };
   const numbered = (
     <View style={[StyleSheet.absoluteFill, styles.placeholder, { opacity: dim ? 0.6 : 1 }]}>
       <T size={12} weight="600" color={theme.textSecondary}>
@@ -88,12 +95,24 @@ function VolumeCover({
           contentFit="cover"
           transition={120}
           recyclingKey={src}
-          onError={next}
+          onError={(e) => next(e.error || 'failed to load')}
           onLoad={(e) => {
-            if (isPlaceholderCover(src, e.source.width, e.source.height)) next();
-            else setShown(src);
+            if (isPlaceholderCover(src, e.source.width, e.source.height)) {
+              next(`"no cover" stand-in (${e.source.width}x${e.source.height})`);
+            } else setShown(src);
           }}
         />
+      ) : null}
+      {!src && skipped.length && Platform.OS !== 'web' ? (
+        <Pressable
+          onPress={() => Alert.alert(`${kind} ${number}: no cover found`, skipped.join('\n\n'))}
+          style={styles.why}
+          accessibilityRole="button"
+        >
+          <T size={10} color={theme.textSecondary}>
+            Why no cover?
+          </T>
+        </Pressable>
       ) : null}
     </View>
   );
@@ -254,6 +273,7 @@ const styles = StyleSheet.create({
   frame: { borderRadius: 8, overflow: 'hidden', alignSelf: 'stretch' },
   cover: { aspectRatio: 2 / 3, width: '100%' },
   placeholder: { alignItems: 'center', justifyContent: 'center' },
+  why: { position: 'absolute', bottom: 2, left: 0, right: 0, alignItems: 'center', paddingVertical: 4 },
   badge: {
     position: 'absolute',
     borderRadius: 999,

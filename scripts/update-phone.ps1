@@ -18,6 +18,20 @@ $env:EAS_PROJECT_ROOT = (Get-Location).Path
 
 if (-not (Test-Path '.env.local')) { Fail '.env.local is missing. The app needs it to sign in.' }
 
+# EAS doesn't read .env.local for updates, so pass its settings (your Supabase project and
+# Google Books key) along directly. Without them the app can't find your project.
+$loaded = 0
+foreach ($line in Get-Content '.env.local') {
+  if ($line -match '^\s*(EXPO_PUBLIC_[A-Z0-9_]+)\s*=\s*(.*)$') {
+    Set-Item -Path "Env:$($Matches[1])" -Value $Matches[2].Trim().Trim('"')
+    $loaded++
+  }
+}
+if (-not $env:EXPO_PUBLIC_SUPABASE_URL -or -not $env:EXPO_PUBLIC_SUPABASE_ANON_KEY) {
+  Fail '.env.local needs EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY.'
+}
+Write-Host "   Using $loaded settings from .env.local"
+
 Write-Host '== Installing the latest app libraries (npm install)' -ForegroundColor Cyan
 & npm install --no-audit --no-fund
 if ($LASTEXITCODE -ne 0) { Fail 'npm install failed.' }

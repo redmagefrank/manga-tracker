@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, useWindowDimensions, View } from 'react-native';
 
+import { AppVersion } from '@/components/app-version';
 import { SeriesCard, toVolumeInputs } from '@/components/series-card';
 import { Button, Chip, ErrorText, Field, Screen, T } from '@/components/ui';
 import { MaxContentWidth, scale, Spacing } from '@/constants/theme';
@@ -133,6 +134,7 @@ export default function Library() {
           small
           onPress={() => signOutEverywhere(() => supabase.auth.signOut())}
         />
+        <AppVersion />
       </View>
     </Screen>
   );
