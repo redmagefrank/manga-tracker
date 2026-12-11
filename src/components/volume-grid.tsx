@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { T } from '@/components/ui';
+import { isPlaceholderCover } from '@/lib/covers';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { EDITION_LABEL, isCollected, type VolumeState } from '@/lib/collection';
@@ -54,29 +55,38 @@ function VolumeCover({
 }) {
   const theme = useTheme();
   const [index, setIndex] = useState(0);
+  // A source is shown only once it has loaded as a real cover, so stand-ins never flash.
+  const [shown, setShown] = useState<string | null>(null);
   const src = sources[index];
+  const next = () => setIndex((i) => i + 1);
+  const numbered = (
+    <View style={[StyleSheet.absoluteFill, styles.placeholder, { opacity: dim ? 0.6 : 1 }]}>
+      <T size={12} weight="600" color={theme.textSecondary}>
+        {kind}
+      </T>
+      <T size={30} weight="700" color={theme.textSecondary}>
+        {number}
+      </T>
+    </View>
+  );
   return (
     <View style={[styles.cover, { backgroundColor: color }]}>
+      {shown !== src ? numbered : null}
       {src ? (
         <Image
           key={src}
           source={src}
-          style={[StyleSheet.absoluteFill, { opacity: dim ? 0.38 : 1 }]}
+          style={[StyleSheet.absoluteFill, { opacity: shown === src ? (dim ? 0.38 : 1) : 0 }]}
           contentFit="cover"
           transition={120}
           recyclingKey={src}
-          onError={() => setIndex((i) => i + 1)}
+          onError={next}
+          onLoad={(e) => {
+            if (isPlaceholderCover(src, e.source.width, e.source.height)) next();
+            else setShown(src);
+          }}
         />
-      ) : (
-        <View style={[StyleSheet.absoluteFill, styles.placeholder, { opacity: dim ? 0.6 : 1 }]}>
-          <T size={12} weight="600" color={theme.textSecondary}>
-            {kind}
-          </T>
-          <T size={30} weight="700" color={theme.textSecondary}>
-            {number}
-          </T>
-        </View>
-      )}
+      ) : null}
     </View>
   );
 }
