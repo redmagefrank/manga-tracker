@@ -633,3 +633,15 @@ test('phone notification for a digest', () => {
   assert.match(many.body, /and 2 more$/);
   assert.match(many.body, /Frieren, Vol. 16 announced/);
 });
+
+test('reads cover image sizes from file headers', async () => {
+  const { imageSize, isPlaceholderCover } = await import('../supabase/functions/_shared/cover-sources.ts');
+  const fs = await import('node:fs');
+  const read = (f: string) => new Uint8Array(fs.readFileSync(new URL(`./fixtures/images/${f}`, import.meta.url)));
+  assert.deepEqual(imageSize(read('real.jpg')), { width: 300, height: 450, type: 'image/jpeg' });
+  assert.deepEqual(imageSize(read('square.png')), { width: 300, height: 300, type: 'image/png' });
+  assert.deepEqual(imageSize(read('w.webp')), { width: 280, height: 400, type: 'image/webp' });
+  assert.equal(imageSize(new TextEncoder().encode('<html>not an image</html>')), null);
+  assert.ok(isPlaceholderCover('https://images.penguinrandomhouse.com/cover/1', 297, 449));
+  assert.ok(!isPlaceholderCover('https://images.penguinrandomhouse.com/cover/1', 284, 400));
+});

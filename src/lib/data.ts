@@ -64,27 +64,30 @@ export type Volume = {
   last_chapter: number | null;
   covers_from: number | null;
   covers_to: number | null;
+  /** The cover copied into Supabase Storage by the alert job (null until it has run). */
+  cover_path?: string | null;
   user_volumes: UserVolume[];
 };
 
 export type LibraryEntry = UserSeries & { series: Series; volumes: Volume[] };
 
 const VOLUME_COLUMNS =
-  'id, series_id, number, edition, isbn, release_date, date_approximate, cover_url, source, first_chapter, last_chapter, covers_from, covers_to, user_volumes(owned, read, wishlist, preordered)';
-// Before the omnibus migration has been run the covers_* columns don't exist yet.
-const VOLUME_COLUMNS_V1 = VOLUME_COLUMNS.replace(', covers_from, covers_to', '');
+  'id, series_id, number, edition, isbn, release_date, date_approximate, cover_url, source, first_chapter, last_chapter, covers_from, covers_to, cover_path, user_volumes(owned, read, wishlist, preordered)';
+// Before the cover and omnibus migrations have been run, those columns don't exist yet.
+const VOLUME_COLUMNS_V2 = VOLUME_COLUMNS.replace(', cover_path', '');
+const VOLUME_COLUMNS_V1 = VOLUME_COLUMNS_V2.replace(', covers_from, covers_to', '');
 
-/** Loads volumes, still working on a database without the omnibus columns. */
+/** Loads volumes, still working on a database without the newer columns. */
 async function selectVolumes(
   build: (columns: string) => PromiseLike<{ data: unknown; error: { message: string } | null }>,
 ) {
   const res = await build(VOLUME_COLUMNS);
-  if (res.error && /covers_(from|to)/.test(res.error.message)) {
-    const old = await build(VOLUME_COLUMNS_V1);
-    const rows = check(old) as Volume[] | null;
-    return { data: (rows ?? []).map((v) => ({ ...v, covers_from: null, covers_to: null })), error: null };
-  }
-  return res;
+  if (!res.error || !/cover_path|covers_(from|to)/.test(res.error.message)) return res;
+  const v2 = await build(VOLUME_COLUMNS_V2);
+  if (!v2.error || !/covers_(from|to)/.test(v2.error.message)) return v2;
+  const old = await build(VOLUME_COLUMNS_V1);
+  const rows = check(old) as Volume[] | null;
+  return { data: (rows ?? []).map((v) => ({ ...v, covers_from: null, covers_to: null })), error: null };
 }
 
 function check<T>(res: { data: T; error: { message: string } | null }): T {

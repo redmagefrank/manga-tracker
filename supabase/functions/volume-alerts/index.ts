@@ -3,6 +3,8 @@
 //                   and records new announcements and releases as pending alerts.
 //   mode "send":    emails each person one digest of their pending alerts.
 //   mode "all":     both (the default; handy for a manual run).
+//   mode "covers":  copies a verified cover of each volume into Supabase Storage (also done
+//                   a few dozen at a time by every refresh). ?batch= sets how many.
 //   mode "test":    emails a sample digest built from your followed series right now, and
 //                   reports the job's state. Records nothing, so real alerts are unaffected.
 // Add ?dry_run=1 to see what would happen without saving or sending anything.
@@ -23,6 +25,7 @@ import {
   type AlertVolume,
   type DigestItem,
 } from '../_shared/alerts.ts';
+import { coverCandidates, imageSize, isPlaceholderCover } from '../_shared/cover-sources.ts';
 import { syncEnglishVolumes } from '../_shared/volume-lookup.ts';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
@@ -331,6 +334,83 @@ async function test(db: Client, summary: Summary) {
   summary.emails = emails;
 }
 
+// Some cover services turn away requests that don't look like a browser.
+const BROWSER_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const COVER_RETRY_DAYS = 14; // volumes with no cover anywhere yet (often upcoming ones) are retried
+
+/** Downloads the first real cover for a volume, or null if none of its sources has one. */
+async function findCover(v: { cover_url: string | null; isbn: string | null }) {
+  for (const url of coverCandidates(v)) {
+    try {
+      const res = await fetch(url, { headers: { 'User-Agent': BROWSER_UA }, signal: AbortSignal.timeout(12000) });
+      if (!res.ok) {
+        await res.body?.cancel();
+        continue;
+      }
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      const size = imageSize(bytes);
+      if (!size || bytes.length < 1000 || isPlaceholderCover(url, size.width, size.height)) continue;
+      return { url, bytes, ...size };
+    } catch {
+      // timeout or network error: try the next source
+    }
+  }
+  return null;
+}
+
+async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Summary) {
+  const retryBefore = new Date(Date.now() - COVER_RETRY_DAYS * 864e5).toISOString();
+  const { data, error } = await db
+    .from('volumes')
+    .select('id, isbn, cover_url')
+    .or(`cover_checked_at.is.null,and(cover_path.is.null,cover_checked_at.lt.${retryBefore})`)
+    .order('cover_checked_at', { ascending: true, nullsFirst: true })
+    .limit(limit);
+  if (error) {
+    // The cover migration hasn't been run yet: skip quietly so refreshes keep working.
+    if (/cover_(path|checked_at)/.test(error.message)) return void (summary.covers = 'cover migration not run yet');
+    throw new Error(error.message);
+  }
+  const vols = (data ?? []) as { id: string; isbn: string | null; cover_url: string | null }[];
+  let saved = 0;
+  let none = 0;
+  const failed: string[] = [];
+  const queue = [...vols];
+  const worker = async () => {
+    for (let v = queue.shift(); v; v = queue.shift()) {
+      const cover = await findCover(v);
+      if (dry) {
+        if (cover) saved++;
+        else none++;
+        continue;
+      }
+      let path: string | null = null;
+      if (cover) {
+        const ext = cover.type.split('/')[1].replace('jpeg', 'jpg');
+        path = `${v.id}.${ext}`;
+        const { error: upErr } = await db.storage
+          .from('covers')
+          .upload(path, cover.bytes, { contentType: cover.type, upsert: true, cacheControl: '2592000' });
+        if (upErr) {
+          failed.push(upErr.message);
+          continue; // not marked checked: tried again next run
+        }
+        saved++;
+      } else none++;
+      await db.from('volumes').update({ cover_path: path, cover_checked_at: new Date().toISOString() }).eq('id', v.id);
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  const { count } = await db.from('volumes').select('id', { count: 'exact', head: true }).is('cover_checked_at', null);
+  summary.covers = {
+    saved,
+    noCoverYet: none,
+    stillToCheck: count ?? 0,
+    ...(failed.length ? { failed: failed.slice(0, 3) } : {}),
+  };
+}
+
 Deno.serve(async (req) => {
   if (!env('ALERTS_SECRET') || req.headers.get('x-alerts-secret') !== env('ALERTS_SECRET')) {
     return new Response('Forbidden', { status: 403 });
@@ -345,6 +425,9 @@ Deno.serve(async (req) => {
   try {
     if (mode === 'test') await test(db, summary);
     if (mode === 'refresh' || mode === 'all') await refresh(db, batch, dry, summary);
+    if (mode === 'refresh' || mode === 'all') await cacheCovers(db, 20, dry, summary);
+    if (mode === 'covers')
+      await cacheCovers(db, Number(url.searchParams.get('batch') ?? body.batch ?? 30), dry, summary);
     if (mode === 'send' || mode === 'all') await send(db, dry, summary);
     return Response.json(summary);
   } catch (e) {
