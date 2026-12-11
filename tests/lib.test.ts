@@ -536,7 +536,7 @@ test('collected editions: deluxe hardcovers are their own line (Monster Musume, 
   );
 });
 
-import { alertEvents, digestEmail } from '../supabase/functions/_shared/alerts.ts';
+import { alertEvents, digestEmail, pushMessage } from '../supabase/functions/_shared/alerts.ts';
 
 test('alerts: first check records what exists; later checks notify announcements and releases', () => {
   const today = '2026-12-11';
@@ -613,4 +613,23 @@ test('alerts: digest email', () => {
   assert.match(many.text, /Monster Musume, Deluxe edition 2 \(vols\. 4–6\), coming Jan 26, 2027/);
   assert.match(many.text, /Sakamoto <Days>, Vol\. 25, coming Mar 2027/);
   assert.match(many.html, /Sakamoto &lt;Days&gt;/);
+});
+
+test('phone notification for a digest', () => {
+  const item = (n: number, seriesId: string, kind: 'released' | 'announced' = 'released') => ({
+    kind,
+    seriesTitle: seriesId === 'a' ? 'Frieren' : 'Blue Lock',
+    number: n,
+    edition: 'standard',
+    releaseDate: '2026-12-01',
+    seriesId,
+  });
+  const one = pushMessage([item(15, 'a')]);
+  assert.equal(one.title, 'Out now: Frieren, Vol. 15');
+  assert.equal(one.url, '/series/a');
+  const many = pushMessage([item(15, 'a'), item(16, 'a', 'announced'), item(30, 'b'), item(31, 'b'), item(32, 'b')]);
+  assert.equal(many.url, '/');
+  assert.equal(many.body.split('\n').length, 4);
+  assert.match(many.body, /and 2 more$/);
+  assert.match(many.body, /Frieren, Vol. 16 announced/);
 });

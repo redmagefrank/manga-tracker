@@ -1,4 +1,5 @@
-# Sends you a sample alert email right now, to check that alerts reach your inbox.
+# Sends you a sample alert right now (email, plus a phone notification once the Android
+# app is installed), to check that alerts reach you.
 # Run it from the project folder, after setup-alerts.ps1:
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\test-alert.ps1
@@ -49,11 +50,12 @@ try {
 }
 
 foreach ($e in $r.emails) {
-  if ($e.sent) {
-    Write-Host "   Sent to $($e.to): $($e.subject)" -ForegroundColor Green
-  } else {
-    Write-Host "   Not sent to $($e.to): $($e.error)$($e.skipped)" -ForegroundColor Red
-  }
+  if ($e.emailed) { Write-Host "   Email sent to $($e.to): $($e.subject)" -ForegroundColor Green }
+  elseif ($e.error) { Write-Host "   Email not sent: $($e.error)" -ForegroundColor Red }
+  elseif ($e.emailSkipped) { Write-Host "   No email: $($e.emailSkipped)" -ForegroundColor Yellow }
+  if ($e.pushed) { Write-Host "   Phone notification sent to $($e.pushed) phone(s)" -ForegroundColor Green }
+  elseif ($e.pushError) { Write-Host "   Phone notification failed: $($e.pushError)" -ForegroundColor Red }
+  elseif (-not $e.phones) { Write-Host '   No phone yet: install the Android app and allow notifications to get these on your phone too.' }
 }
 Write-Host ''
 Write-Host 'How the real alerts are doing:'
@@ -61,4 +63,4 @@ Write-Host "   Series with alerts on:           $($r.followed)"
 Write-Host "   Of those, checked at least once: $($r.alertsStarted)  (all of them within about a day of setup)"
 Write-Host "   News waiting for the next email: $($r.waitingForNextEmail)  (sent at 13:00 UTC)"
 Write-Host ''
-Write-Host 'Check your inbox (and spam folder) for the email marked [Test]. It can take a minute.'
+Write-Host 'Check your inbox (and spam folder) and your phone for the alert marked [Test]. It can take a minute.'

@@ -45,3 +45,8 @@ example
 # alert setup output (contains your alert secret)
 supabase/.temp/
 *.local.sql
+
+# Firebase settings for phone notifications (your own file, see README)
+google-services.json
+# Firebase private key: never commit or upload
+*-firebase-adminsdk-*.json

@@ -82,6 +82,8 @@ export type DigestItem = {
   coversTo?: number | null;
   owned?: boolean;
   preordered?: boolean;
+  /** Lets a phone notification open the series it is about. */
+  seriesId?: string;
 };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -147,4 +149,21 @@ export function digestEmail(items: DigestItem[]): { subject: string; text: strin
     announced.map(annLine),
   )}<p style="color:#666;font-size:13px;margin-top:20px">From your Manga Tracker. Turn alerts off for a series on its page.</p></div>`;
   return { subject, text, html };
+}
+
+/**
+ * The phone notification for a digest: the same title as the email, a short body, and the
+ * screen to open when it's tapped (the series, when everything is about one series).
+ */
+export function pushMessage(items: DigestItem[]): { title: string; body: string; url: string } {
+  const { subject } = digestEmail(items);
+  const lines = items.slice(0, 3).map((i) => `${itemLabel(i)} ${i.kind === 'released' ? 'is out' : 'announced'}`);
+  if (items.length > 3) lines.push(`and ${items.length - 3} more`);
+  const series = new Set(items.map((i) => i.seriesId));
+  const only = series.size === 1 ? [...series][0] : undefined;
+  return {
+    title: subject,
+    body: items.length === 1 ? 'Tap to see it in your collection.' : lines.join('\n'),
+    url: only ? `/series/${only}` : '/',
+  };
 }

@@ -1,12 +1,13 @@
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, useWindowDimensions, View } from 'react-native';
 
 import { SeriesCard, toVolumeInputs } from '@/components/series-card';
 import { Button, Chip, ErrorText, Field, Screen, T } from '@/components/ui';
 import { MaxContentWidth, scale, Spacing } from '@/constants/theme';
 import { seriesTotals, todayIso } from '@/lib/collection';
 import type { LibraryEntry } from '@/lib/data';
+import { signOutEverywhere, usePushNotifications } from '@/lib/push';
 import { supabase } from '@/lib/supabase';
 import { normalizeTitle } from '@/lib/titles';
 import { useLibrary } from '@/lib/use-library';
@@ -33,6 +34,7 @@ export default function Library() {
   const [sort, setSort] = useState<Sort>('recent');
   const [query, setQuery] = useState('');
   const { width } = useWindowDimensions();
+  const push = usePushNotifications(true);
 
   const gap = scale(Spacing.three);
   const contentWidth = Math.min(width, MaxContentWidth) - gap * 2;
@@ -118,7 +120,19 @@ export default function Library() {
       </View>
 
       <View style={{ marginTop: 'auto', paddingTop: Spacing.four }}>
-        <Button label="Sign out" kind="secondary" small onPress={() => supabase.auth.signOut()} />
+        {push === 'on' ? <T secondary>Phone notifications are on for new volumes.</T> : null}
+        {push === 'off' ? (
+          <Pressable onPress={() => Linking.openSettings()} accessibilityRole="button">
+            <T secondary>Phone notifications are off. Tap to allow them in settings.</T>
+          </Pressable>
+        ) : null}
+        <View style={{ height: Spacing.two }} />
+        <Button
+          label="Sign out"
+          kind="secondary"
+          small
+          onPress={() => signOutEverywhere(() => supabase.auth.signOut())}
+        />
       </View>
     </Screen>
   );

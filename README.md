@@ -15,7 +15,7 @@ Track the manga you read and the volumes on your shelf, on iPhone, Android and t
 - A Missing volumes view across the whole collection, to use as a shopping list.
 - Chapter tracking is switched off for now to keep the focus on the physical collection. The database tables for it are still there, so it can come back later.
 
-Chapter and volume release alerts by push and email come in Phase 2 and 3. See the [plan](https://claude.ai/artifact/ERENgb51pib7CoEVLDFf86).
+New volume alerts arrive by email and, with the Android app, as phone notifications (see below). See the [plan](https://claude.ai/artifact/ERENgb51pib7CoEVLDFf86).
 
 ## Stack
 
@@ -112,7 +112,65 @@ It emails you a sample digest marked `[Test]`, listing the newest volume of a fe
 
 The script's SQL is also saved as `alerts-setup.local.sql` in the project folder. It contains your alert secret, so it's kept out of git.
 
-Phone notifications will use the same alert records once the Android app exists.
+Once the Android app is installed and signed in, the same daily alert also arrives as a phone notification.
+
+## Phone app (Android)
+
+There are two ways to use the app on your phone. **A** is a quick preview through the Expo Go app while your computer runs it. **B** is the real app, installed on the phone, that works on its own and gets notifications. You can skip straight to B.
+
+### A. Quick preview with Expo Go (5 minutes)
+
+1. On the phone, install **Expo Go** from the Play Store.
+2. Make sure the phone and the computer are on the same Wi-Fi.
+3. In PowerShell:
+   ```powershell
+   cd C:\Users\Frank\manga-tracker
+   npm install
+   npx expo start
+   ```
+   If Windows asks whether Node.js may use the network, tick **Private networks** and click **Allow**.
+4. A QR code appears. Open Expo Go on the phone, tap **Scan QR code**, and point it at the screen. The app loads (the first time takes a minute) and you sign in as usual.
+5. Press **Ctrl+C** in PowerShell to stop.
+
+Phone notifications don't work in Expo Go (Google's rule, not the app's), and Expo Go may show a yellow note saying so; that's expected. If the phone can't connect, stop and run `npx expo start --tunnel` instead (say yes if it offers to install something).
+
+### B. Install the real app, with notifications (one time, about 40 minutes)
+
+You need two free accounts: **Expo** (builds the app in the cloud and delivers notifications) and **Firebase** (Google's notification service for Android, using any Google account). Do the alert email setup above first.
+
+**1. Expo account.** Sign up at [expo.dev/signup](https://expo.dev/signup) and confirm your email.
+
+**2. Firebase.**
+
+1. Go to [console.firebase.google.com](https://console.firebase.google.com) and sign in with a Google account.
+2. Click **Create a project** (or **Get started**). Name it `Manga Tracker`, click **Continue**. Turn **Google Analytics** off (not needed), then **Create project**, then **Continue**.
+3. On the project page, click the **Android** icon (or **Add app**, then Android). For **Android package name** type exactly `com.redmagefrank.mangatracker`. Leave the rest empty and click **Register app**.
+4. Click **Download google-services.json**. Move that file into `C:\Users\Frank\manga-tracker` (next to `package.json`). Click **Next**, **Next**, then **Continue to console**.
+5. Click the gear icon next to **Project Overview**, then **Project settings**, then the **Service accounts** tab. Click **Generate new private key**, then **Generate key**. A file with `firebase-adminsdk` in its name downloads. Leave it in Downloads; the build script asks for it. It's a private key, so don't share it.
+
+**3. Run the build script.** In PowerShell:
+```powershell
+cd C:\Users\Frank\manga-tracker
+powershell -ExecutionPolicy Bypass -File scripts\build-android.ps1
+```
+It works through seven steps with a green `OK:` after each:
+
+- **Database:** it copies a bit of SQL and opens the Supabase SQL editor. Press **Ctrl+V**, click **Run**, come back and press Enter.
+- **Alert job:** it updates the alert job so it also notifies phones.
+- **Expo sign-in:** type your Expo username or email, then your password.
+- **Expo project:** if it asks to create a project, press Enter.
+- **Firebase key:** it opens your Expo project's **Credentials** page. Click **Add application identifier**, type `com.redmagefrank.mangatracker`, and save. Then, under **FCM V1 service account key**, click **Add a service account key**, upload the `firebase-adminsdk` file from Downloads, and save. Back in PowerShell, press Enter.
+- **Build:** if it asks to generate a new Android Keystore, press Enter. The build runs on Expo's computers (10 to 20 minutes; the free plan can queue a little first). It ends with a QR code and a link.
+
+**4. Install it.** Point the phone's camera at the QR code (or open the link on the phone), tap **Download**, then open the file and tap **Install**. If Android asks, allow your browser to install apps; if Play Protect warns about an unknown app, tap **Install anyway** (it's your own build). Open **Manga Tracker**, sign in, and tap **Allow** for notifications. The bottom of the home screen then says *Phone notifications are on for new volumes*.
+
+**5. Test a notification.** On the computer, run the test from the alert setup:
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\test-alert.ps1
+```
+Success is `Phone notification sent to 1 phone(s)`, and a **[Test]** notification on the phone within a minute. Tapping a real alert opens the series it's about.
+
+**Updating the app later:** after downloading app changes, run `powershell -ExecutionPolicy Bypass -File scripts\build-android.ps1 -BuildOnly` and install the new build the same way. Your collection lives in Supabase, so nothing is lost.
 
 ## Layout
 
@@ -126,6 +184,8 @@ Phone notifications will use the same alert records once the Android app exists.
 | `src/lib/volumes.ts`, `src/lib/volume-parse.ts`, `src/lib/wikipedia.ts` | English volume and omnibus import (Wikipedia, Google Books, Open Library) |
 | `src/components/typeahead.tsx` | Search box with suggestions dropdown |
 | `supabase/functions/` | The new-volume alert job and the volume lookup code it shares with the app |
-| `scripts/setup-alerts.ps1`, `scripts/test-alert.ps1` | Email alert setup, and a test email (Windows PowerShell) |
+| `scripts/setup-alerts.ps1`, `scripts/test-alert.ps1` | Email alert setup, and a test alert (Windows PowerShell) |
+| `scripts/build-android.ps1`, `eas.json`, `.easignore` | Android build with Expo's cloud service (`.easignore` lets `.env.local` and `google-services.json` into the build) |
+| `src/lib/push.native.ts` | Phone notifications: permission, saving the phone's token, opening a tapped alert |
 | `supabase/migrations/` | Database schema, row-level security and the totals view |
 | `tests/` | Unit tests (Node test runner) |

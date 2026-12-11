@@ -15,7 +15,14 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-import { alertEvents, digestEmail, type AlertFollow, type AlertVolume, type DigestItem } from '../_shared/alerts.ts';
+import {
+  alertEvents,
+  digestEmail,
+  pushMessage,
+  type AlertFollow,
+  type AlertVolume,
+  type DigestItem,
+} from '../_shared/alerts.ts';
 import { syncEnglishVolumes } from '../_shared/volume-lookup.ts';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
@@ -115,7 +122,7 @@ async function send(db: Client, dry: boolean, summary: Summary) {
   const { data: pending, error } = await db
     .from('volume_alerts')
     .select(
-      'user_id, volume_id, kind, volumes(number, edition, release_date, date_approximate, covers_from, covers_to, series(title_display))',
+      'user_id, volume_id, kind, volumes(number, edition, release_date, date_approximate, covers_from, covers_to, series_id, series(title_display))',
     )
     .eq('notify', true)
     .is('sent_at', null);
@@ -131,6 +138,7 @@ async function send(db: Client, dry: boolean, summary: Summary) {
       date_approximate: boolean;
       covers_from: number | null;
       covers_to: number | null;
+      series_id: string;
       series: { title_display: string };
     };
   };
@@ -153,6 +161,7 @@ async function send(db: Client, dry: boolean, summary: Summary) {
     const digest: DigestItem[] = items.map((i) => ({
       kind: i.kind,
       seriesTitle: i.volumes.series.title_display,
+      seriesId: i.volumes.series_id,
       number: i.volumes.number,
       edition: i.volumes.edition,
       releaseDate: i.volumes.release_date,
@@ -164,7 +173,7 @@ async function send(db: Client, dry: boolean, summary: Summary) {
     }));
     const entry = await deliver(db, userId, digest, dry);
     sent.push(entry);
-    if (entry.error || entry.skipped || dry) continue; // left pending: retried on the next send
+    if (!entry.sent || dry) continue; // left pending: retried on the next send
     const now = new Date().toISOString();
     for (const i of items) {
       await db
@@ -178,39 +187,84 @@ async function send(db: Client, dry: boolean, summary: Summary) {
   summary.emails = sent;
 }
 
-/** Emails one digest to a person (or ALERTS_TO). Returns what happened, for the run summary. */
+/**
+ * Sends one digest to a person: by email (to ALERTS_TO or their account email) and as a
+ * notification on each phone where they use the app. `sent` is true if either got through.
+ */
 async function deliver(db: Client, userId: string, digest: DigestItem[], dry: boolean, test = false): Promise<Summary> {
   const email = digestEmail(digest);
   if (test) email.subject = `[Test] ${email.subject}`;
+  const entry: Summary = { subject: email.subject, items: digest.length, sent: false };
+
+  // Email
   let to = env('ALERTS_TO');
   if (!to) {
     const { data } = await db.auth.admin.getUserById(userId);
     to = data?.user?.email ?? '';
   }
-  const entry: Summary = {
-    to: to ? to.replace(/^(.).*@/, '$1…@') : null,
-    subject: email.subject,
-    items: digest.length,
-  };
-  if (dry || !to) {
-    entry.text = email.text;
-    if (!to) entry.skipped = 'no email address';
-    return entry;
+  entry.to = to ? to.replace(/^(.).*@/, '$1…@') : null;
+  if (dry) entry.text = email.text;
+  if (!to) entry.emailSkipped = 'no email address';
+  else if (!env('RESEND_API_KEY')) entry.emailSkipped = 'RESEND_API_KEY is not set';
+  else if (!dry) {
+    const res = await fetch(env('RESEND_API_URL') || 'https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env('RESEND_API_KEY')}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from: env('ALERTS_FROM') || 'Manga Tracker <onboarding@resend.dev>',
+        to: [to],
+        subject: email.subject,
+        html: email.html,
+        text: email.text,
+      }),
+    });
+    if (res.ok) entry.emailed = true;
+    else entry.error = `Email failed (${res.status}): ${(await res.text()).slice(0, 300)}`;
   }
-  if (!env('RESEND_API_KEY')) throw new Error('Set the RESEND_API_KEY secret to send alert emails.');
-  const res = await fetch(env('RESEND_API_URL') || 'https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${env('RESEND_API_KEY')}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      from: env('ALERTS_FROM') || 'Manga Tracker <onboarding@resend.dev>',
-      to: [to],
-      subject: email.subject,
-      html: email.html,
-      text: email.text,
-    }),
-  });
-  if (!res.ok) entry.error = `Email failed (${res.status}): ${(await res.text()).slice(0, 300)}`;
-  else entry.sent = true;
+
+  // Phone notifications
+  const { data: tokens, error } = await db.from('push_tokens').select('token').eq('user_id', userId);
+  if (error) entry.pushError = error.message; // e.g. the push_tokens table isn't created yet
+  const list = (tokens ?? []).map((t: { token: string }) => t.token);
+  entry.phones = list.length;
+  if (list.length && !dry) {
+    const push = pushMessage(digest);
+    const res = await fetch(env('EXPO_PUSH_URL') || 'https://exp.host/--/api/v2/push/send', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...(env('EXPO_ACCESS_TOKEN') ? { Authorization: `Bearer ${env('EXPO_ACCESS_TOKEN')}` } : {}),
+      },
+      body: JSON.stringify(
+        list.map((token) => ({
+          to: token,
+          title: test ? `[Test] ${push.title}` : push.title,
+          body: push.body,
+          data: { url: push.url },
+          channelId: 'new-volumes',
+          sound: 'default',
+        })),
+      ),
+    });
+    const out = await res.json().catch(() => ({}));
+    type Ticket = { status: string; message?: string; details?: { error?: string } };
+    const tickets: Ticket[] = Array.isArray(out?.data) ? out.data : [];
+    if (!res.ok || !tickets.length)
+      entry.pushError = `Push failed (${res.status}): ${JSON.stringify(out).slice(0, 300)}`;
+    let pushed = 0;
+    for (const [k, t] of tickets.entries()) {
+      if (t.status === 'ok') pushed++;
+      else if (t.details?.error === 'DeviceNotRegistered')
+        await db.from('push_tokens').delete().eq('token', list[k]); // app removed
+      else entry.pushError = `${t.details?.error ?? 'Push failed'}: ${t.message ?? ''}`.slice(0, 300);
+    }
+    entry.pushed = pushed;
+  }
+  entry.sent = Boolean(entry.emailed) || Boolean(entry.pushed);
+  if (!dry && !entry.sent && !entry.error && !entry.pushError) {
+    entry.skipped = 'nowhere to send: set up email (RESEND_API_KEY) or sign in on the phone app';
+  }
   return entry;
 }
 
@@ -261,6 +315,7 @@ async function test(db: Client, summary: Summary) {
       digest.push({
         kind: v.release_date && v.release_date > today() ? 'announced' : 'released',
         seriesTitle: r.series.title_display,
+        seriesId: r.series_id,
         number: v.number,
         edition: v.edition,
         releaseDate: v.release_date,
