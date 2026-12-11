@@ -1,0 +1,62 @@
+import { Link } from 'expo-router';
+import { useMemo } from 'react';
+import { ActivityIndicator, Pressable, View } from 'react-native';
+
+import { toVolumeInputs } from '@/components/series-card';
+import { Card, ErrorText, Screen, T } from '@/components/ui';
+import { Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { classifyVolumes, todayIso } from '@/lib/collection';
+import { useLibrary } from '@/lib/use-library';
+
+/** Every released volume not owned, across the whole collection: a shopping list. */
+export default function Missing() {
+  const theme = useTheme();
+  const { library, error } = useLibrary();
+
+  const rows = useMemo(() => {
+    if (!library) return [];
+    const today = todayIso();
+    return library
+      .filter((e) => e.collects_physical)
+      .map((e) => {
+        const vols = classifyVolumes(toVolumeInputs(e), today).filter(
+          (v) => (v.edition ?? 'standard') === 'standard' && (v.state === 'missing' || v.state === 'missing-gap'),
+        );
+        return { entry: e, gaps: vols.filter((v) => v.state === 'missing-gap'), newer: vols.filter((v) => v.state === 'missing') };
+      })
+      .filter((r) => r.gaps.length + r.newer.length > 0)
+      .sort((a, b) => b.gaps.length - a.gaps.length || a.entry.series.title_display.localeCompare(b.entry.series.title_display));
+  }, [library]);
+
+  const total = rows.reduce((s, r) => s + r.gaps.length + r.newer.length, 0);
+
+  return (
+    <Screen>
+      <ErrorText error={error} />
+      {!library && !error ? <ActivityIndicator /> : null}
+      {library ? (
+        <T secondary>
+          {total === 0 ? 'Nothing missing. Every released volume you track is on your shelf.' : `${total} volumes missing across ${rows.length} series.`}
+        </T>
+      ) : null}
+      {rows.map(({ entry, gaps, newer }) => (
+        <Link key={entry.series_id} href={{ pathname: '/series/[id]', params: { id: entry.series_id } }} asChild>
+          <Pressable>
+            <Card>
+              <T weight="600">{entry.series.title_display}</T>
+              <View style={{ gap: Spacing.one }}>
+                {gaps.length ? (
+                  <T size={14} color={theme.gap}>Gaps: vol. {gaps.map((v) => v.number).join(', ')}</T>
+                ) : null}
+                {newer.length ? (
+                  <T size={14} color={theme.missing}>Not yet bought: vol. {newer.map((v) => v.number).join(', ')}</T>
+                ) : null}
+              </View>
+            </Card>
+          </Pressable>
+        </Link>
+      ))}
+    </Screen>
+  );
+}

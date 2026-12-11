@@ -1,0 +1,176 @@
+import type { ReactNode } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type StyleProp,
+  type TextInputProps,
+  type ViewStyle,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+
+export function Screen({ children, scroll = true }: { children: ReactNode; scroll?: boolean }) {
+  const theme = useTheme();
+  const inner = <View style={styles.inner}>{children}</View>;
+  return (
+    <SafeAreaView edges={['bottom', 'left', 'right']} style={{ flex: 1, backgroundColor: theme.background }}>
+      {scroll ? (
+        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+          {inner}
+        </ScrollView>
+      ) : (
+        inner
+      )}
+    </SafeAreaView>
+  );
+}
+
+export function T({
+  children,
+  size = 16,
+  weight = '500',
+  secondary,
+  color,
+  style,
+  numberOfLines,
+}: {
+  children: ReactNode;
+  size?: number;
+  weight?: '400' | '500' | '600' | '700';
+  secondary?: boolean;
+  color?: string;
+  style?: StyleProp<any>;
+  numberOfLines?: number;
+}) {
+  const theme = useTheme();
+  return (
+    <Text
+      numberOfLines={numberOfLines}
+      style={[{ fontSize: size, lineHeight: Math.round(size * 1.4), fontWeight: weight, color: color ?? (secondary ? theme.textSecondary : theme.text) }, style]}>
+      {children}
+    </Text>
+  );
+}
+
+export function Button({
+  label,
+  onPress,
+  kind = 'primary',
+  disabled,
+  busy,
+  small,
+}: {
+  label: string;
+  onPress: () => void;
+  kind?: 'primary' | 'secondary' | 'danger';
+  disabled?: boolean;
+  busy?: boolean;
+  small?: boolean;
+}) {
+  const theme = useTheme();
+  const bg = kind === 'primary' ? theme.accent : kind === 'danger' ? theme.gapSoft : theme.backgroundElement;
+  const fg = kind === 'primary' ? theme.accentText : kind === 'danger' ? theme.gap : theme.text;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      disabled={disabled || busy}
+      style={({ pressed }) => [
+        styles.button,
+        small && styles.buttonSmall,
+        { backgroundColor: bg, opacity: disabled ? 0.5 : pressed ? 0.75 : 1 },
+      ]}>
+      {busy ? <ActivityIndicator color={fg} /> : <T size={small ? 14 : 16} weight="600" color={fg}>{label}</T>}
+    </Pressable>
+  );
+}
+
+export function Chip({
+  label,
+  selected,
+  onPress,
+  tone,
+}: {
+  label: string;
+  selected?: boolean;
+  onPress?: () => void;
+  tone?: 'owned' | 'missing' | 'gap';
+}) {
+  const theme = useTheme();
+  const toneColor = tone ? theme[tone] : theme.accent;
+  return (
+    <Pressable
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={[
+        styles.chip,
+        { borderColor: selected ? toneColor : theme.border, backgroundColor: selected ? theme.backgroundSelected : 'transparent' },
+      ]}>
+      <T size={13} weight={selected ? '600' : '500'} color={selected ? toneColor : theme.textSecondary}>
+        {label}
+      </T>
+    </Pressable>
+  );
+}
+
+export function Field(props: TextInputProps & { label?: string }) {
+  const theme = useTheme();
+  const { label, style, ...rest } = props;
+  return (
+    <View style={{ gap: Spacing.one }}>
+      {label ? <T size={13} secondary>{label}</T> : null}
+      <TextInput
+        placeholderTextColor={theme.textSecondary}
+        {...rest}
+        style={[
+          styles.field,
+          { color: theme.text, borderColor: theme.border, backgroundColor: theme.backgroundElement },
+          style,
+        ]}
+      />
+    </View>
+  );
+}
+
+export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const theme = useTheme();
+  return <View style={[styles.card, { backgroundColor: theme.backgroundElement }, style]}>{children}</View>;
+}
+
+export function ErrorText({ error }: { error: string | null }) {
+  const theme = useTheme();
+  if (!error) return null;
+  return <T size={14} color={theme.gap}>{error}</T>;
+}
+
+const styles = StyleSheet.create({
+  scroll: { flexGrow: 1 },
+  inner: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+    padding: Spacing.three,
+    gap: Spacing.three,
+    flexGrow: 1,
+  },
+  button: {
+    paddingVertical: 12,
+    paddingHorizontal: Spacing.three,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
+  },
+  buttonSmall: { paddingVertical: 6, minHeight: 34, paddingHorizontal: 12 },
+  chip: { borderWidth: 1, borderRadius: 999, paddingVertical: 4, paddingHorizontal: 12 },
+  field: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16 },
+  card: { borderRadius: 12, padding: Spacing.three, gap: Spacing.two },
+});

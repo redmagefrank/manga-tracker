@@ -1,0 +1,287 @@
+// Data access for the app. All reads and writes go through Supabase with row-level security,
+// so per-person rows are scoped to the signed-in user by the database.
+
+import type { AniListManga } from './anilist';
+import { displayTitle } from './anilist';
+import { buildTitleEntries, titleKeys } from './titles';
+import { supabase } from './supabase';
+
+export type Series = {
+  id: string;
+  anilist_id: number | null;
+  mangadex_id: string | null;
+  mangaupdates_id: number | null;
+  title_display: string;
+  title_romaji: string | null;
+  title_english: string | null;
+  title_native: string | null;
+  cover_url: string | null;
+  cover_color: string | null;
+  status: string | null;
+  format: string | null;
+  country: string | null;
+};
+
+export const READING_STATUSES = ['reading', 'caught_up', 'planning', 'paused', 'completed', 'dropped'] as const;
+export type ReadingStatus = (typeof READING_STATUSES)[number];
+
+export const READ_SOURCES = ['Physical', 'MANGA Plus', 'VIZ Shonen Jump', 'K Manga', 'Azuki', 'MangaDex', 'Other'] as const;
+
+export type UserSeries = {
+  series_id: string;
+  reading_status: ReadingStatus;
+  read_source: string | null;
+  read_url: string | null;
+  current_chapter: number | null;
+  collects_physical: boolean;
+  alerts_enabled: boolean;
+  notes: string | null;
+};
+
+export type UserVolume = { owned: boolean; read: boolean; wishlist: boolean; preordered: boolean };
+
+export type Volume = {
+  id: string;
+  series_id: string;
+  number: number;
+  edition: string;
+  isbn: string | null;
+  release_date: string | null;
+  first_chapter: number | null;
+  last_chapter: number | null;
+  user_volumes: UserVolume[];
+};
+
+export type LibraryEntry = UserSeries & { series: Series; volumes: Volume[] };
+
+const VOLUME_COLUMNS =
+  'id, series_id, number, edition, isbn, release_date, first_chapter, last_chapter, user_volumes(owned, read, wishlist, preordered)';
+
+function check<T>(res: { data: T; error: { message: string } | null }): T {
+  if (res.error) throw new Error(res.error.message);
+  return res.data;
+}
+
+export function userVolume(v: Volume): UserVolume {
+  return v.user_volumes[0] ?? { owned: false, read: false, wishlist: false, preordered: false };
+}
+
+// ---------------------------------------------------------------------------
+// Adding series without duplicates
+// ---------------------------------------------------------------------------
+
+export type AddResult = { seriesId: string; matchedExisting: 'anilist' | 'title' | null; alreadyFollowed: boolean };
+
+/**
+ * Adds an AniList entry to the person's library.
+ * Reuses an existing series when the AniList ID matches, or when any stored name
+ * (English, romaji, Japanese or a synonym) normalizes to the same key.
+ */
+export async function addSeriesFromAniList(m: AniListManga): Promise<AddResult> {
+  let seriesId: string | null = null;
+  let matchedExisting: AddResult['matchedExisting'] = null;
+
+  const byId = check(await supabase.from('series').select('id').eq('anilist_id', m.id).maybeSingle());
+  if (byId) {
+    seriesId = byId.id;
+    matchedExisting = 'anilist';
+  }
+
+  const entries = buildTitleEntries({
+    romaji: m.title.romaji,
+    english: m.title.english,
+    native: m.title.native,
+    synonyms: m.synonyms,
+  });
+
+  if (!seriesId) {
+    const matches = check(
+      await supabase.rpc('find_series_by_titles', { candidates: entries.map((e) => e.normalized) }),
+    ) as Series[];
+    // A title match on a series already tied to a different AniList entry is a different work
+    // (for example the light novel versus the manga), so only reuse unlinked or same-ID rows.
+    const match = matches.find((s) => s.anilist_id === null || s.anilist_id === m.id);
+    if (match) {
+      seriesId = match.id;
+      matchedExisting = 'title';
+      await supabase.from('series').update({ anilist_id: m.id }).eq('id', match.id).is('anilist_id', null);
+    }
+  }
+
+  if (!seriesId) {
+    const created = check(
+      await supabase
+        .from('series')
+        .insert({
+          anilist_id: m.id,
+          title_display: displayTitle(m),
+          title_romaji: m.title.romaji,
+          title_english: m.title.english,
+          title_native: m.title.native,
+          cover_url: m.coverImage.extraLarge ?? m.coverImage.large,
+          cover_color: m.coverImage.color,
+          status: m.status,
+          format: m.format,
+          country: m.countryOfOrigin,
+        })
+        .select('id')
+        .single(),
+    );
+    if (!created) throw new Error("Could not create the series");
+    seriesId = created.id as string;
+  }
+
+  if (entries.length) {
+    await supabase
+      .from('series_titles')
+      .upsert(
+        entries.map((e) => ({ series_id: seriesId, ...e })),
+        { onConflict: 'series_id,normalized', ignoreDuplicates: true },
+      );
+  }
+
+  const existingFollow = check(
+    await supabase.from('user_series').select('series_id').eq('series_id', seriesId).maybeSingle(),
+  );
+  if (!existingFollow) {
+    check(await supabase.from('user_series').insert({ series_id: seriesId }));
+  }
+
+  return { seriesId, matchedExisting, alreadyFollowed: Boolean(existingFollow) };
+}
+
+/** Finds library series whose names match a typed query, so search can say "already in your library". */
+export function libraryMatches(library: LibraryEntry[], m: AniListManga): LibraryEntry | undefined {
+  const keys = new Set(
+    buildTitleEntries({ romaji: m.title.romaji, english: m.title.english, native: m.title.native, synonyms: m.synonyms }).map(
+      (e) => e.normalized,
+    ),
+  );
+  return library.find((entry) => {
+    if (entry.series.anilist_id === m.id) return true;
+    const names = [entry.series.title_romaji, entry.series.title_english, entry.series.title_native];
+    return names.some((n) => n && titleKeys(n).some((k) => keys.has(k)));
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Reads
+// ---------------------------------------------------------------------------
+
+export async function loadLibrary(): Promise<LibraryEntry[]> {
+  const follows = check(
+    await supabase
+      .from('user_series')
+      .select('series_id, reading_status, read_source, read_url, current_chapter, collects_physical, alerts_enabled, notes, series(*)')
+      .order('updated_at', { ascending: false }),
+  ) as unknown as (UserSeries & { series: Series })[];
+
+  if (!follows.length) return [];
+  const volumes = check(
+    await supabase
+      .from('volumes')
+      .select(VOLUME_COLUMNS)
+      .in('series_id', follows.map((f) => f.series_id))
+      .order('number'),
+  ) as unknown as Volume[];
+
+  return follows.map((f) => ({ ...f, volumes: volumes.filter((v) => v.series_id === f.series_id) }));
+}
+
+export type SeriesDetail = { series: Series; follow: UserSeries | null; volumes: Volume[]; titles: string[] };
+
+export async function loadSeries(seriesId: string): Promise<SeriesDetail> {
+  const [series, follow, volumes, titles] = await Promise.all([
+    supabase.from('series').select('*').eq('id', seriesId).single(),
+    supabase
+      .from('user_series')
+      .select('series_id, reading_status, read_source, read_url, current_chapter, collects_physical, alerts_enabled, notes')
+      .eq('series_id', seriesId)
+      .maybeSingle(),
+    supabase.from('volumes').select(VOLUME_COLUMNS).eq('series_id', seriesId).order('number'),
+    supabase.from('series_titles').select('title').eq('series_id', seriesId),
+  ]);
+  return {
+    series: check(series) as Series,
+    follow: check(follow) as UserSeries | null,
+    volumes: check(volumes) as unknown as Volume[],
+    titles: [...new Set((check(titles) as { title: string }[]).map((t) => t.title))],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Writes
+// ---------------------------------------------------------------------------
+
+export async function updateFollow(seriesId: string, patch: Partial<Omit<UserSeries, 'series_id'>>) {
+  check(
+    await supabase
+      .from('user_series')
+      .update({ ...patch, updated_at: new Date().toISOString() })
+      .eq('series_id', seriesId),
+  );
+}
+
+export async function removeFromLibrary(seriesId: string) {
+  check(await supabase.from('user_series').delete().eq('series_id', seriesId));
+}
+
+/** Adds standard-edition volumes by number; numbers that already exist are left alone. */
+export async function addVolumes(seriesId: string, numbers: number[], releaseDate: string | null = null) {
+  if (!numbers.length) return;
+  check(
+    await supabase.from('volumes').upsert(
+      numbers.map((number) => ({ series_id: seriesId, number, edition: 'standard', release_date: releaseDate })),
+      { onConflict: 'series_id,number,edition', ignoreDuplicates: true },
+    ),
+  );
+}
+
+export async function updateVolume(
+  volumeId: string,
+  patch: Partial<Pick<Volume, 'release_date' | 'isbn' | 'first_chapter' | 'last_chapter'>>,
+) {
+  check(await supabase.from('volumes').update(patch).eq('id', volumeId));
+}
+
+/** Sets Owned / Read / Wishlist / Preordered on one or more volumes for the signed-in person. */
+export async function setVolumeFlags(volumes: Volume[], patch: Partial<UserVolume>) {
+  if (!volumes.length) return;
+  const rows = volumes.map((v) => ({
+    volume_id: v.id,
+    ...userVolume(v),
+    ...patch,
+    // Owning a volume clears wishlist and preorder.
+    ...(patch.owned ? { wishlist: false, preordered: false } : {}),
+    updated_at: new Date().toISOString(),
+  }));
+  check(await supabase.from('user_volumes').upsert(rows, { onConflict: 'user_id,volume_id' }));
+}
+
+/**
+ * Records chapters as read up to `upTo`, and moves the reading counter forward.
+ * Chapters are stored on their own, so chapters read online before a volume
+ * collects them are kept and can be linked to that volume later.
+ */
+export async function markChaptersRead(seriesId: string, from: number, upTo: number) {
+  const numbers: number[] = [];
+  for (let n = Math.max(1, Math.floor(from)); n <= upTo; n++) numbers.push(n);
+  if (!Number.isInteger(upTo)) numbers.push(upTo); // e.g. chapter 45.5
+  if (numbers.length) {
+    const chapters = check(
+      await supabase
+        .from('chapters')
+        .upsert(
+          numbers.map((number) => ({ series_id: seriesId, number, source: 'manual' })),
+          { onConflict: 'series_id,number', ignoreDuplicates: false },
+        )
+        .select('id'),
+    ) as { id: string }[];
+    check(
+      await supabase
+        .from('user_chapters')
+        .upsert(chapters.map((c) => ({ chapter_id: c.id })), { onConflict: 'user_id,chapter_id', ignoreDuplicates: true }),
+    );
+  }
+  await updateFollow(seriesId, { current_chapter: upTo });
+}

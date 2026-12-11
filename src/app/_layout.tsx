@@ -1,18 +1,48 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+import { AuthProvider, useAuth } from '@/lib/auth';
+import { supabaseConfigured } from '@/lib/supabase';
 
 SplashScreen.preventAutoHideAsync();
 
-export default function TabLayout() {
+function RootStack() {
+  const { session, loading } = useAuth();
+
+  useEffect(() => {
+    if (!loading) SplashScreen.hideAsync();
+  }, [loading]);
+
+  if (loading) return null;
+  const signedIn = Boolean(session);
+
+  return (
+    <Stack>
+      <Stack.Protected guard={!supabaseConfigured}>
+        <Stack.Screen name="setup" options={{ title: 'Setup needed' }} />
+      </Stack.Protected>
+      <Stack.Protected guard={supabaseConfigured && !signedIn}>
+        <Stack.Screen name="sign-in" options={{ title: 'Sign in', headerShown: false }} />
+      </Stack.Protected>
+      <Stack.Protected guard={supabaseConfigured && signedIn}>
+        <Stack.Screen name="index" options={{ title: 'My manga' }} />
+        <Stack.Screen name="search" options={{ title: 'Add a series' }} />
+        <Stack.Screen name="missing" options={{ title: 'Missing volumes' }} />
+        <Stack.Screen name="series/[id]" options={{ title: '' }} />
+      </Stack.Protected>
+    </Stack>
+  );
+}
+
+export default function RootLayout() {
   const colorScheme = useColorScheme();
   return (
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
+      <AuthProvider>
+        <RootStack />
+      </AuthProvider>
     </ThemeProvider>
   );
 }

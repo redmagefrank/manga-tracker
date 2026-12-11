@@ -1,56 +1,61 @@
-# Welcome to your Expo app 👋
+# Manga Tracker
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Track the manga you read and the volumes on your shelf, on iPhone, Android and the web.
 
-## Get started
+**Phase 1 (this version)** covers the tracker core:
 
-1. Install dependencies
+- Add series by searching AniList in English, romaji or Japanese. Every known name is stored and normalized, so the same series is never added twice.
+- Cover thumbnails for every series.
+- A reading counter per series, with reading status and a "where I read it" source and link (MANGA Plus, VIZ, K Manga, physical, or any URL).
+- A volume grid per series with separate **Owned** and **Read** marks, plus Wishlist and Preordered. Volumes can be owned in any order.
+- Missing volumes are highlighted. A gap below your highest owned volume is shown in red, and newer unowned volumes in amber.
+- Series totals, for example `Owned 12 of 15 · 3 missing · latest vol. 15 (next: vol. 16, Mar 3, 2027)`.
+- A Missing volumes view across the whole collection, to use as a shopping list.
+- Chapters are tracked separately from volumes. Give a volume its chapter range and the app shows when its chapters were already read online, or which chapters are read but not in a volume yet.
 
+Chapter and volume release alerts by push and email come in Phase 2 and 3. See the [plan](https://claude.ai/artifact/ERENgb51pib7CoEVLDFf86).
+
+## Stack
+
+- [Expo](https://expo.dev) (React Native, Expo Router, TypeScript) for iOS, Android and web from one codebase.
+- [Supabase](https://supabase.com) for Postgres, sign-in and row-level security.
+- [AniList GraphQL API](https://anilist.gitbook.io/anilist-apiv2-docs) for series metadata and covers.
+
+## Setup
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. Apply the schema. Either paste `supabase/migrations/20261211000000_init.sql` into the Supabase SQL editor and run it, or use the CLI:
+   ```bash
+   npx supabase link --project-ref YOUR-PROJECT-REF
+   npx supabase db push
+   ```
+3. Copy the environment file and fill in **Project Settings > API** values:
+   ```bash
+   cp .env.example .env.local
+   ```
+4. Install and run:
    ```bash
    npm install
+   npx expo start          # press w for web, or scan the QR code with Expo Go
    ```
+5. Create an account on the sign-in screen. If email confirmation is on in Supabase (Authentication > Providers > Email), confirm it from your inbox first.
 
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Checks
 
 ```bash
-npm run reset-project
+npm test            # title matching and collection logic
+npm run typecheck
+npx expo lint
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+## Layout
 
-### Other setup steps
-
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+| Path | What it is |
+| --- | --- |
+| `src/app/` | Screens (Expo Router): library, search, series detail, missing volumes, sign-in |
+| `src/lib/titles.ts` | Title normalization and kana romanization for duplicate detection |
+| `src/lib/collection.ts` | Owned, Read, Missing and gap logic and the series totals line |
+| `src/lib/data.ts` | Supabase reads and writes |
+| `src/lib/anilist.ts` | AniList search |
+| `supabase/migrations/` | Database schema, row-level security and the totals view |
+| `tests/` | Unit tests (Node test runner) |
