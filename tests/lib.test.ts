@@ -684,3 +684,13 @@ test('mostly 2-in-1 series use the 2-in-1s as the shelf unit', () => {
   assert.ok(views.filter((v) => v.edition === 'omnibus').every((v) => v.unit));
   assert.ok(!views.find((v) => v.edition === 'standard')!.unit);
 });
+
+test('alerts name 2-in-1 shelf volumes by their English number', async () => {
+  const { itemLabel } = await import('../supabase/functions/_shared/alerts.ts');
+  const base = { kind: 'released' as const, seriesTitle: 'Vinland Saga', releaseDate: null, edition: 'omnibus' };
+  assert.equal(
+    itemLabel({ ...base, number: 15, coversFrom: 29, coversTo: 30, omnibusIsShelf: true }),
+    'Vinland Saga, Vol. 15',
+  );
+  assert.equal(itemLabel({ ...base, number: 2, coversFrom: 4, coversTo: 6 }), 'Vinland Saga, Omnibus 2 (vols. 4–6)');
+});

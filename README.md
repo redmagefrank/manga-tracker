@@ -8,7 +8,9 @@ Track the manga you read and the volumes on your shelf, on iPhone, Android and t
 - English volumes released to date are filled in automatically from Wikipedia's volume lists, Google Books and Open Library, with release dates, ISBNs, covers and announced upcoming volumes.
 - Omnibus editions (2-in-1, 3-in-1, ...) are tracked too. Owning one counts the volumes inside it as owned, and series published in English only as omnibuses are tracked by omnibus. The list refreshes weekly or on demand; volumes entered by hand are never overwritten.
 - Cover thumbnails for every series.
-- Volume covers are found automatically (Penguin Random House, Open Library, Google Books), checked so "no cover" stand-ins are skipped, and saved to your Supabase storage by the alert job, so every device shows the same image. Run `scripts\cache-covers.ps1` once after setting up alerts.
+- Volume covers are found automatically (Penguin Random House, Open Library, Amazon, Google Books), checked so "no cover" stand-ins are skipped, and saved to your Supabase storage by the alert job, so every device shows the same image. Run `scripts\cache-covers.ps1` after setting up alerts, and again whenever covers are missing: it re-reads every followed series, looks for every missing cover and lists what is still missing and why.
+- A volume with no cover shows "Why no cover?": tap it to see what was tried, then type the ISBN from the back of the book or paste an image link.
+- Only English editions are listed. Japanese-only volumes that aren't licensed in English yet are left out.
 - A reading status per series (reading, completed, paused and so on).
 - A cover grid per series: click a cover to add it to or remove it from your collection, and use the Read button under it to mark it read. Upcoming volumes toggle Preordered. Volumes can be owned in any order.
 - Missing volumes are highlighted. A gap below your highest owned volume is shown in red, and newer unowned volumes in amber.
@@ -195,7 +197,7 @@ Success is `Phone notification sent to 1 phone(s)`, and a **[Test]** notificatio
 | `supabase/functions/` | The new-volume alert job and the volume lookup code it shares with the app |
 | `scripts/setup-alerts.ps1`, `scripts/test-alert.ps1` | Email alert setup, and a test alert (Windows PowerShell) |
 | `scripts/build-android.ps1`, `eas.json`, `.easignore` | Android build with Expo's cloud service. The script uploads the folder without Git (`EAS_NO_VCS`), and `.easignore` lets `.env.local` and `google-services.json` into the build |
-| `scripts/cache-covers.ps1` | Saves a verified cover of every volume to Supabase Storage (the hourly alert job keeps it up to date), so web and phone load the same images |
+| `scripts/cache-covers.ps1` | Fixes missing covers library-wide: re-reads every followed series, saves a verified cover of every volume to Supabase Storage (the hourly alert job keeps it up to date), lists the remaining gaps by reason, and updates the phone app |
 | `scripts/update-phone.ps1` | Sends code changes to the Android app over the air (no rebuild) |
 | `src/lib/push.native.ts` | Phone notifications: permission, saving the phone's token, opening a tapped alert |
 | `supabase/migrations/` | Database schema, row-level security and the totals view |

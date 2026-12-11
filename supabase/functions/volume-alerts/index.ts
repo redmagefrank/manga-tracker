@@ -5,6 +5,9 @@
 //   mode "all":     both (the default; handy for a manual run).
 //   mode "covers":  copies a verified cover of each volume into Supabase Storage (also done
 //                   a few dozen at a time by every refresh). ?batch= sets how many.
+//   mode "resync":  re-reads the English volume lists of followed series last synced before
+//                   `before` (an ISO time), `batch` at a time; pass back the reply's `next` as
+//                   `after` to continue. Used by scripts/cache-covers.ps1.
 //   mode "test":    emails a sample digest built from your followed series right now, and
 //                   reports the job's state. Records nothing, so real alerts are unaffected.
 // Add ?dry_run=1 to see what would happen without saving or sending anything.
@@ -66,7 +69,7 @@ async function refresh(db: Client, batch: number, dry: boolean, summary: Summary
     }
     try {
       const { data: titles } = await db.from('series_titles').select('title').eq('series_id', s.id);
-      await syncEnglishVolumes(
+      const res = await syncEnglishVolumes(
         db,
         s as never,
         (titles ?? []).map((t: { title: string }) => t.title),
@@ -121,6 +124,18 @@ async function refresh(db: Client, batch: number, dry: boolean, summary: Summary
   }
 }
 
+/** Series that have English single volumes of their own (so omnibuses are an extra line). */
+async function seriesWithSingles(db: Client, seriesIds: string[]): Promise<Set<string>> {
+  if (!seriesIds.length) return new Set();
+  const { data } = await db
+    .from('volumes')
+    .select('series_id')
+    .in('series_id', [...new Set(seriesIds)])
+    .eq('edition', 'standard')
+    .or('isbn.not.is.null,source.eq.manual');
+  return new Set((data ?? []).map((r: { series_id: string }) => r.series_id));
+}
+
 async function send(db: Client, dry: boolean, summary: Summary) {
   const { data: pending, error } = await db
     .from('volume_alerts')
@@ -147,6 +162,10 @@ async function send(db: Client, dry: boolean, summary: Summary) {
   };
   const byUser = new Map<string, Pending[]>();
   for (const p of (pending ?? []) as unknown as Pending[]) byUser.set(p.user_id, [...(byUser.get(p.user_id) ?? []), p]);
+  const withSingles = await seriesWithSingles(
+    db,
+    ((pending ?? []) as unknown as Pending[]).map((p) => p.volumes.series_id),
+  );
 
   const sent: Summary[] = [];
   for (const [userId, items] of byUser) {
@@ -165,6 +184,7 @@ async function send(db: Client, dry: boolean, summary: Summary) {
       kind: i.kind,
       seriesTitle: i.volumes.series.title_display,
       seriesId: i.volumes.series_id,
+      omnibusIsShelf: !withSingles.has(i.volumes.series_id),
       number: i.volumes.number,
       edition: i.volumes.edition,
       releaseDate: i.volumes.release_date,
@@ -306,11 +326,13 @@ async function test(db: Client, summary: Summary) {
     const digest: DigestItem[] = [];
     for (const r of mine) {
       if (digest.length >= 3) break;
+      // The newest English single, or the newest 2-in-1 etc. for a series published only that way.
+      const shelf = (await seriesWithSingles(db, [r.series_id])).size ? 'standard' : 'omnibus';
       const { data: vols } = await db
         .from('volumes')
         .select('number, edition, release_date, date_approximate, covers_from, covers_to')
         .eq('series_id', r.series_id)
-        .eq('edition', 'standard')
+        .eq('edition', shelf)
         .order('number', { ascending: false })
         .limit(1);
       const v = vols?.[0];
@@ -325,6 +347,7 @@ async function test(db: Client, summary: Summary) {
         dateApproximate: v.date_approximate,
         coversFrom: v.covers_from,
         coversTo: v.covers_to,
+        omnibusIsShelf: shelf === 'omnibus',
       });
     }
     if (digest.length) emails.push(await deliver(db, userId, digest, false, true));
@@ -334,13 +357,58 @@ async function test(db: Client, summary: Summary) {
   summary.emails = emails;
 }
 
+/**
+ * Re-reads the volume lists of followed series not synced since `before`, a few per call.
+ * Series are taken in id order after `after`, so a series whose sync couldn't reach Wikipedia
+ * (and so stays due) isn't picked again in the same run; the caller passes back `next`.
+ */
+async function resync(db: Client, batch: number, before: string, after: string, summary: Summary) {
+  const { data: follows, error } = await db.from('user_series').select('series_id, series(*)');
+  if (error) throw new Error(error.message);
+  type S = Record<string, unknown> & { id: string; title_display: string; volumes_synced_at: string | null };
+  const all = [
+    ...new Map(((follows ?? []) as unknown as { series: S }[]).map((f) => [f.series.id, f.series])).values(),
+  ];
+  const cutoff = Date.parse(before);
+  const due = all
+    .filter((s) => !s.volumes_synced_at || Date.parse(s.volumes_synced_at) < cutoff)
+    .filter((s) => !after || s.id > after)
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
+  const done: string[] = [];
+  const failed: string[] = [];
+  const noWiki: string[] = [];
+  const picked = due.slice(0, batch);
+  for (const s of picked) {
+    try {
+      const { data: titles } = await db.from('series_titles').select('title').eq('series_id', s.id);
+      const res = await syncEnglishVolumes(
+        db,
+        s as never,
+        (titles ?? []).map((t: { title: string }) => t.title),
+        { googleKey: env('GOOGLE_BOOKS_API_KEY'), googlePages: 2 },
+      );
+      done.push(s.title_display);
+      if (res.wikipediaFailed) noWiki.push(s.title_display);
+    } catch (e) {
+      failed.push(`${s.title_display}: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+  summary.resync = {
+    done,
+    failed,
+    wikipediaUnreachable: noWiki,
+    remaining: Math.max(0, due.length - picked.length),
+    next: picked.at(-1)?.id ?? after,
+  };
+}
+
 // Some cover services turn away requests that don't look like a browser.
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const COVER_RETRY_DAYS = 14; // volumes with no cover anywhere yet (often upcoming ones) are retried
 
 /** Downloads the first real cover for a volume, or null if none of its sources has one. */
-async function findCover(v: { cover_url: string | null; isbn: string | null }) {
+async function findCover(v: { cover_url: string | null; isbn: string | null; source?: string }) {
   for (const url of coverCandidates(v)) {
     try {
       const res = await fetch(url, { headers: { 'User-Agent': BROWSER_UA }, signal: AbortSignal.timeout(12000) });
@@ -365,7 +433,7 @@ async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Sum
   const retryBefore = new Date(Date.now() - COVER_RETRY_DAYS * 864e5).toISOString();
   const { data, error } = await db
     .from('volumes')
-    .select('id, isbn, cover_url, number, edition, series(title_display)')
+    .select('id, isbn, cover_url, source, number, edition, release_date, series(title_display)')
     .or(`cover_checked_at.is.null,and(cover_path.is.null,cover_checked_at.lt.${retryBefore})`)
     .order('cover_checked_at', { ascending: true, nullsFirst: true })
     .limit(limit);
@@ -378,8 +446,10 @@ async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Sum
     id: string;
     isbn: string | null;
     cover_url: string | null;
+    source: string;
     number: number;
     edition: string;
+    release_date: string | null;
     series: { title_display: string } | null;
   };
   const vols = (data ?? []) as unknown as Vol[];
@@ -391,7 +461,10 @@ async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Sum
   const worker = async () => {
     for (let v = queue.shift(); v; v = queue.shift()) {
       const cover = await findCover(v);
-      if (!cover) {
+      // A volume with nothing to look up and no past release date is usually one that isn't out
+      // in English yet (the app hides most of those), so it isn't worth listing as a gap.
+      const listable = v.isbn || v.cover_url || (v.release_date && v.release_date <= today());
+      if (!cover && listable) {
         const name = `${v.series?.title_display ?? '?'} ${v.edition === 'standard' ? 'vol.' : v.edition} ${v.number}`;
         missing.push(
           `${name} (${v.isbn ? `ISBN ${v.isbn}` : v.cover_url ? 'cover link only' : 'no ISBN or cover link'})`,
@@ -425,7 +498,7 @@ async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Sum
     noCoverYet: none,
     stillToCheck: count ?? 0,
     ...(failed.length ? { failed: failed.slice(0, 3) } : {}),
-    ...(missing.length ? { noCover: missing.slice(0, 20) } : {}),
+    ...(missing.length ? { noCover: missing.slice(0, 50) } : {}),
   };
 }
 
@@ -442,6 +515,15 @@ Deno.serve(async (req) => {
   const summary: Summary = { mode, dry_run: dry };
   try {
     if (mode === 'test') await test(db, summary);
+    if (mode === 'resync') {
+      await resync(
+        db,
+        Number(url.searchParams.get('batch') ?? body.batch ?? 3),
+        String(url.searchParams.get('before') ?? body.before ?? new Date().toISOString()),
+        String(url.searchParams.get('after') ?? body.after ?? ''),
+        summary,
+      );
+    }
     if (mode === 'refresh' || mode === 'all') await refresh(db, batch, dry, summary);
     if (mode === 'refresh' || mode === 'all') await cacheCovers(db, 20, dry, summary);
     if (mode === 'covers')

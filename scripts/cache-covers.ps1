@@ -1,10 +1,17 @@
-# Saves a verified cover for every volume into your Supabase storage, so the phone and the
-# web load the same images from one place, then sends the matching app update to your
-# phone. Run it from the project folder:
+# Fixes missing covers across your whole library in one go:
+#   1. updates the alert job on Supabase,
+#   2. re-reads the English volume list of every series you follow (fills in ISBNs that an
+#      earlier read missed),
+#   3. looks for a cover for every volume in five places and saves the ones it finds into
+#      your Supabase storage, so the phone and the web load the same images,
+#   4. lists what is still missing, and why,
+#   5. sends the matching app update to your phone.
+# Run it from the project folder:
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\cache-covers.ps1
 #
-# After this, new volumes get their covers saved automatically by the hourly alert job.
+# Anything still missing afterwards can be fixed in the app: tap "Why no cover?" on the
+# grey box, then type the ISBN from the back of the book or paste an image link.
 
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
@@ -28,15 +35,19 @@ if (Test-Path 'alerts-setup.local.sql') {
 }
 if (-not $secret) { Fail 'alerts-setup.local.sql is missing. Run scripts\setup-alerts.ps1 first.' }
 
-Step '1/4  Database: a place for the covers'
-Set-Clipboard -Value (Get-Content 'supabase\migrations\20261214000000_cover_cache.sql' -Raw)
-Write-Host '   The SQL is copied. The Supabase SQL editor is opening: press Ctrl+V, click Run.'
-Write-Host '   Success is "Success. No rows returned".'
-Start-Process "https://supabase.com/dashboard/project/$ref/sql/new"
-Read-Host '   Press Enter here once it has run' | Out-Null
-Ok 'database ready'
+$url = "https://$ref.supabase.co/functions/v1/volume-alerts"
+function CallJob($body) {
+  try {
+    return Invoke-RestMethod -Method Post -Uri $url -ContentType 'application/json' `
+      -Headers @{ 'x-alerts-secret' = $secret } -Body $body -TimeoutSec 300
+  } catch {
+    $detail = $_.ErrorDetails.Message
+    if (-not $detail) { $detail = $_.Exception.Message }
+    Fail "the alert job answered with an error: $detail"
+  }
+}
 
-Step '2/4  Updating the alert job (it saves the covers)'
+Step '1/5  Updating the alert job'
 & npx --yes supabase functions deploy volume-alerts --no-verify-jwt --use-api --project-ref $ref
 if ($LASTEXITCODE -ne 0) {
   & npx --yes supabase functions deploy volume-alerts --no-verify-jwt --project-ref $ref
@@ -44,34 +55,77 @@ if ($LASTEXITCODE -ne 0) {
 }
 Ok 'alert job updated'
 
-Step '3/4  Saving covers (about a minute per 30 volumes)'
-$url = "https://$ref.supabase.co/functions/v1/volume-alerts"
+Step '2/5  Re-reading the volume list of every series you follow (a few seconds each)'
+$start = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
+$after = ''; $read = 0; $noWiki = @(); $readFailed = @()
+for ($round = 1; $round -le 200; $round++) {
+  $r = CallJob (@{ mode = 'resync'; batch = 3; before = $start; after = $after } | ConvertTo-Json -Compress)
+  $s = $r.resync
+  $read += @($s.done).Count
+  if ($s.wikipediaUnreachable) { $noWiki += $s.wikipediaUnreachable }
+  if ($s.failed) { $readFailed += $s.failed }
+  Write-Host "   $read read, $($s.remaining) to go"
+  $after = $s.next
+  if ($s.remaining -eq 0) { break }
+}
+Ok 'series re-read'
+if ($readFailed.Count) {
+  Write-Host '   These could not be read:' -ForegroundColor Yellow
+  $readFailed | ForEach-Object { Write-Host "     $_" }
+}
+if ($noWiki.Count) {
+  Write-Host "   Wikipedia didn't answer for $($noWiki.Count) of them, so they kept their old list: $($noWiki -join ', ')" -ForegroundColor Yellow
+  Write-Host '   Running this script again later usually fixes that.'
+}
+
+Step '3/5  Finding and saving covers (about a minute per 30 volumes)'
 $saved = 0; $none = 0; $missing = @()
-for ($round = 1; $round -le 60; $round++) {
+for ($round = 1; $round -le 100; $round++) {
   # The first round also looks again at volumes where no cover was found before.
   $body = if ($round -eq 1) { '{"mode": "covers", "batch": 30, "recheck": true}' } else { '{"mode": "covers", "batch": 30}' }
-  try {
-    $r = Invoke-RestMethod -Method Post -Uri $url -ContentType 'application/json' `
-      -Headers @{ 'x-alerts-secret' = $secret } -Body $body -TimeoutSec 300
-  } catch {
-    $detail = $_.ErrorDetails.Message
-    if (-not $detail) { $detail = $_.Exception.Message }
-    Fail "the alert job answered with an error: $detail"
-  }
+  $r = CallJob $body
   $c = $r.covers
-  if ($c -is [string]) { Fail "the alert job says: $c. Run step 1's SQL, then this script again." }
+  if ($c -is [string]) {
+    # The cover columns aren't in the database yet: add them once, then carry on.
+    Set-Clipboard -Value (Get-Content 'supabase\migrations\20261214000000_cover_cache.sql' -Raw)
+    Write-Host '   Your database needs a place for the covers first. The SQL is copied and the'
+    Write-Host '   Supabase SQL editor is opening: press Ctrl+V, click Run ("Success. No rows returned").'
+    Start-Process "https://supabase.com/dashboard/project/$ref/sql/new"
+    Read-Host '   Press Enter here once it has run' | Out-Null
+    $round = 0
+    continue
+  }
   if ($c.failed) { Fail "saving to storage failed: $($c.failed -join '; ')" }
   $saved += $c.saved; $none += $c.noCoverYet
   if ($c.noCover) { $missing += $c.noCover }
   Write-Host "   $saved saved, $none with no cover anywhere yet, $($c.stillToCheck) to go"
   if ($c.stillToCheck -eq 0) { break }
 }
-Ok 'covers saved'
-if ($missing.Count) {
-  Write-Host '   No cover found anywhere for (first ones listed; send this list to Claude if it looks wrong):'
-  $missing | Select-Object -First 40 | ForEach-Object { Write-Host "     $_" }
+Ok "$saved covers saved"
+
+Step '4/5  What is still missing'
+if (-not $missing.Count) {
+  Ok 'every volume has a cover'
+} else {
+  $noIsbn = @($missing | Where-Object { $_ -like '*(no ISBN or cover link)' })
+  $linkOnly = @($missing | Where-Object { $_ -like '*(cover link only)' })
+  $withIsbn = @($missing | Where-Object { $_ -like '*(ISBN *' })
+  if ($noIsbn.Count) {
+    Write-Host "   Released, but no ISBN known ($($noIsbn.Count)): add the ISBN from the back of the book in the app." -ForegroundColor Yellow
+    $noIsbn | ForEach-Object { Write-Host "     $($_ -replace ' \(no ISBN or cover link\)$', '')" }
+  }
+  if ($withIsbn.Count) {
+    Write-Host "   Has an ISBN, but no cover site has a picture yet ($($withIsbn.Count)): paste an image link in the app." -ForegroundColor Yellow
+    $withIsbn | ForEach-Object { Write-Host "     $_" }
+  }
+  if ($linkOnly.Count) {
+    Write-Host "   Saved cover link doesn't work ($($linkOnly.Count)): add the ISBN or a new link in the app." -ForegroundColor Yellow
+    $linkOnly | ForEach-Object { Write-Host "     $($_ -replace ' \(cover link only\)$', '')" }
+  }
+  Write-Host '   To fix one: open the series in the app, tap "Why no cover?" on its grey box.'
+  Write-Host '   Or copy this list and send it to Claude.'
 }
 
-Step '4/4  Sending the app update to your phone'
+Step '5/5  Sending the app update to your phone'
 & powershell -ExecutionPolicy Bypass -File scripts\update-phone.ps1
 if ($LASTEXITCODE -ne 0) { Fail 'the phone update failed (see above).' }

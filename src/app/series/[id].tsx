@@ -5,6 +5,7 @@ import { ActivityIndicator, View } from 'react-native';
 
 import { Button, Card, Chip, ErrorText, Screen, T } from '@/components/ui';
 import { toVolumeInputs } from '@/components/series-card';
+import { CoverFix, type CoverFixTarget } from '@/components/cover-fix';
 import { GridLegend, VolumeGrid, type GridVolume } from '@/components/volume-grid';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -53,6 +54,7 @@ export default function SeriesScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const theme = useTheme();
   const [detail, setDetail] = useState<SeriesDetail | null>(null);
+  const [fixing, setFixing] = useState<CoverFixTarget | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
@@ -142,16 +144,9 @@ export default function SeriesScreen() {
         number: cv.number,
         edition: cv.edition ?? 'standard',
         // When 2-in-1s etc. are the shelf unit (Vinland Saga), they carry the publisher's own
-        // numbering, "Vol. 2", with the Japanese volumes inside as the second line.
+        // English numbering, "Vol. 2", and nothing else.
         label: !collected || (cv.unit && cv.edition === 'omnibus') ? `Vol. ${cv.number}` : (range ?? name),
-        sublabel:
-          collected && cv.unit && cv.edition === 'omnibus'
-            ? cv.coversFrom != null
-              ? `Japanese vols. ${cv.coversFrom}–${cv.coversTo}`
-              : null
-            : collected && range
-              ? name
-              : null,
+        sublabel: collected && !(cv.unit && cv.edition === 'omnibus') && range ? name : null,
         coverKind: cv.unit && cv.edition === 'omnibus' ? 'Vol.' : undefined,
         state: cv.state,
         viaOmnibus: cv.viaOmnibus,
@@ -334,6 +329,7 @@ export default function SeriesScreen() {
                     volumes={grid}
                     onPressCover={(v) => flip(v.id, v.state === 'upcoming' ? 'preordered' : 'owned')}
                     onToggleRead={(v) => flip(v.id, 'read')}
+                    onFixCover={(v, reasons) => setFixing({ volumeId: v.id, title: v.label, reasons })}
                   />
                   {editionGrids.map(({ edition, volumes }) => (
                     <View key={edition} style={{ gap: Spacing.two }}>
@@ -347,6 +343,7 @@ export default function SeriesScreen() {
                         volumes={volumes}
                         onPressCover={(v) => flip(v.id, v.state === 'upcoming' ? 'preordered' : 'owned')}
                         onToggleRead={(v) => flip(v.id, 'read')}
+                        onFixCover={(v, reasons) => setFixing({ volumeId: v.id, title: v.label, reasons })}
                       />
                     </View>
                   ))}
@@ -372,6 +369,15 @@ export default function SeriesScreen() {
           />
         </>
       )}
+      <CoverFix
+        key={fixing?.volumeId ?? 'closed'}
+        target={fixing}
+        onClose={() => setFixing(null)}
+        onSaved={() => {
+          setFixing(null);
+          reload();
+        }}
+      />
     </Screen>
   );
 }

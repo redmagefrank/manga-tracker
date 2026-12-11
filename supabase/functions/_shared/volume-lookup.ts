@@ -167,7 +167,7 @@ export async function findEnglishVolumes(
   };
 }
 
-export type SyncResult = { found: number; added: number; updated: number };
+export type SyncResult = { found: number; added: number; updated: number; wikipediaFailed?: boolean };
 
 type ExistingRow = {
   id: string;
@@ -298,5 +298,5 @@ export async function syncEnglishVolumes(
       .eq('id', series.id);
   }
   if (omnibusError) throw omnibusError;
-  return { found, added: a.added + b.added, updated: a.updated + b.updated };
+  return { found, added: a.added + b.added, updated: a.updated + b.updated, wikipediaFailed };
 }

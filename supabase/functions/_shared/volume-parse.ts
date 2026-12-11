@@ -189,6 +189,9 @@ export function parseVolumes(
       }
     }
     if (!split || split.number > ceiling) continue;
+    // Past the end of Wikipedia's English list, only a listing with an English ISBN counts:
+    // anything else is usually the Japanese edition, not yet published in English.
+    if (reference.length && split.number > ceiling - 2 && !l.isbn13) continue;
 
     const { date, approximate } = toIsoDate(l.publishedDate);
     const prev = byNumber.get(split.number);

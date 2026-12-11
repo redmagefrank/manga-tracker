@@ -9,9 +9,13 @@ import { useTheme } from '@/hooks/use-theme';
 import { classifyVolumes, EDITION_LABEL, isCollected, todayIso, type VolumeView } from '@/lib/collection';
 import { useLibrary } from '@/lib/use-library';
 
-/** "vol. 1, 3", or "omnibus 2 (vols. 3–4)" for omnibus-only series. */
+/**
+ * "vol. 1, 3" in the publisher's English numbering. For a series published as 2-in-1s that
+ * is the 2-in-1s' own numbers; other collected-only lines say their name ("deluxe 2").
+ */
 function listLabel(vols: VolumeView[]): string {
-  if (!isCollected(vols[0]?.edition)) return `vol. ${vols.map((v) => v.number).join(', ')}`;
+  const edition = vols[0]?.edition;
+  if (!isCollected(edition) || edition === 'omnibus') return `vol. ${vols.map((v) => v.number).join(', ')}`;
   return `${(EDITION_LABEL[vols[0].edition ?? ''] ?? 'edition').toLowerCase()} ${vols.map((v) => (v.coversFrom != null ? `${v.number} (vols. ${v.coversFrom}–${v.coversTo})` : v.number)).join(', ')}`;
 }
 

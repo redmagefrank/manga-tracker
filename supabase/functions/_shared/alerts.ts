@@ -84,6 +84,8 @@ export type DigestItem = {
   preordered?: boolean;
   /** Lets a phone notification open the series it is about. */
   seriesId?: string;
+  /** The omnibus line is the series' English numbering (published only as 2-in-1s etc.). */
+  omnibusIsShelf?: boolean;
 };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -101,6 +103,7 @@ function dateText(iso: string, approximate = false): string {
 }
 
 export function itemLabel(i: DigestItem): string {
+  if (i.edition === 'omnibus' && i.omnibusIsShelf) return `${i.seriesTitle}, Vol. ${i.number}`;
   const name =
     i.edition === 'standard'
       ? `Vol. ${i.number}`

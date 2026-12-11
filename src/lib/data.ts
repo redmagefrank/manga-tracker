@@ -91,18 +91,27 @@ async function selectVolumes(
 }
 
 /**
- * Drops placeholder singles that only stand for the contents of a collected edition: for a
+ * Drops placeholder singles: ones past the last English volume, and ones that only stand
+ * for the contents of a collected edition: for a
  * series published in English only as 2-in-1s (Vinland Saga), the 2-in-1s are the books on
  * the shelf, and these rows have no ISBN or cover of their own. Rows you entered by hand or
  * have marked (owned, read, wishlist, preordered) are kept.
  */
 export function withoutHollowSingles(volumes: Volume[]): Volume[] {
   const books = volumes.filter((v) => v.edition !== 'standard' && v.covers_from != null);
-  if (!books.length) return volumes;
+  // The newest single with real English details. Empty singles after it are Japanese volumes
+  // not published in English yet (e.g. Shield Hero 28–30), picked up from stray listings.
+  const lastReal = Math.max(
+    0,
+    ...volumes
+      .filter((v) => v.edition === 'standard' && (v.isbn || v.release_date || v.source === 'manual'))
+      .map((v) => v.number),
+  );
   return volumes.filter((v) => {
     if (v.edition !== 'standard' || v.source === 'manual' || v.isbn || v.cover_url) return true;
     const marked = v.user_volumes?.some((u) => u.owned || u.read || u.wishlist || u.preordered);
     if (marked) return true;
+    if (v.number > lastReal && !v.release_date) return false;
     return !books.some((b) => b.covers_from! <= v.number && v.number <= (b.covers_to ?? b.covers_from!));
   });
 }
@@ -298,6 +307,18 @@ export async function addVolumes(seriesId: string, numbers: number[], releaseDat
       { onConflict: 'series_id,number,edition', ignoreDuplicates: true },
     ),
   );
+}
+
+/**
+ * Sets a volume's ISBN and/or cover image link by hand. The volume is then treated as
+ * entered by hand, so automatic refreshes keep these values. The server saves a copy of the
+ * new cover on its next hourly run; the app shows the new sources right away.
+ */
+export async function fixVolumeCover(volumeId: string, isbn: string | null, coverUrl: string | null) {
+  const patch: Record<string, unknown> = { source: 'manual' };
+  if (isbn) patch.isbn = isbn;
+  if (coverUrl) patch.cover_url = coverUrl;
+  check(await supabase.from('volumes').update(patch).eq('id', volumeId));
 }
 
 export async function updateVolume(

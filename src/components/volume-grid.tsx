@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
-import { Alert, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { T } from '@/components/ui';
 import { isPlaceholderCover } from '@/lib/covers';
@@ -55,7 +55,10 @@ function VolumeCover({
   kind,
   color,
   dim,
+  onWhy,
 }: {
+  /** Opens the fix sheet with the reasons each source was skipped. */
+  onWhy?: (reasons: string[]) => void;
   sources: string[];
   number: number;
   /** "Vol." or the edition line's name. */
@@ -116,19 +119,8 @@ function VolumeCover({
           }}
         />
       ) : null}
-      {!src && Platform.OS !== 'web' ? (
-        <Pressable
-          onPress={() =>
-            Alert.alert(
-              `${kind} ${number}: no cover found`,
-              skipped.length
-                ? skipped.join('\n\n')
-                : 'This volume has no ISBN or cover link saved, so there is nothing to look up.',
-            )
-          }
-          style={styles.why}
-          accessibilityRole="button"
-        >
+      {!src && onWhy ? (
+        <Pressable onPress={() => onWhy(skipped)} style={styles.why} accessibilityRole="button">
           <T size={10} color={theme.textSecondary}>
             Why no cover?
           </T>
@@ -142,10 +134,13 @@ export function VolumeGrid({
   volumes,
   onPressCover,
   onToggleRead,
+  onFixCover,
 }: {
   volumes: GridVolume[];
   onPressCover: (v: GridVolume) => void;
   onToggleRead: (v: GridVolume) => void;
+  /** Called from "Why no cover?" with the reasons, to let you add an ISBN or image link. */
+  onFixCover?: (v: GridVolume, reasons: string[]) => void;
 }) {
   const theme = useTheme();
 
@@ -201,6 +196,7 @@ export function VolumeGrid({
                   kind={v.coverKind ?? (isCollected(v.edition) ? (EDITION_LABEL[v.edition] ?? 'Edition') : 'Vol.')}
                   color={theme.backgroundSelected}
                   dim={v.state !== 'owned'}
+                  onWhy={onFixCover ? (reasons) => onFixCover(v, reasons) : undefined}
                 />
                 {/* Owned check, top left */}
                 {v.state === 'owned' ? (
