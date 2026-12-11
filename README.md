@@ -42,6 +42,11 @@ New volume alerts arrive by email and, with the Android app, as phone notificati
    npx expo start          # press w for web, or scan the QR code with Expo Go
    ```
 5. Create an account on the sign-in screen. If email confirmation is on in Supabase (Authentication > Providers > Email), confirm it from your inbox first.
+6. **Forgot password emails** (one time): the sign-in screen's *Forgot password?* emails a code that you type into the app, which works the same on the web and the phone. Supabase's standard email sends a link instead, so change it once: in the Supabase dashboard go to **Authentication > Emails** (called **Email Templates** in some versions), open **Reset password**, and replace the subject and body with:
+   - Subject: `Your Manga Tracker password code`
+   - Body: `<h2>Reset your Manga Tracker password</h2><p>Your code is <strong>{{ .Token }}</strong></p><p>Enter it in the app with your new password. It expires in an hour. If you didn't ask for this, ignore this email.</p>`
+
+   Click **Save**. Supabase's built-in email service is meant for testing: it sends only a few emails an hour, and only to people on your Supabase team (fine for yourself). To send to anyone, set up custom SMTP under **Authentication > Emails > SMTP Settings**; Resend's SMTP details are on its site.
 
 ## Checks
 
@@ -170,7 +175,10 @@ powershell -ExecutionPolicy Bypass -File scripts\test-alert.ps1
 ```
 Success is `Phone notification sent to 1 phone(s)`, and a **[Test]** notification on the phone within a minute. Tapping a real alert opens the series it's about.
 
-**Updating the app later:** after downloading app changes, run `powershell -ExecutionPolicy Bypass -File scripts\build-android.ps1 -BuildOnly` and install the new build the same way. Your collection lives in Supabase, so nothing is lost.
+**Updating the app later:**
+
+- *Most changes (screens, fixes):* run `powershell -ExecutionPolicy Bypass -File scripts\update-phone.ps1`. It sends the change over the air in a minute or two; close the app fully and open it again to get it. No reinstall.
+- *Changes to `app.json`, icons or new libraries:* run `powershell -ExecutionPolicy Bypass -File scripts\build-android.ps1 -BuildOnly` and install the new build the same way. Your collection lives in Supabase, so nothing is lost.
 
 ## Layout
 
@@ -186,6 +194,7 @@ Success is `Phone notification sent to 1 phone(s)`, and a **[Test]** notificatio
 | `supabase/functions/` | The new-volume alert job and the volume lookup code it shares with the app |
 | `scripts/setup-alerts.ps1`, `scripts/test-alert.ps1` | Email alert setup, and a test alert (Windows PowerShell) |
 | `scripts/build-android.ps1`, `eas.json`, `.easignore` | Android build with Expo's cloud service. The script uploads the folder without Git (`EAS_NO_VCS`), and `.easignore` lets `.env.local` and `google-services.json` into the build |
+| `scripts/update-phone.ps1` | Sends code changes to the Android app over the air (no rebuild) |
 | `src/lib/push.native.ts` | Phone notifications: permission, saving the phone's token, opening a tapped alert |
 | `supabase/migrations/` | Database schema, row-level security and the totals view |
 | `tests/` | Unit tests (Node test runner) |

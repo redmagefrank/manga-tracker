@@ -4,20 +4,21 @@ import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 
 import { scale } from '@/constants/theme';
-import { AuthProvider, useAuth } from '@/lib/auth';
+import { AuthProvider, useAuth, useAuthHold } from '@/lib/auth';
 import { supabaseConfigured } from '@/lib/supabase';
 
 SplashScreen.preventAutoHideAsync();
 
 function RootStack() {
   const { session, loading } = useAuth();
+  const { holding } = useAuthHold();
 
   useEffect(() => {
     if (!loading) SplashScreen.hideAsync();
   }, [loading]);
 
   if (loading) return null;
-  const signedIn = Boolean(session);
+  const signedIn = Boolean(session) && !holding;
 
   return (
     <Stack screenOptions={{ headerTitleStyle: { fontSize: scale(18), fontWeight: '600' } }}>

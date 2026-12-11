@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { T } from '@/components/ui';
 import { isPlaceholderCover } from '@/lib/covers';
@@ -37,6 +37,12 @@ const STATE_LABEL: Record<VolumeState, string> = {
 };
 
 const TILE_WIDTH = scale(104);
+
+// Some cover services refuse requests that don't look like a browser. The phone app's
+// image loader has its own user agent, so send a browser one (the web sends its own).
+const BROWSER_UA =
+  'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+const coverSource = (uri: string) => (Platform.OS === 'web' ? uri : { uri, headers: { 'User-Agent': BROWSER_UA } });
 
 /** Tries each cover source in turn and falls back to a plain numbered card. */
 function VolumeCover({
@@ -75,7 +81,9 @@ function VolumeCover({
       {src ? (
         <Image
           key={src}
-          source={src}
+          source={coverSource(src)}
+          // Decode at full size, so the size check below sees the image's real dimensions.
+          allowDownscaling={false}
           style={[StyleSheet.absoluteFill, { opacity: shown === src ? (dim ? 0.38 : 1) : 0 }]}
           contentFit="cover"
           transition={120}
