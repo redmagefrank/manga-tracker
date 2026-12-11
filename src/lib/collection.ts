@@ -87,6 +87,12 @@ export function formatDate(iso: string): string {
   return `${MONTHS[m - 1]} ${d}, ${y}`;
 }
 
+/** "Mar 3, 2027", or "Mar 2027" when only the month is known. */
+export function shortDate(iso: string, approximate = false): string {
+  const [y, m] = iso.split('-').map(Number);
+  return approximate ? `${MONTHS[m - 1]} ${y}` : formatDate(iso);
+}
+
 /** "Owned 12 of 15 · 3 missing · latest vol. 15 (next: vol. 16, Mar 3, 2027)" */
 export function totalsLine(t: SeriesTotals): string {
   if (t.releasedCount === 0 && !t.nextVolume) return 'No volumes added yet';

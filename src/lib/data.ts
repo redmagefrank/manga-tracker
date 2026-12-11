@@ -17,6 +17,8 @@ export type Series = {
   title_native: string | null;
   cover_url: string | null;
   cover_color: string | null;
+  volumes_synced_at: string | null;
+  volumes_sync_note: string | null;
   status: string | null;
   format: string | null;
   country: string | null;
@@ -47,6 +49,9 @@ export type Volume = {
   edition: string;
   isbn: string | null;
   release_date: string | null;
+  date_approximate: boolean;
+  cover_url: string | null;
+  source: string;
   first_chapter: number | null;
   last_chapter: number | null;
   user_volumes: UserVolume[];
@@ -55,7 +60,7 @@ export type Volume = {
 export type LibraryEntry = UserSeries & { series: Series; volumes: Volume[] };
 
 const VOLUME_COLUMNS =
-  'id, series_id, number, edition, isbn, release_date, first_chapter, last_chapter, user_volumes(owned, read, wishlist, preordered)';
+  'id, series_id, number, edition, isbn, release_date, date_approximate, cover_url, source, first_chapter, last_chapter, user_volumes(owned, read, wishlist, preordered)';
 
 function check<T>(res: { data: T; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message);

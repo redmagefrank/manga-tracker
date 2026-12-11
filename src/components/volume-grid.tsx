@@ -14,6 +14,8 @@ export type GridVolume = {
   wishlist: boolean;
   preordered: boolean;
   chaptersRead: boolean;
+  /** Release date shown on upcoming volumes, e.g. "Mar 3". */
+  dateLabel?: string | null;
 };
 
 const STATE_LABEL: Record<VolumeState, string> = {
@@ -52,7 +54,7 @@ export function VolumeGrid({
             key={v.id}
             accessibilityRole="checkbox"
             accessibilityState={{ checked: isSel }}
-            accessibilityLabel={`Volume ${v.number}, ${STATE_LABEL[v.state]}${v.read ? ', read' : ''}`}
+            accessibilityLabel={`Volume ${v.number}, ${STATE_LABEL[v.state]}${v.dateLabel ? ` ${v.dateLabel}` : ''}${v.read ? ', read' : ''}`}
             onPress={() => onToggle(v.id)}
             style={({ pressed }) => [
               styles.tile,
@@ -68,7 +70,7 @@ export function VolumeGrid({
               {v.edition === 'standard' ? 'Vol.' : v.edition}
             </T>
             <T size={22} weight="700" color={tone.fg}>{v.number}</T>
-            <T size={11} color={tone.fg}>{STATE_LABEL[v.state]}</T>
+            <T size={11} color={tone.fg}>{v.dateLabel ?? STATE_LABEL[v.state]}</T>
             <View style={styles.badges}>
               {v.read ? <Badge label="Read" color={theme.accent} /> : v.chaptersRead ? <Badge label="Read online" color={theme.textSecondary} /> : null}
               {extra ? <Badge label={extra} color={theme.textSecondary} /> : null}

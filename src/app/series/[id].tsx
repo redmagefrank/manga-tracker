@@ -1,13 +1,13 @@
 import { Image } from 'expo-image';
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Switch, View } from 'react-native';
 
 import { Button, Card, Chip, ErrorText, Field, Screen, T } from '@/components/ui';
 import { GridLegend, VolumeGrid, type GridVolume } from '@/components/volume-grid';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { classifyVolumes, parseVolumeRange, seriesTotals, todayIso, totalsLine } from '@/lib/collection';
+import { classifyVolumes, formatDate, parseVolumeRange, seriesTotals, shortDate, todayIso, totalsLine } from '@/lib/collection';
 import {
   addVolumes,
   loadSeries,
@@ -23,6 +23,7 @@ import {
   type SeriesDetail,
   type UserVolume,
 } from '@/lib/data';
+import { googleBooksKey, needsVolumeSync, syncEnglishVolumes } from '@/lib/volumes';
 
 const STATUS_LABEL: Record<ReadingStatus, string> = {
   reading: 'Reading',
@@ -42,6 +43,8 @@ export default function SeriesScreen() {
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const autoSynced = useRef(false);
 
   const reload = useCallback(async () => {
     try {
@@ -75,6 +78,40 @@ export default function SeriesScreen() {
     [reload],
   );
 
+  const sync = useCallback(
+    async (auto: boolean) => {
+      if (!detail) return;
+      setBusy('sync');
+      setSyncMessage(auto ? 'Looking up English volumes…' : null);
+      try {
+        const r = await syncEnglishVolumes(detail.series);
+        setSyncMessage(
+          r.found === 0
+            ? null
+            : r.added || r.updated
+              ? `Volume list updated: ${r.added} added, ${r.updated} changed.`
+              : 'Volume list is up to date.',
+        );
+        await reload();
+      } catch (e) {
+        setSyncMessage(e instanceof Error ? e.message : String(e));
+      } finally {
+        setBusy(null);
+      }
+    },
+    [detail, reload],
+  );
+
+  // Fill in the English volume list the first time a collected series is opened,
+  // and refresh it when it is more than a week old.
+  useEffect(() => {
+    if (!detail?.follow?.collects_physical || autoSynced.current) return;
+    if (!needsVolumeSync(detail.series)) return;
+    autoSynced.current = true;
+    const t = setTimeout(() => sync(true), 0);
+    return () => clearTimeout(t);
+  }, [detail, sync]);
+
   const today = todayIso();
   const follow = detail?.follow ?? null;
   const currentChapter = follow?.current_chapter ?? 0;
@@ -96,6 +133,7 @@ export default function SeriesScreen() {
         wishlist: Boolean(cv.wishlist),
         preordered: Boolean(cv.preordered),
         chaptersRead: v.last_chapter !== null && currentChapter >= v.last_chapter,
+        dateLabel: cv.state === 'upcoming' && v.release_date ? shortDate(v.release_date, v.date_approximate) : null,
       };
     });
   }, [detail, today, currentChapter]);
@@ -211,6 +249,23 @@ export default function SeriesScreen() {
                     {totals.gapCount} {totals.gapCount === 1 ? 'volume is' : 'volumes are'} missing below your highest owned volume.
                   </T>
                 ) : null}
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flexWrap: 'wrap' }}>
+                  <T size={12} secondary style={{ flexShrink: 1 }}>
+                    {busy === 'sync'
+                      ? 'Looking up English volumes on Google Books…'
+                      : !googleBooksKey
+                        ? 'Add a Google Books API key to fill in volumes automatically (see README).'
+                        : series.volumes_sync_note
+                          ? series.volumes_sync_note
+                          : series.volumes_synced_at
+                            ? `English volumes from Google Books, checked ${formatDate(series.volumes_synced_at.slice(0, 10))}.`
+                            : 'English volumes have not been looked up yet.'}
+                  </T>
+                  {googleBooksKey ? (
+                    <Button small kind="secondary" label="Refresh volumes" onPress={() => sync(false)} busy={busy === 'sync'} />
+                  ) : null}
+                </View>
+                {syncMessage && busy !== 'sync' ? <T size={12} secondary>{syncMessage}</T> : null}
                 <GridLegend />
                 {grid.length ? (
                   <>
@@ -218,7 +273,9 @@ export default function SeriesScreen() {
                     <VolumeGrid volumes={grid} selected={selected} onToggle={toggle} />
                   </>
                 ) : (
-                  <T secondary>No volumes yet. Add the English volumes released so far below.</T>
+                  <T secondary>
+                    {busy === 'sync' ? 'Loading volumes…' : 'No volumes yet. Refresh the list, or add volumes by hand below.'}
+                  </T>
                 )}
 
                 {selectedVolumes.length > 0 ? (
@@ -389,7 +446,7 @@ function AddVolumes({ suggested, onAdd, busy }: { suggested: number; onAdd: (num
 
   return (
     <View style={{ gap: Spacing.two, marginTop: Spacing.two }}>
-      <T weight="600">Add volumes</T>
+      <T weight="600">Add or fix volumes by hand</T>
       <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <View style={{ width: 150 }}>
           <Field label="Volumes" placeholder={suggested ? `${suggested + 1}` : '1-12'} value={range} onChangeText={setRange} />

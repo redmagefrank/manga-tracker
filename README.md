@@ -4,7 +4,8 @@ Track the manga you read and the volumes on your shelf, on iPhone, Android and t
 
 **Phase 1 (this version)** covers the tracker core:
 
-- Add series by searching AniList in English, romaji or Japanese. Every known name is stored and normalized, so the same series is never added twice.
+- Type-ahead search: suggestions appear as you type in English, romaji or Japanese, closest match first, with series already in your library at the top. Every known name is stored and normalized, so the same series is never added twice.
+- English volumes released to date are filled in automatically from Google Books, with release dates, ISBNs and the next upcoming volume. The list refreshes weekly or on demand; volumes entered by hand are never overwritten.
 - Cover thumbnails for every series.
 - A reading counter per series, with reading status and a "where I read it" source and link (MANGA Plus, VIZ, K Manga, physical, or any URL).
 - A volume grid per series with separate **Owned** and **Read** marks, plus Wishlist and Preordered. Volumes can be owned in any order.
@@ -24,7 +25,7 @@ Chapter and volume release alerts by push and email come in Phase 2 and 3. See t
 ## Setup
 
 1. Create a free project at [supabase.com](https://supabase.com).
-2. Apply the schema. Either paste `supabase/migrations/20261211000000_init.sql` into the Supabase SQL editor and run it, or use the CLI:
+2. Apply the schema. Either paste each file in `supabase/migrations/` into the Supabase SQL editor and run them in order (oldest first), or use the CLI:
    ```bash
    npx supabase link --project-ref YOUR-PROJECT-REF
    npx supabase db push
@@ -33,6 +34,7 @@ Chapter and volume release alerts by push and email come in Phase 2 and 3. See t
    ```bash
    cp .env.example .env.local
    ```
+   For automatic volume lists, also add a free Google Books API key: in the [Google Cloud console](https://console.cloud.google.com/apis/credentials) enable the **Books API**, create an API key, and set `EXPO_PUBLIC_GOOGLE_BOOKS_API_KEY`. The key ships inside the app, so restrict it to the Books API (and to your site's address once it is hosted).
 4. Install and run:
    ```bash
    npm install
@@ -57,5 +59,7 @@ npx expo lint
 | `src/lib/collection.ts` | Owned, Read, Missing and gap logic and the series totals line |
 | `src/lib/data.ts` | Supabase reads and writes |
 | `src/lib/anilist.ts` | AniList search |
+| `src/lib/volumes.ts`, `src/lib/volume-parse.ts` | English volume import from Google Books |
+| `src/components/typeahead.tsx` | Search box with suggestions dropdown |
 | `supabase/migrations/` | Database schema, row-level security and the totals view |
 | `tests/` | Unit tests (Node test runner) |
