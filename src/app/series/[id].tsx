@@ -8,7 +8,16 @@ import { toVolumeInputs } from '@/components/series-card';
 import { GridLegend, VolumeGrid, type GridVolume } from '@/components/volume-grid';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { classifyVolumes, formatDate, seriesTotals, shortDate, todayIso, totalsLine } from '@/lib/collection';
+import {
+  classifyVolumes,
+  EDITION_LABEL,
+  formatDate,
+  isCollected,
+  seriesTotals,
+  shortDate,
+  todayIso,
+  totalsLine,
+} from '@/lib/collection';
 import {
   loadSeries,
   READING_STATUSES,
@@ -22,6 +31,14 @@ import {
 } from '@/lib/data';
 import { volumeCoverSources } from '@/lib/covers';
 import { needsVolumeSync, syncEnglishVolumes } from '@/lib/volumes';
+
+const EDITION_TITLE: Record<string, string> = {
+  omnibus: 'Omnibus editions',
+  deluxe: 'Deluxe editions',
+  collector: "Collector's editions",
+  perfect: 'Perfect editions',
+  complete: 'Complete editions',
+};
 
 const STATUS_LABEL: Record<ReadingStatus, string> = {
   reading: 'Reading',
@@ -112,19 +129,20 @@ export default function SeriesScreen() {
   const today = todayIso();
   const follow = detail?.follow ?? null;
 
-  const { grid, omnibusGrid } = useMemo(() => {
-    if (!detail) return { grid: [] as GridVolume[], omnibusGrid: [] as GridVolume[] };
+  const { grid, editionGrids } = useMemo(() => {
+    if (!detail) return { grid: [] as GridVolume[], editionGrids: [] as { edition: string; volumes: GridVolume[] }[] };
     const byKey = new Map(detail.volumes.map((v) => [`${v.number}|${v.edition}`, v]));
     const views = classifyVolumes(toVolumeInputs(detail), today).map((cv): GridVolume & { unit: boolean } => {
       const v = byKey.get(`${cv.number}|${cv.edition}`)!;
-      const omnibus = cv.edition === 'omnibus';
-      const range = omnibus && cv.coversFrom != null ? `Vols. ${cv.coversFrom}–${cv.coversTo}` : null;
+      const collected = isCollected(cv.edition);
+      const name = `${EDITION_LABEL[cv.edition ?? ''] ?? 'Edition'} ${cv.number}`;
+      const range = collected && cv.coversFrom != null ? `Vols. ${cv.coversFrom}–${cv.coversTo}` : null;
       return {
         id: v.id,
         number: cv.number,
         edition: cv.edition ?? 'standard',
-        label: omnibus ? (range ?? `Omnibus ${cv.number}`) : `Vol. ${cv.number}`,
-        sublabel: omnibus && range ? `Omnibus ${cv.number}` : null,
+        label: collected ? (range ?? name) : `Vol. ${cv.number}`,
+        sublabel: collected && range ? name : null,
         state: cv.state,
         viaOmnibus: cv.viaOmnibus,
         read: cv.read,
@@ -135,11 +153,13 @@ export default function SeriesScreen() {
         unit: cv.unit,
       };
     });
-    // Standard singles (or omnibuses, for omnibus-only series) form the main grid;
-    // omnibuses of a series sold as singles get their own row.
+    // Singles (or the main omnibus line, for omnibus-only series) form the main grid;
+    // each other line of collected editions gets its own row.
+    const others = views.filter((v) => !v.unit && isCollected(v.edition));
+    const editions = [...new Set(others.map((v) => v.edition))];
     return {
       grid: views.filter((v) => v.unit),
-      omnibusGrid: views.filter((v) => !v.unit && v.edition === 'omnibus'),
+      editionGrids: editions.map((edition) => ({ edition, volumes: others.filter((v) => v.edition === edition) })),
     };
   }, [detail, today]);
 
@@ -295,21 +315,21 @@ export default function SeriesScreen() {
                     onPressCover={(v) => flip(v.id, v.state === 'upcoming' ? 'preordered' : 'owned')}
                     onToggleRead={(v) => flip(v.id, 'read')}
                   />
-                  {omnibusGrid.length ? (
-                    <>
+                  {editionGrids.map(({ edition, volumes }) => (
+                    <View key={edition} style={{ gap: Spacing.two }}>
                       <T weight="600" style={{ marginTop: Spacing.two }}>
-                        Omnibus editions
+                        {EDITION_TITLE[edition] ?? 'Other editions'}
                       </T>
                       <T size={13} secondary>
-                        Owning an omnibus counts the volumes inside it as owned.
+                        Owning one counts the volumes inside it as owned.
                       </T>
                       <VolumeGrid
-                        volumes={omnibusGrid}
+                        volumes={volumes}
                         onPressCover={(v) => flip(v.id, v.state === 'upcoming' ? 'preordered' : 'owned')}
                         onToggleRead={(v) => flip(v.id, 'read')}
                       />
-                    </>
-                  ) : null}
+                    </View>
+                  ))}
                 </>
               ) : (
                 <T secondary>

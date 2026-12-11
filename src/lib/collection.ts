@@ -56,7 +56,18 @@ export function todayIso(now: Date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
-const isOmnibus = (v: VolumeInput) => v.edition === 'omnibus';
+/** Collected editions: omnibus, deluxe, collector's, perfect and complete editions. */
+const COLLECTED = new Set(['omnibus', 'deluxe', 'collector', 'perfect', 'complete']);
+/** Short name of an edition line, as shown on tiles: "Omnibus 2", "Deluxe 1". */
+export const EDITION_LABEL: Record<string, string> = {
+  omnibus: 'Omnibus',
+  deluxe: 'Deluxe',
+  collector: "Collector's",
+  perfect: 'Perfect',
+  complete: 'Complete',
+};
+export const isCollected = (edition: string | undefined | null) => Boolean(edition && COLLECTED.has(edition));
+const isOmnibus = (v: VolumeInput) => isCollected(v.edition);
 /** Standard single volumes. Special editions and box sets are extras. */
 const isStandard = (v: VolumeInput) => !v.edition || v.edition === 'standard';
 
@@ -65,7 +76,11 @@ const isStandard = (v: VolumeInput) => !v.edition || v.edition === 'standard';
  * published as omnibuses in English (e.g. 2-in-1 editions).
  */
 function unitOf(volumes: VolumeInput[]): (v: VolumeInput) => boolean {
-  return volumes.some(isStandard) ? isStandard : isOmnibus;
+  if (volumes.some(isStandard)) return isStandard;
+  // Omnibus-only in English: the main collected line is the shelf unit.
+  const lines = new Set(volumes.filter(isOmnibus).map((v) => v.edition));
+  const main = lines.has('omnibus') ? 'omnibus' : [...lines][0];
+  return (v) => v.edition === main;
 }
 
 export function classifyVolumes(volumes: VolumeInput[], today: string): VolumeView[] {
@@ -102,7 +117,7 @@ export function seriesTotals(volumes: VolumeInput[], today: string): SeriesTotal
   const released = views.filter((v) => v.released);
   const upcoming = views.filter((v) => !v.released);
   const next = upcoming[0];
-  const omnibusUnits = views.length > 0 && views[0].edition === 'omnibus';
+  const omnibusUnits = views.length > 0 && isCollected(views[0].edition);
   return {
     releasedCount: released.length,
     ownedCount: released.filter((v) => v.state === 'owned').length,

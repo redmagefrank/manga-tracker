@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import type { VolumeState } from '@/lib/collection';
+import { EDITION_LABEL, isCollected, type VolumeState } from '@/lib/collection';
 
 export type GridVolume = {
   id: string;
@@ -41,13 +41,14 @@ const TILE_WIDTH = scale(104);
 function VolumeCover({
   sources,
   number,
-  omnibus,
+  kind,
   color,
   dim,
 }: {
   sources: string[];
   number: number;
-  omnibus: boolean;
+  /** "Vol." or the edition line's name. */
+  kind: string;
   color: string;
   dim: boolean;
 }) {
@@ -69,7 +70,7 @@ function VolumeCover({
       ) : (
         <View style={[StyleSheet.absoluteFill, styles.placeholder, { opacity: dim ? 0.6 : 1 }]}>
           <T size={12} weight="600" color={theme.textSecondary}>
-            {omnibus ? 'Omnibus' : 'Vol.'}
+            {kind}
           </T>
           <T size={30} weight="700" color={theme.textSecondary}>
             {number}
@@ -112,7 +113,7 @@ export function VolumeGrid({
               accessibilityState={{
                 checked: v.state === 'upcoming' ? v.preordered : v.state === 'owned',
               }}
-              accessibilityLabel={`${v.edition === 'omnibus' ? `Omnibus ${v.number}` : `Volume ${v.number}`}, ${v.viaOmnibus ? 'Owned in omnibus' : STATE_LABEL[v.state]}${v.dateLabel ? ` ${v.dateLabel}` : ''}${v.preordered ? ', preordered' : ''}`}
+              accessibilityLabel={`${isCollected(v.edition) ? `${EDITION_LABEL[v.edition]} ${v.number}` : `Volume ${v.number}`}, ${v.viaOmnibus ? 'Owned in omnibus' : STATE_LABEL[v.state]}${v.dateLabel ? ` ${v.dateLabel}` : ''}${v.preordered ? ', preordered' : ''}`}
               accessibilityHint={
                 v.state === 'upcoming'
                   ? 'Toggles preordered'
@@ -140,7 +141,7 @@ export function VolumeGrid({
                 <VolumeCover
                   sources={v.covers}
                   number={v.number}
-                  omnibus={v.edition === 'omnibus'}
+                  kind={isCollected(v.edition) ? (EDITION_LABEL[v.edition] ?? 'Edition') : 'Vol.'}
                   color={theme.backgroundSelected}
                   dim={v.state !== 'owned'}
                 />
@@ -176,7 +177,7 @@ export function VolumeGrid({
               <Pressable
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: v.read }}
-                accessibilityLabel={`${v.edition === 'omnibus' ? `Omnibus ${v.number}` : `Volume ${v.number}`} read`}
+                accessibilityLabel={`${isCollected(v.edition) ? `${EDITION_LABEL[v.edition]} ${v.number}` : `Volume ${v.number}`} read`}
                 onPress={() => onToggleRead(v)}
                 style={({ pressed }) => [
                   styles.readButton,

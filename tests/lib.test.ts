@@ -466,6 +466,7 @@ test('Wikipedia: volumes sharing one English ISBN are an omnibus (Hokkaido Gals,
   );
   const merged = mergeOmnibuses(omnibuses, [
     {
+      line: 'omnibus' as const,
       number: 1,
       coversFrom: 1,
       coversTo: 2,
@@ -476,6 +477,7 @@ test('Wikipedia: volumes sharing one English ISBN are an omnibus (Hokkaido Gals,
       inferred: false,
     },
     {
+      line: 'omnibus' as const,
       number: 3,
       coversFrom: 5,
       coversTo: 6,
@@ -492,6 +494,44 @@ test('Wikipedia: volumes sharing one English ISBN are an omnibus (Hokkaido Gals,
       [1, 1, '2025-12-09', 'https://c/1'],
       [2, 3, '2026-03-31', null],
       [3, 5, '2027-01-01', null],
+    ],
+  );
+});
+
+test('collected editions: deluxe hardcovers are their own line (Monster Musume, real titles Dec 2026)', () => {
+  const L = (title: string, publishedDate = '2025', isbn13: string | null = null) => ({
+    title,
+    language: 'en',
+    publishedDate,
+    isbn13,
+  });
+  const names = ['Monster Musume', 'Monster Musume no Iru Nichijou'];
+  const eds = parseOmnibuses(
+    [
+      L('Monster Musume: Deluxe Edition 1 (Vol. 1-3 Hardcover Omnibus)', '2025-10-28', '9798895618714'),
+      L('Monster Musume: Deluxe Edition 2 (Vol. 4-6 Hardcover Omnibus)', '2027-01-26', '9798895618721'),
+      L('Monster Musume Vol. 3', '2015'),
+      L('Berserk Deluxe Edition Volume 1'),
+    ],
+    names,
+  );
+  assert.deepEqual(
+    eds.map((o) => [o.line, o.number, o.coversFrom, o.coversTo, o.releaseDate]),
+    [
+      ['deluxe', 1, 1, 3, '2025-10-28'],
+      ['deluxe', 2, 4, 6, '2027-01-26'],
+    ],
+  );
+  // Deluxe editions are not single volumes.
+  assert.equal(parseVolumes([L('Monster Musume: Deluxe Edition 1 (Vol. 1-3 Hardcover Omnibus)')], names).length, 0);
+  // A series can have an omnibus line and a deluxe line side by side.
+  const both = parseOmnibuses([L('Berserk Deluxe Edition Volume 2'), L('Berserk (Omnibus) Vol. 1-2')], ['Berserk']);
+  assert.deepEqual(
+    both.map((o) => [o.line, o.number, o.coversFrom]),
+    [
+      ['omnibus', 1, 1],
+      ['deluxe', 1, null],
+      ['deluxe', 2, null],
     ],
   );
 });

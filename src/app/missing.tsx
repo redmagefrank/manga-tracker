@@ -6,13 +6,13 @@ import { toVolumeInputs } from '@/components/series-card';
 import { Card, ErrorText, Screen, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { classifyVolumes, todayIso, type VolumeView } from '@/lib/collection';
+import { classifyVolumes, EDITION_LABEL, isCollected, todayIso, type VolumeView } from '@/lib/collection';
 import { useLibrary } from '@/lib/use-library';
 
 /** "vol. 1, 3", or "omnibus 2 (vols. 3–4)" for omnibus-only series. */
 function listLabel(vols: VolumeView[]): string {
-  if (vols[0]?.edition !== 'omnibus') return `vol. ${vols.map((v) => v.number).join(', ')}`;
-  return `omnibus ${vols.map((v) => (v.coversFrom != null ? `${v.number} (vols. ${v.coversFrom}–${v.coversTo})` : v.number)).join(', ')}`;
+  if (!isCollected(vols[0]?.edition)) return `vol. ${vols.map((v) => v.number).join(', ')}`;
+  return `${(EDITION_LABEL[vols[0].edition ?? ''] ?? 'edition').toLowerCase()} ${vols.map((v) => (v.coversFrom != null ? `${v.number} (vols. ${v.coversFrom}–${v.coversTo})` : v.number)).join(', ')}`;
 }
 
 /** Every released volume not owned, across the whole collection: a shopping list. */

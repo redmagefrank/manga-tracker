@@ -21,10 +21,11 @@ import {
 const API = 'https://www.googleapis.com/books/v1/volumes';
 const PAGE = 40;
 const MAX_PAGES = 10; // up to 400 listings: long series have print, ebook and reprint entries per volume
+const COLLECTED_QUERIES = ['omnibus', 'deluxe', '"in-1"'];
 const VARIANT_PAGES = 2; // other spellings of the name: enough to catch volumes listed only under that spelling
 const STALE_AFTER_DAYS = 7;
 // Lists checked before the matching rules last improved are refreshed on next open.
-const RULES_UPDATED_AT = Date.parse('2026-12-12T02:00:00Z');
+const RULES_UPDATED_AT = Date.parse('2026-12-12T04:00:00Z');
 
 export const googleBooksKey = process.env.EXPO_PUBLIC_GOOGLE_BOOKS_API_KEY ?? '';
 
@@ -40,11 +41,11 @@ type GoogleItem = {
   };
 };
 
-async function fetchListings(title: string, maxPages = MAX_PAGES): Promise<BookListing[]> {
+async function fetchListings(title: string, maxPages = MAX_PAGES, extra = ''): Promise<BookListing[]> {
   const out: BookListing[] = [];
   for (let page = 0; page < maxPages; page++) {
     const params = new URLSearchParams({
-      q: `intitle:"${title.replace(/"/g, '')}"`,
+      q: `intitle:"${title.replace(/"/g, '')}"${extra ? ` ${extra}` : ''}`,
       printType: 'books',
       langRestrict: 'en',
       maxResults: String(PAGE),
@@ -119,12 +120,15 @@ export async function findEnglishVolumes(
     const out: BookListing[] = [];
     if (!googleBooksKey) return out; // optional: Wikipedia and Open Library work without a key
     for (const [i, q] of queries.entries()) out.push(...(await fetchListings(q, i === 0 ? MAX_PAGES : VARIANT_PAGES)));
+    // Collected editions are easily buried under the singles' many listings: ask for them directly.
+    for (const kind of COLLECTED_QUERIES) out.push(...(await fetchListings(queries[0], 1, kind)));
     return out;
   })();
   const openLibrary = (async () => {
     const requests: ['title' | 'q', string][] = [
       ['title', queries[0]],
       ...queries.map((q) => ['q', q] as ['q', string]),
+      ...COLLECTED_QUERIES.map((kind) => ['q', `${queries[0]} ${kind}`] as ['q', string]),
     ];
     const out: BookListing[] = [];
     // A few at a time, to stay polite to Open Library.
@@ -168,17 +172,17 @@ type ExistingRow = {
 /** Saves one edition's list (single volumes or omnibuses). */
 async function saveEdition(
   seriesId: string,
-  edition: 'standard' | 'omnibus',
+  edition: string,
   found: (ParsedVolume & { coversFrom?: number | null; coversTo?: number | null })[],
 ): Promise<{ added: number; updated: number }> {
   if (!found.length) return { added: 0, updated: 0 };
   const columns =
-    edition === 'omnibus'
+    edition !== 'standard'
       ? 'id, number, source, release_date, isbn, cover_url, covers_from, covers_to'
       : 'id, number, source, release_date, isbn, cover_url';
   const existingRes = await supabase.from('volumes').select(columns).eq('series_id', seriesId).eq('edition', edition);
   if (existingRes.error) {
-    if (edition === 'omnibus' && /covers_(from|to)/.test(existingRes.error.message)) {
+    if (edition !== 'standard' && /covers_(from|to)/.test(existingRes.error.message)) {
       throw new Error('Run the omnibus database migration (see README) to track omnibus editions.');
     }
     throw new Error(existingRes.error.message);
@@ -189,7 +193,7 @@ async function saveEdition(
   const inserts = [];
   for (const v of found) {
     const source = v.inferred ? 'inferred' : 'imported';
-    const range = edition === 'omnibus' ? { covers_from: v.coversFrom ?? null, covers_to: v.coversTo ?? null } : {};
+    const range = edition !== 'standard' ? { covers_from: v.coversFrom ?? null, covers_to: v.coversTo ?? null } : {};
     const row = existing.get(v.number);
     if (!row) {
       inserts.push({
@@ -220,7 +224,7 @@ async function saveEdition(
       if (row.source === 'inferred') patch.source = 'imported';
     }
     if (
-      edition === 'omnibus' &&
+      edition !== 'standard' &&
       v.coversFrom != null &&
       (row.covers_from !== v.coversFrom || row.covers_to !== v.coversTo)
     ) {
@@ -251,7 +255,14 @@ export async function syncEnglishVolumes(series: Series, otherNames: string[] = 
   let b = { added: 0, updated: 0 };
   let omnibusError: Error | null = null;
   try {
-    b = await saveEdition(series.id, 'omnibus', omnibuses);
+    for (const line of new Set(omnibuses.map((o) => o.line))) {
+      const r = await saveEdition(
+        series.id,
+        line,
+        omnibuses.filter((o) => o.line === line),
+      );
+      b = { added: b.added + r.added, updated: b.updated + r.updated };
+    }
   } catch (e) {
     omnibusError = e instanceof Error ? e : new Error(String(e));
   }

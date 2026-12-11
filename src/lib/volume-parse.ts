@@ -505,57 +505,137 @@ export function wikiTitleMatches(pageTitle: string, seriesTitles: string[]): boo
 }
 
 // ---------------------------------------------------------------------------
-// Omnibus editions ("(Omnibus) Vol. 1-2", "3-in-1 Edition, Vol. 2 (Includes Vols. 4, 5 & 6)")
+// Collected editions: omnibuses ("(Omnibus) Vol. 1-2", "3-in-1 Edition, Vol. 2 (Includes
+// Vols. 4, 5 & 6)"), deluxe hardcovers ("Deluxe Edition 1 (Vol. 1-3 Hardcover Omnibus)"),
+// collector's, perfect and complete editions. Each line is numbered on its own.
 // ---------------------------------------------------------------------------
 
+/** Collected-edition lines, stored as the volume's `edition`. */
+export const COLLECTED_EDITIONS = ['omnibus', 'deluxe', 'collector', 'perfect', 'complete'] as const;
+export type CollectedEdition = (typeof COLLECTED_EDITIONS)[number];
+
 export type ParsedOmnibus = ParsedVolume & {
+  /** Which line of collected editions it belongs to. */
+  line: CollectedEdition;
   /** First and last single volume collected in it, when known. */
   coversFrom: number | null;
   coversTo: number | null;
 };
 
-const OMNIBUS = /\bomnibus\b|\b([2-9])[- ]in[- ]1\b/i;
 const NOT_OMNIBUS = /\b(box ?set|light novel|novel|artbook|art book|fanbook|guidebook|coloring|anthology)\b/i;
-const OMNIBUS_MARK = /\s*[([]?\s*(?:omnibus(?:\s+edition)?|[2-9][- ]in[- ]1(?:\s+edition)?)\s*[)\]]?/gi;
 const RANGE = /\b(?:vols?\.?|volumes?|books?)\s*0*(\d{1,3})\s*(?:-|–|—|&|and|to)\s*0*(\d{1,3})\b/i;
 const INCLUDES = /\b(?:includes?|contains?|collects?)\s+(?:vols?\.?|volumes?)\s*([\d\s,&–-]+(?:and\s+\d+)?)/i;
+const LINE_WORDS =
+  /\b(?:hard ?cover|paperback|deluxe(?:\s+edition)?|collector'?s(?:\s+edition)?|perfect(?:\s+edition)?|complete(?:\s+edition)?|kanzenban|omnibus(?:\s+edition)?|[2-9][- ]in[- ]1(?:\s+edition)?|edition)\b/gi;
 
-function omnibusParts(
-  text: string,
-): { base: string; number: number | null; from: number | null; to: number | null; perBook: number | null } | null {
-  if (!OMNIBUS.test(text)) return null;
+function lineOf(text: string): CollectedEdition | null {
+  if (/\bdeluxe\b/i.test(text)) return 'deluxe';
+  if (/\bcollector'?s\b/i.test(text)) return 'collector';
+  if (/\bperfect edition\b/i.test(text)) return 'perfect';
+  if (/\bcomplete edition\b|\bkanzenban\b/i.test(text)) return 'complete';
+  if (/\bomnibus\b|\b[2-9][- ]in[- ]1\b/i.test(text)) return 'omnibus';
+  return null;
+}
+
+type OmnibusParts = {
+  line: CollectedEdition;
+  base: string;
+  number: number | null;
+  from: number | null;
+  to: number | null;
+};
+
+export function omnibusParts(text: string): OmnibusParts | null {
+  const line = lineOf(text);
+  if (!line) return null;
   const perBook = Number(text.match(/\b([2-9])[- ]in[- ]1\b/i)?.[1]) || null;
   let from: number | null = null;
   let to: number | null = null;
   let rest = text;
-  const inc = text.match(INCLUDES);
-  if (inc) {
+  let rangeAtVolume = false;
+  const inc = rest.match(INCLUDES);
+  if (inc && inc.index !== undefined) {
     const nums = (inc[1].match(/\d+/g) ?? []).map(Number);
     if (nums.length >= 2) [from, to] = [Math.min(...nums), Math.max(...nums)];
-    rest = text.slice(0, inc.index).replace(/[\s(,:;-]+$/, '');
-  }
-  rest = rest.replace(OMNIBUS_MARK, ' ').replace(/\s+/g, ' ').trim();
-  let base: string;
-  let number: number | null = null;
-  const range = rest.match(RANGE);
-  if (range && range.index !== undefined && from === null) {
-    from = Number(range[1]);
-    to = Number(range[2]);
-    base = rest.slice(0, range.index);
+    rest = rest.slice(0, inc.index).replace(/[\s(,:;-]+$/, '');
   } else {
-    const sp = splitVolume(rest);
-    if (!sp) return null;
+    const range = rest.match(RANGE);
+    if (range && range.index !== undefined) {
+      from = Number(range[1]);
+      to = Number(range[2]);
+      const open = rest.lastIndexOf('(', range.index);
+      const close = rest.indexOf(')', range.index);
+      if (open >= 0 && close > range.index && !rest.slice(open + 1, range.index).includes(')')) {
+        // "(Vol. 1-3 Hardcover Omnibus)": drop the whole note.
+        rest = rest.slice(0, open) + rest.slice(close + 1);
+      } else {
+        // "(Omnibus) Vol. 1-2": the range stands where the volume number would.
+        rest = rest.slice(0, range.index);
+        rangeAtVolume = true;
+      }
+    }
+  }
+  rest = rest
+    .replace(LINE_WORDS, ' ')
+    .replace(/[([]\s*[)\]]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  let base = rest;
+  let number: number | null = null;
+  const sp = rangeAtVolume ? null : splitVolume(rest);
+  if (sp) {
     base = sp.base;
     number = sp.number;
   }
   if (from !== null && (to === null || to < from || to - from > 10)) [from, to] = [null, null];
+  if (number === null && from === null) return null;
   if (number !== null && from === null && perBook) [from, to] = [(number - 1) * perBook + 1, number * perBook];
-  return { base, number, from, to, perBook };
+  return { line, base, number, from, to };
+}
+
+/** Numbers one line of collected editions, merges duplicates and fills gaps in a regular run. */
+function numberLine(line: CollectedEdition, list: ParsedOmnibus[]): ParsedOmnibus[] {
+  // The same book found once by number and once by range.
+  const ranged = new Set(list.filter((o) => o.coversFrom !== null && o.number).map((o) => o.number));
+  list = list.filter((o) => o.coversFrom !== null || !ranged.has(o.number));
+
+  const withRange = list.filter((o) => o.coversFrom !== null).sort((a, b) => a.coversFrom! - b.coversFrom!);
+  const size = withRange.length ? withRange[0].coversTo! - withRange[0].coversFrom! + 1 : 0;
+  const uniform =
+    size > 1 && withRange.every((o) => o.coversTo! - o.coversFrom! + 1 === size && (o.coversFrom! - 1) % size === 0);
+  if (uniform) {
+    for (const o of list) {
+      if (!o.number && o.coversFrom !== null) o.number = (o.coversFrom - 1) / size + 1;
+      if (o.coversFrom === null && o.number) [o.coversFrom, o.coversTo] = [(o.number - 1) * size + 1, o.number * size];
+    }
+  } else {
+    let n = 0;
+    for (const o of withRange) if (!o.number) o.number = ++n;
+  }
+  const out = new Map<number, ParsedOmnibus>();
+  for (const o of list) if (o.number > 0 && !out.has(o.number)) out.set(o.number, o);
+  const highest = Math.max(0, ...out.keys());
+  for (let n = 1; n < highest; n++) {
+    if (out.has(n)) continue;
+    const from = uniform ? (n - 1) * size + 1 : null;
+    out.set(n, {
+      line,
+      number: n,
+      coversFrom: from,
+      coversTo: from && from + size - 1,
+      releaseDate: null,
+      approximateDate: false,
+      isbn: null,
+      coverUrl: null,
+      inferred: true,
+    });
+  }
+  return [...out.values()].sort((a, b) => a.number - b.number);
 }
 
 /**
- * English omnibus editions of a series. Each is numbered in its own sequence; the singles
- * it collects are kept when the listing says (or when "N-in-1" and the number give them).
+ * English collected editions of a series, from book listings. The singles each one
+ * collects are kept when the listing says (or when "N-in-1" and the number give them).
  */
 export function parseOmnibuses(listings: BookListing[], seriesTitles: string[]): ParsedOmnibus[] {
   const wanted = wantedKeys(seriesTitles);
@@ -565,20 +645,21 @@ export function parseOmnibuses(listings: BookListing[], seriesTitles: string[]):
     if (l.isbn13 && !ENGLISH_ISBN.test(l.isbn13)) continue;
     const candidates = [l.title, [l.title, l.subtitle].filter(Boolean).join(', ')];
     if (candidates.some((c) => NOT_OMNIBUS.test(c))) continue;
-    let parts: ReturnType<typeof omnibusParts> = null;
+    let parts: OmnibusParts | null = null;
     for (const c of candidates) {
       const p = omnibusParts(c);
-      if (p && wanted.has(matchKey(p.base)) && (p.number !== null || p.from !== null)) {
+      if (p && wanted.has(matchKey(p.base))) {
         parts = p;
         break;
       }
     }
     if (!parts) continue;
-    const key = parts.from !== null ? `r${parts.from}-${parts.to}` : `n${parts.number}`;
+    const key = `${parts.line}|${parts.from !== null ? `r${parts.from}-${parts.to}` : `n${parts.number}`}`;
     const { date, approximate } = toIsoDate(l.publishedDate);
     const prev = found.get(key);
     if (!prev) {
       found.set(key, {
+        line: parts.line,
         number: parts.number ?? 0,
         coversFrom: parts.from,
         coversTo: parts.to,
@@ -604,45 +685,11 @@ export function parseOmnibuses(listings: BookListing[], seriesTitles: string[]):
     prev.isbn ??= l.isbn13 ?? null;
     if (!prev.number && parts.number) prev.number = parts.number;
   }
-
-  let list = [...found.values()];
-  // Merge entries for the same book found once by number and once by range.
-  const byNumber = new Map<number, ParsedOmnibus>();
-  for (const o of list.filter((o) => o.coversFrom !== null && o.number)) byNumber.set(o.number, o);
-  list = list.filter((o) => o.coversFrom !== null || !byNumber.has(o.number));
-
-  const ranged = list.filter((o) => o.coversFrom !== null).sort((a, b) => a.coversFrom! - b.coversFrom!);
-  const size = ranged.length ? ranged[0].coversTo! - ranged[0].coversFrom! + 1 : 0;
-  const uniform =
-    size > 1 && ranged.every((o) => o.coversTo! - o.coversFrom! + 1 === size && (o.coversFrom! - 1) % size === 0);
-  // Numbered by the singles they collect when the listings only give ranges ("Vol. 3-4").
-  for (const o of list) if (!o.number && o.coversFrom !== null && uniform) o.number = (o.coversFrom - 1) / size + 1;
-  if (uniform) {
-    for (const o of list)
-      if (o.coversFrom === null && o.number) [o.coversFrom, o.coversTo] = [(o.number - 1) * size + 1, o.number * size];
-  } else {
-    let n = 0;
-    for (const o of ranged) if (!o.number) o.number = ++n;
-  }
-  const out = new Map<number, ParsedOmnibus>();
-  for (const o of list) if (o.number > 0 && !out.has(o.number)) out.set(o.number, o);
-  // Fill missing books in a regular N-in-1 run below the highest known one.
-  const highest = Math.max(0, ...out.keys());
-  for (let n = 1; n < highest; n++) {
-    if (out.has(n)) continue;
-    const from = uniform ? (n - 1) * size + 1 : null;
-    out.set(n, {
-      number: n,
-      coversFrom: from,
-      coversTo: from && from + size - 1,
-      releaseDate: null,
-      approximateDate: false,
-      isbn: null,
-      coverUrl: null,
-      inferred: true,
-    });
-  }
-  return [...out.values()].sort((a, b) => a.number - b.number);
+  const all = [...found.values()];
+  return COLLECTED_EDITIONS.flatMap((line) => {
+    const list = all.filter((o) => o.line === line);
+    return list.length ? numberLine(line, list) : [];
+  });
 }
 
 /**
@@ -664,6 +711,7 @@ export function wikiEditions(
     if (j - i > 1) {
       omnibuses.push({
         ...v,
+        line: 'omnibus',
         number: omnibuses.length + 1,
         coversFrom: v.number,
         coversTo: all[j - 1].number,
@@ -675,20 +723,25 @@ export function wikiEditions(
   return { volumes, omnibuses };
 }
 
-/** Adds omnibuses found in book listings to a reference list (from Wikipedia), matched by the volumes they collect. */
+/** Adds collected editions found in book listings to a reference list (from Wikipedia), matched by the volumes they collect. */
 export function mergeOmnibuses(reference: ParsedOmnibus[], found: ParsedOmnibus[]): ParsedOmnibus[] {
   if (!reference.length) return found;
   const out = reference.map((o) => ({ ...o }));
   for (const f of found) {
+    const sameLine = out.filter((o) => o.line === f.line);
+    if (!sameLine.length) {
+      out.push(f); // another line entirely (e.g. deluxe editions next to Wikipedia's omnibuses)
+      continue;
+    }
     if (f.inferred) continue;
-    const same = out.find(
+    const same = sameLine.find(
       (o) => (f.coversFrom != null && o.coversFrom === f.coversFrom) || (f.isbn && o.isbn === f.isbn),
     );
     if (same) {
       if (!same.coverUrl && f.coverUrl && (!same.isbn || !f.isbn || same.isbn === f.isbn)) same.coverUrl = f.coverUrl;
       same.isbn ??= f.isbn;
-    } else if (f.coversFrom != null && f.coversFrom > Math.max(...out.map((o) => o.coversTo ?? 0))) {
-      out.push({ ...f, number: out.length + 1 });
+    } else if (f.coversFrom != null && f.coversFrom > Math.max(...sameLine.map((o) => o.coversTo ?? 0))) {
+      out.push({ ...f, number: sameLine.length + 1 });
     }
   }
   return out;
