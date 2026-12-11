@@ -7,9 +7,8 @@ import { Button, Card, Chip, ErrorText, Field, Screen, T } from '@/components/ui
 import { GridLegend, VolumeGrid, type GridVolume } from '@/components/volume-grid';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { classifyVolumes, formatDate, parseVolumeRange, seriesTotals, shortDate, todayIso, totalsLine } from '@/lib/collection';
+import { classifyVolumes, formatDate, seriesTotals, shortDate, todayIso, totalsLine } from '@/lib/collection';
 import {
-  addVolumes,
   loadSeries,
   markChaptersRead,
   READ_SOURCES,
@@ -17,12 +16,12 @@ import {
   removeFromLibrary,
   setVolumeFlags,
   updateFollow,
-  updateVolume,
   userVolume,
   type ReadingStatus,
   type SeriesDetail,
   type UserVolume,
 } from '@/lib/data';
+import { volumeCoverSources } from '@/lib/covers';
 import { googleBooksKey, needsVolumeSync, syncEnglishVolumes } from '@/lib/volumes';
 
 const STATUS_LABEL: Record<ReadingStatus, string> = {
@@ -33,8 +32,6 @@ const STATUS_LABEL: Record<ReadingStatus, string> = {
   completed: 'Completed',
   dropped: 'Dropped',
 };
-
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export default function SeriesScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -134,6 +131,7 @@ export default function SeriesScreen() {
         preordered: Boolean(cv.preordered),
         chaptersRead: v.last_chapter !== null && currentChapter >= v.last_chapter,
         dateLabel: cv.state === 'upcoming' && v.release_date ? shortDate(v.release_date, v.date_approximate) : null,
+        covers: volumeCoverSources(v),
       };
     });
   }, [detail, today, currentChapter]);
@@ -274,7 +272,7 @@ export default function SeriesScreen() {
                   </>
                 ) : (
                   <T secondary>
-                    {busy === 'sync' ? 'Loading volumes…' : 'No volumes yet. Refresh the list, or add volumes by hand below.'}
+                    {busy === 'sync' ? 'Loading volumes…' : googleBooksKey ? 'No English volumes found yet. Try Refresh volumes.' : 'Add a Google Books API key to load volumes.'}
                   </T>
                 )}
 
@@ -293,24 +291,23 @@ export default function SeriesScreen() {
                       <Button small kind="secondary" label="Clear selection" onPress={() => setSelected(new Set())} />
                     </View>
                     {single ? (
-                      <VolumeDetails
-                        key={single.id}
-                        releaseDate={single.release_date}
-                        firstChapter={single.first_chapter}
-                        lastChapter={single.last_chapter}
-                        currentChapter={currentChapter}
-                        busy={busy === 'vol'}
-                        onSave={(patch) => run('vol', () => updateVolume(single.id, patch))}
-                      />
+                      <T size={13} secondary>
+                        {[
+                          single.release_date
+                            ? `${single.release_date > today ? 'Releases' : 'Released'} ${shortDate(single.release_date, single.date_approximate)}`
+                            : 'Released',
+                          single.isbn ? `ISBN ${single.isbn}` : null,
+                          single.first_chapter !== null && single.last_chapter !== null
+                            ? `Chapters ${single.first_chapter} to ${single.last_chapter}${currentChapter >= single.last_chapter ? ', all read online' : ''}`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </T>
                     ) : null}
                   </View>
                 ) : null}
 
-                <AddVolumes
-                  suggested={totals.latestReleased ?? 0}
-                  busy={busy === 'add'}
-                  onAdd={(nums, date) => run('add', () => addVolumes(series.id, nums, date))}
-                />
               </>
             ) : (
               <T secondary>Tracked by chapters only. Turn this on to track the volumes on your shelf.</T>
@@ -373,91 +370,6 @@ function ReadLink({ url, onSave }: { url: string | null; onSave: (url: string) =
         {dirty ? <Button small label="Save link" onPress={() => onSave(value.trim())} /> : null}
         {url ? <Button small kind="secondary" label="Open" onPress={() => Linking.openURL(url)} /> : null}
       </View>
-    </View>
-  );
-}
-
-function VolumeDetails(props: {
-  releaseDate: string | null;
-  firstChapter: number | null;
-  lastChapter: number | null;
-  currentChapter: number;
-  busy: boolean;
-  onSave: (patch: { release_date: string | null; first_chapter: number | null; last_chapter: number | null }) => void;
-}) {
-  const [date, setDate] = useState(props.releaseDate ?? '');
-  const [first, setFirst] = useState(props.firstChapter?.toString() ?? '');
-  const [last, setLast] = useState(props.lastChapter?.toString() ?? '');
-  const dateOk = date === '' || DATE_RE.test(date);
-  const num = (s: string) => (s.trim() === '' ? null : Number(s));
-  const allRead = props.lastChapter !== null && props.currentChapter >= props.lastChapter;
-
-  return (
-    <View style={{ gap: Spacing.two }}>
-      <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
-        <View style={{ width: 150 }}>
-          <Field label="Release date" placeholder="YYYY-MM-DD" value={date} onChangeText={setDate} />
-        </View>
-        <View style={{ width: 100 }}>
-          <Field label="First chapter" value={first} onChangeText={setFirst} keyboardType="decimal-pad" />
-        </View>
-        <View style={{ width: 100 }}>
-          <Field label="Last chapter" value={last} onChangeText={setLast} keyboardType="decimal-pad" />
-        </View>
-      </View>
-      {props.firstChapter !== null && props.lastChapter !== null ? (
-        <T size={13} secondary>
-          Collects chapters {props.firstChapter} to {props.lastChapter}
-          {allRead ? ', all read online' : ''}
-        </T>
-      ) : null}
-      {!dateOk ? <ErrorText error="Use a date like 2027-03-03" /> : null}
-      <View style={{ flexDirection: 'row' }}>
-        <Button
-          small
-          label="Save volume details"
-          busy={props.busy}
-          disabled={!dateOk}
-          onPress={() => props.onSave({ release_date: date || null, first_chapter: num(first), last_chapter: num(last) })}
-        />
-      </View>
-    </View>
-  );
-}
-
-function AddVolumes({ suggested, onAdd, busy }: { suggested: number; onAdd: (nums: number[], date: string | null) => void; busy: boolean }) {
-  const [range, setRange] = useState('');
-  const [date, setDate] = useState('');
-  const [error, setError] = useState<string | null>(null);
-
-  function submit() {
-    try {
-      if (date && !DATE_RE.test(date)) throw new Error('Use a date like 2027-03-03');
-      const nums = parseVolumeRange(range);
-      if (!nums.length) throw new Error('Enter volume numbers');
-      setError(null);
-      onAdd(nums, date || null);
-      setRange('');
-      setDate('');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  }
-
-  return (
-    <View style={{ gap: Spacing.two, marginTop: Spacing.two }}>
-      <T weight="600">Add or fix volumes by hand</T>
-      <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-        <View style={{ width: 150 }}>
-          <Field label="Volumes" placeholder={suggested ? `${suggested + 1}` : '1-12'} value={range} onChangeText={setRange} />
-        </View>
-        <View style={{ width: 150 }}>
-          <Field label="Release date (if upcoming)" placeholder="YYYY-MM-DD" value={date} onChangeText={setDate} />
-        </View>
-        <Button small label="Add" onPress={submit} busy={busy} disabled={!range.trim()} />
-      </View>
-      <T size={12} secondary>Ranges work: 1-12, or 1, 3, 5-7. Volumes with no date count as released.</T>
-      <ErrorText error={error} />
     </View>
   );
 }

@@ -1,3 +1,5 @@
+import { Image } from 'expo-image';
+import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { T } from '@/components/ui';
@@ -14,7 +16,9 @@ export type GridVolume = {
   wishlist: boolean;
   preordered: boolean;
   chaptersRead: boolean;
-  /** Release date shown on upcoming volumes, e.g. "Mar 3". */
+  /** Cover images to try, best first. */
+  covers: string[];
+  /** Release date shown on upcoming volumes, e.g. "Mar 3, 2027". */
   dateLabel?: string | null;
 };
 
@@ -24,6 +28,35 @@ const STATE_LABEL: Record<VolumeState, string> = {
   missing: 'Missing',
   upcoming: 'Upcoming',
 };
+
+const TILE_WIDTH = 96;
+
+/** Tries each cover source in turn and falls back to a plain numbered card. */
+function VolumeCover({ sources, number, color, dim }: { sources: string[]; number: number; color: string; dim: boolean }) {
+  const theme = useTheme();
+  const [index, setIndex] = useState(0);
+  const src = sources[index];
+  return (
+    <View style={[styles.cover, { backgroundColor: color }]}>
+      {src ? (
+        <Image
+          key={src}
+          source={src}
+          style={[StyleSheet.absoluteFill, { opacity: dim ? 0.38 : 1 }]}
+          contentFit="cover"
+          transition={120}
+          recyclingKey={src}
+          onError={() => setIndex((i) => i + 1)}
+        />
+      ) : (
+        <View style={[StyleSheet.absoluteFill, styles.placeholder, { opacity: dim ? 0.6 : 1 }]}>
+          <T size={12} weight="600" color={theme.textSecondary}>Vol.</T>
+          <T size={30} weight="700" color={theme.textSecondary}>{number}</T>
+        </View>
+      )}
+    </View>
+  );
+}
 
 export function VolumeGrid({
   volumes,
@@ -42,13 +75,14 @@ export function VolumeGrid({
         const isSel = selected.has(v.id);
         const tone =
           v.state === 'owned'
-            ? { bg: theme.ownedSoft, fg: theme.owned, border: theme.owned }
+            ? theme.owned
             : v.state === 'missing-gap'
-              ? { bg: theme.gapSoft, fg: theme.gap, border: theme.gap }
+              ? theme.gap
               : v.state === 'missing'
-                ? { bg: theme.missingSoft, fg: theme.missing, border: theme.missing }
-                : { bg: 'transparent', fg: theme.textSecondary, border: theme.border };
-        const extra = v.preordered ? 'Preorder' : v.wishlist ? 'Wishlist' : null;
+                ? theme.missing
+                : theme.textSecondary;
+        const extra = v.preordered ? 'Preordered' : v.wishlist ? 'Wishlist' : null;
+        const label = v.state === 'upcoming' && v.dateLabel ? v.dateLabel : STATE_LABEL[v.state];
         return (
           <Pressable
             key={v.id}
@@ -56,25 +90,45 @@ export function VolumeGrid({
             accessibilityState={{ checked: isSel }}
             accessibilityLabel={`Volume ${v.number}, ${STATE_LABEL[v.state]}${v.dateLabel ? ` ${v.dateLabel}` : ''}${v.read ? ', read' : ''}`}
             onPress={() => onToggle(v.id)}
-            style={({ pressed }) => [
-              styles.tile,
-              {
-                backgroundColor: tone.bg,
-                borderColor: isSel ? theme.accent : tone.border,
-                borderWidth: isSel ? 3 : v.state === 'missing-gap' ? 2 : 1,
-                borderStyle: v.state === 'upcoming' ? 'dashed' : 'solid',
-                opacity: pressed ? 0.75 : 1,
-              },
-            ]}>
-            <T size={11} color={tone.fg} weight="600">
-              {v.edition === 'standard' ? 'Vol.' : v.edition}
-            </T>
-            <T size={22} weight="700" color={tone.fg}>{v.number}</T>
-            <T size={11} color={tone.fg}>{v.dateLabel ?? STATE_LABEL[v.state]}</T>
-            <View style={styles.badges}>
-              {v.read ? <Badge label="Read" color={theme.accent} /> : v.chaptersRead ? <Badge label="Read online" color={theme.textSecondary} /> : null}
-              {extra ? <Badge label={extra} color={theme.textSecondary} /> : null}
+            style={({ pressed }) => [styles.tile, { opacity: pressed ? 0.8 : 1 }]}>
+            <View
+              style={[
+                styles.frame,
+                {
+                  borderColor: isSel ? theme.accent : v.state === 'owned' ? 'transparent' : tone,
+                  borderWidth: isSel ? 3 : v.state === 'missing-gap' ? 2.5 : v.state === 'owned' ? 0 : 1.5,
+                  borderStyle: v.state === 'upcoming' && !isSel ? 'dashed' : 'solid',
+                  margin: isSel ? 0 : v.state === 'missing-gap' ? 0.5 : v.state === 'owned' ? 3 : 1.5,
+                },
+              ]}>
+              <VolumeCover
+                sources={v.covers}
+                number={v.number}
+                color={theme.backgroundSelected}
+                dim={v.state !== 'owned'}
+              />
+              {/* Owned check, top left */}
+              {v.state === 'owned' ? (
+                <View style={[styles.check, styles.topLeft, { backgroundColor: theme.owned }]}>
+                  <T size={12} weight="700" color="#fff">✓</T>
+                </View>
+              ) : null}
+              {/* Read badge, top right */}
+              {v.read || v.chaptersRead ? (
+                <View style={[styles.badge, styles.topRight, { backgroundColor: v.read ? theme.accent : theme.textSecondary }]}>
+                  <T size={10} weight="700" color="#fff">{v.read ? 'Read' : 'Read online'}</T>
+                </View>
+              ) : null}
+              {extra ? (
+                <View style={[styles.badge, styles.bottomLeft, { backgroundColor: 'rgba(0,0,0,0.65)' }]}>
+                  <T size={10} weight="600" color="#fff">{extra}</T>
+                </View>
+              ) : null}
             </View>
+            <T size={13} weight="700" style={{ marginTop: 4 }}>
+              {v.edition === 'standard' ? `Vol. ${v.number}` : `${v.edition} ${v.number}`}
+            </T>
+            <T size={11} weight="600" color={tone} numberOfLines={1}>{label}</T>
           </Pressable>
         );
       })}
@@ -82,35 +136,33 @@ export function VolumeGrid({
   );
 }
 
-function Badge({ label, color }: { label: string; color: string }) {
-  return (
-    <View style={[styles.badge, { borderColor: color }]}>
-      <T size={10} weight="600" color={color}>{label}</T>
-    </View>
-  );
-}
-
 export function GridLegend() {
   const theme = useTheme();
-  const item = (label: string, bg: string, border: string, dashed = false) => (
+  const item = (label: string, color: string, dashed = false) => (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-      <View style={{ width: 14, height: 14, borderRadius: 3, backgroundColor: bg, borderColor: border, borderWidth: 1.5, borderStyle: dashed ? 'dashed' : 'solid' }} />
+      <View style={{ width: 12, height: 16, borderRadius: 2, borderColor: color, borderWidth: 1.5, borderStyle: dashed ? 'dashed' : 'solid', backgroundColor: theme.backgroundSelected }} />
       <T size={12} secondary>{label}</T>
     </View>
   );
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.three }}>
-      {item('Owned', theme.ownedSoft, theme.owned)}
-      {item('Missing, gap in shelf', theme.gapSoft, theme.gap)}
-      {item('Missing', theme.missingSoft, theme.missing)}
-      {item('Upcoming', 'transparent', theme.border, true)}
+      {item('Owned', theme.owned)}
+      {item('Missing, gap in shelf', theme.gap)}
+      {item('Missing', theme.missing)}
+      {item('Upcoming', theme.textSecondary, true)}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  tile: { width: 78, minHeight: 104, borderRadius: 8, padding: 6, alignItems: 'center', gap: 1 },
-  badges: { gap: 2, marginTop: 2, alignItems: 'center' },
-  badge: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 5 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.three },
+  tile: { width: TILE_WIDTH },
+  frame: { borderRadius: 8, overflow: 'hidden', alignSelf: 'stretch' },
+  cover: { aspectRatio: 2 / 3, width: '100%' },
+  placeholder: { alignItems: 'center', justifyContent: 'center' },
+  badge: { position: 'absolute', borderRadius: 999, paddingHorizontal: 6, paddingVertical: 1 },
+  topLeft: { top: 4, left: 4 },
+  check: { position: 'absolute', width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  topRight: { top: 4, right: 4 },
+  bottomLeft: { bottom: 4, left: 4 },
 });
