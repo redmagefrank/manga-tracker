@@ -645,3 +645,26 @@ test('reads cover image sizes from file headers', async () => {
   assert.ok(isPlaceholderCover('https://images.penguinrandomhouse.com/cover/1', 297, 449));
   assert.ok(!isPlaceholderCover('https://images.penguinrandomhouse.com/cover/1', 284, 400));
 });
+
+test('a lone newest volume after 2-in-1s counts as the next omnibus', async () => {
+  const { wikiEditions } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const row = (n: number, isbn: string) =>
+    `{{Graphic novel list\n| VolumeNumber = ${n}\n| OriginalRelDate = 2010\n| LicensedRelDate = May 1, 2020\n| LicensedISBN = ${isbn}\n}}\n`;
+  const text =
+    '==Volumes==\n' +
+    row(1, '978-1-61262-660-4') +
+    row(2, '978-1-61262-660-4') +
+    row(3, '978-1-61262-661-1') +
+    row(4, '978-1-61262-661-1') +
+    row(5, '979-8-89830-243-6');
+  const eds = wikiEditions(text, ['Vinland Saga']);
+  assert.equal(eds.volumes.length, 0);
+  assert.deepEqual(
+    eds.omnibuses.map((o) => [o.number, o.coversFrom, o.coversTo]),
+    [
+      [1, 1, 2],
+      [2, 3, 4],
+      [3, 5, 5],
+    ],
+  );
+});

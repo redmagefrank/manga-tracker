@@ -720,6 +720,21 @@ export function wikiEditions(
     } else volumes.push(v);
     i = j;
   }
+  // A series published in English as 2-in-1s often has its newest volume listed alone until
+  // its partner is out (Vinland Saga 29). Count it as the next omnibus, not a lone single.
+  const lastCovered = omnibuses.at(-1)?.coversTo ?? Infinity;
+  if (omnibuses.length >= 2 && volumes.length && volumes.every((v) => v.number > lastCovered && v.isbn)) {
+    for (const v of volumes.splice(0)) {
+      omnibuses.push({
+        ...v,
+        line: 'omnibus',
+        number: omnibuses.length + 1,
+        coversFrom: v.number,
+        coversTo: v.number,
+        coverUrl: null,
+      });
+    }
+  }
   return { volumes, omnibuses };
 }
 
