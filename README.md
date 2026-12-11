@@ -93,6 +93,12 @@ You need: the app already working with your Supabase project (your `.env.local` 
 
 That's it. The project ref (the code that identifies your Supabase project) is read from `.env.local`, and the alert secret (a long random password that only Supabase's scheduler uses, so nobody else can start the job) is made for you. Neither needs to be typed.
 
+**3. Send yourself a test email.** In the same PowerShell window:
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\test-alert.ps1
+```
+It emails you a sample digest marked `[Test]`, listing the newest volume of a few series you follow, and records nothing, so real alerts are unaffected. Success is a green `Sent to ...` line, then the email in your inbox within a minute (check spam the first time). It also shows how far the real job has got: how many followed series it has checked so far, and how much news is waiting for the next daily email.
+
 **What happens next:** in the first day, the job notes the volumes your followed series already have, without emailing. After that you get at most one email a day, at 13:00 UTC (8 AM Eastern), only when a new English volume is announced or comes out. Each series is re-checked about every three days; release-day emails don't depend on that, since release dates are already known.
 
 **If something goes wrong:** the script stops with a red `Stopped:` line saying what failed. Fix that and run the same two lines again; it's safe to repeat, keeps the same secret, and pressing Enter at the Resend key keeps the saved one. If the problem is unclear, copy the red text and send it to Claude.
@@ -120,6 +126,6 @@ Phone notifications will use the same alert records once the Android app exists.
 | `src/lib/volumes.ts`, `src/lib/volume-parse.ts`, `src/lib/wikipedia.ts` | English volume and omnibus import (Wikipedia, Google Books, Open Library) |
 | `src/components/typeahead.tsx` | Search box with suggestions dropdown |
 | `supabase/functions/` | The new-volume alert job and the volume lookup code it shares with the app |
-| `scripts/setup-alerts.ps1` | One-time setup for email alerts (Windows PowerShell) |
+| `scripts/setup-alerts.ps1`, `scripts/test-alert.ps1` | Email alert setup, and a test email (Windows PowerShell) |
 | `supabase/migrations/` | Database schema, row-level security and the totals view |
 | `tests/` | Unit tests (Node test runner) |

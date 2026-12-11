@@ -1,0 +1,64 @@
+# Sends you a sample alert email right now, to check that alerts reach your inbox.
+# Run it from the project folder, after setup-alerts.ps1:
+#
+#   powershell -ExecutionPolicy Bypass -File scripts\test-alert.ps1
+#
+# The sample lists the newest volume of a few series you follow. Nothing is recorded,
+# so your real alerts carry on as before. Add -SkipUpload to skip re-uploading the job.
+
+param([switch]$SkipUpload)
+
+$ErrorActionPreference = 'Stop'
+Set-Location (Split-Path -Parent $PSScriptRoot)
+
+function Fail($text) { Write-Host ''; Write-Host "Stopped: $text" -ForegroundColor Red; exit 1 }
+
+$ref = ''
+if (Test-Path '.env.local') {
+  $m = Select-String -Path '.env.local' -Pattern 'https://([a-z0-9]+)\.supabase\.co' | Select-Object -First 1
+  if ($m) { $ref = $m.Matches[0].Groups[1].Value }
+}
+if (-not $ref) { Fail 'could not find your Supabase URL in .env.local.' }
+
+$secret = ''
+if (Test-Path 'alerts-setup.local.sql') {
+  $m = Select-String -Path 'alerts-setup.local.sql' -Pattern "'x-alerts-secret', '([0-9a-f]+)'" | Select-Object -First 1
+  if ($m) { $secret = $m.Matches[0].Groups[1].Value }
+}
+if (-not $secret) { Fail 'alerts-setup.local.sql is missing. Run scripts\setup-alerts.ps1 first.' }
+
+if (-not $SkipUpload) {
+  # Makes sure Supabase has the latest version of the alert job (which includes the test).
+  Write-Host '== Uploading the latest alert job' -ForegroundColor Cyan
+  & npx --yes supabase functions deploy volume-alerts --no-verify-jwt --use-api --project-ref $ref
+  if ($LASTEXITCODE -ne 0) {
+    & npx --yes supabase functions deploy volume-alerts --no-verify-jwt --project-ref $ref
+    if ($LASTEXITCODE -ne 0) { Fail 'the upload failed. Copy the red text above and send it to Claude.' }
+  }
+}
+
+Write-Host ''
+Write-Host '== Sending a test email' -ForegroundColor Cyan
+try {
+  $r = Invoke-RestMethod -Method Post -Uri "https://$ref.supabase.co/functions/v1/volume-alerts" `
+    -ContentType 'application/json' -Headers @{ 'x-alerts-secret' = $secret } -Body '{"mode": "test"}' -TimeoutSec 120
+} catch {
+  $detail = $_.ErrorDetails.Message
+  if (-not $detail) { $detail = $_.Exception.Message }
+  Fail "the alert job answered with an error: $detail"
+}
+
+foreach ($e in $r.emails) {
+  if ($e.sent) {
+    Write-Host "   Sent to $($e.to): $($e.subject)" -ForegroundColor Green
+  } else {
+    Write-Host "   Not sent to $($e.to): $($e.error)$($e.skipped)" -ForegroundColor Red
+  }
+}
+Write-Host ''
+Write-Host 'How the real alerts are doing:'
+Write-Host "   Series with alerts on:           $($r.followed)"
+Write-Host "   Of those, checked at least once: $($r.alertsStarted)  (all of them within about a day of setup)"
+Write-Host "   News waiting for the next email: $($r.waitingForNextEmail)  (sent at 13:00 UTC)"
+Write-Host ''
+Write-Host 'Check your inbox (and spam folder) for the email marked [Test]. It can take a minute.'

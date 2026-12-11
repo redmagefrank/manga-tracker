@@ -3,6 +3,8 @@
 //                   and records new announcements and releases as pending alerts.
 //   mode "send":    emails each person one digest of their pending alerts.
 //   mode "all":     both (the default; handy for a manual run).
+//   mode "test":    emails a sample digest built from your followed series right now, and
+//                   reports the job's state. Records nothing, so real alerts are unaffected.
 // Add ?dry_run=1 to see what would happen without saving or sending anything.
 //
 // Secrets (supabase secrets set ...): ALERTS_SECRET (required, sent by the scheduler in the
@@ -160,40 +162,9 @@ async function send(db: Client, dry: boolean, summary: Summary) {
       owned: flag.get(i.volume_id)?.owned,
       preordered: flag.get(i.volume_id)?.preordered,
     }));
-    const email = digestEmail(digest);
-    let to = env('ALERTS_TO');
-    if (!to) {
-      const { data } = await db.auth.admin.getUserById(userId);
-      to = data?.user?.email ?? '';
-    }
-    const entry: Summary = {
-      to: to ? to.replace(/^(.).*@/, '$1…@') : null,
-      subject: email.subject,
-      items: digest.length,
-    };
-    if (dry || !to) {
-      entry.text = email.text;
-      if (!to) entry.skipped = 'no email address';
-      sent.push(entry);
-      continue;
-    }
-    if (!env('RESEND_API_KEY')) throw new Error('Set the RESEND_API_KEY secret to send alert emails.');
-    const res = await fetch(env('RESEND_API_URL') || 'https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${env('RESEND_API_KEY')}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: env('ALERTS_FROM') || 'Manga Tracker <onboarding@resend.dev>',
-        to: [to],
-        subject: email.subject,
-        html: email.html,
-        text: email.text,
-      }),
-    });
-    if (!res.ok) {
-      entry.error = `Email failed (${res.status}): ${(await res.text()).slice(0, 300)}`;
-      sent.push(entry);
-      continue; // left pending: retried on the next send
-    }
+    const entry = await deliver(db, userId, digest, dry);
+    sent.push(entry);
+    if (entry.error || entry.skipped || dry) continue; // left pending: retried on the next send
     const now = new Date().toISOString();
     for (const i of items) {
       await db
@@ -203,9 +174,106 @@ async function send(db: Client, dry: boolean, summary: Summary) {
         .eq('volume_id', i.volume_id)
         .eq('kind', i.kind);
     }
-    sent.push(entry);
   }
   summary.emails = sent;
+}
+
+/** Emails one digest to a person (or ALERTS_TO). Returns what happened, for the run summary. */
+async function deliver(db: Client, userId: string, digest: DigestItem[], dry: boolean, test = false): Promise<Summary> {
+  const email = digestEmail(digest);
+  if (test) email.subject = `[Test] ${email.subject}`;
+  let to = env('ALERTS_TO');
+  if (!to) {
+    const { data } = await db.auth.admin.getUserById(userId);
+    to = data?.user?.email ?? '';
+  }
+  const entry: Summary = {
+    to: to ? to.replace(/^(.).*@/, '$1…@') : null,
+    subject: email.subject,
+    items: digest.length,
+  };
+  if (dry || !to) {
+    entry.text = email.text;
+    if (!to) entry.skipped = 'no email address';
+    return entry;
+  }
+  if (!env('RESEND_API_KEY')) throw new Error('Set the RESEND_API_KEY secret to send alert emails.');
+  const res = await fetch(env('RESEND_API_URL') || 'https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env('RESEND_API_KEY')}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: env('ALERTS_FROM') || 'Manga Tracker <onboarding@resend.dev>',
+      to: [to],
+      subject: email.subject,
+      html: email.html,
+      text: email.text,
+    }),
+  });
+  if (!res.ok) entry.error = `Email failed (${res.status}): ${(await res.text()).slice(0, 300)}`;
+  else entry.sent = true;
+  return entry;
+}
+
+/**
+ * Sends each person a sample digest now: the newest volume of up to three followed series,
+ * as "out now" or "announced" depending on its date. Nothing is recorded. Also reports how
+ * far the real job has got, so you can see it working.
+ */
+async function test(db: Client, summary: Summary) {
+  const { data: follows, error } = await db
+    .from('user_series')
+    .select('user_id, series_id, alerts_baselined_at, series(title_display)')
+    .eq('alerts_enabled', true);
+  if (error) throw new Error(error.message);
+  type Row = {
+    user_id: string;
+    series_id: string;
+    alerts_baselined_at: string | null;
+    series: { title_display: string };
+  };
+  const rows = (follows ?? []) as unknown as Row[];
+  summary.followed = rows.length;
+  summary.alertsStarted = rows.filter((r) => r.alerts_baselined_at).length;
+  const { count: pending } = await db
+    .from('volume_alerts')
+    .select('*', { count: 'exact', head: true })
+    .eq('notify', true)
+    .is('sent_at', null);
+  summary.waitingForNextEmail = pending ?? 0;
+  if (!rows.length) throw new Error('No followed series with alerts on: add a series in the app first.');
+
+  const byUser = new Map<string, Row[]>();
+  for (const r of rows) byUser.set(r.user_id, [...(byUser.get(r.user_id) ?? []), r]);
+  const emails: Summary[] = [];
+  for (const [userId, mine] of byUser) {
+    const digest: DigestItem[] = [];
+    for (const r of mine) {
+      if (digest.length >= 3) break;
+      const { data: vols } = await db
+        .from('volumes')
+        .select('number, edition, release_date, date_approximate, covers_from, covers_to')
+        .eq('series_id', r.series_id)
+        .eq('edition', 'standard')
+        .order('number', { ascending: false })
+        .limit(1);
+      const v = vols?.[0];
+      if (!v) continue;
+      digest.push({
+        kind: v.release_date && v.release_date > today() ? 'announced' : 'released',
+        seriesTitle: r.series.title_display,
+        number: v.number,
+        edition: v.edition,
+        releaseDate: v.release_date,
+        dateApproximate: v.date_approximate,
+        coversFrom: v.covers_from,
+        coversTo: v.covers_to,
+      });
+    }
+    if (digest.length) emails.push(await deliver(db, userId, digest, false, true));
+  }
+  if (!emails.length)
+    throw new Error('Your followed series have no volumes listed yet, so there is nothing to put in a sample.');
+  summary.emails = emails;
 }
 
 Deno.serve(async (req) => {
@@ -220,6 +288,7 @@ Deno.serve(async (req) => {
   const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
   const summary: Summary = { mode, dry_run: dry };
   try {
+    if (mode === 'test') await test(db, summary);
     if (mode === 'refresh' || mode === 'all') await refresh(db, batch, dry, summary);
     if (mode === 'send' || mode === 'all') await send(db, dry, summary);
     return Response.json(summary);
