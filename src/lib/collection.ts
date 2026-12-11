@@ -76,11 +76,16 @@ const isStandard = (v: VolumeInput) => !v.edition || v.edition === 'standard';
  * published as omnibuses in English (e.g. 2-in-1 editions).
  */
 function unitOf(volumes: VolumeInput[]): (v: VolumeInput) => boolean {
-  if (volumes.some(isStandard)) return isStandard;
-  // Omnibus-only in English: the main collected line is the shelf unit.
   const lines = new Set(volumes.filter(isOmnibus).map((v) => v.edition));
   const main = lines.has('omnibus') ? 'omnibus' : [...lines][0];
-  return (v) => v.edition === main;
+  const singles = volumes.filter(isStandard).length;
+  if (!singles || !main) return singles ? isStandard : (v) => v.edition === main;
+  // Mostly published as collected editions (e.g. Vinland Saga's 2-in-1s, with only the newest
+  // volume listed alone): the collected line is the shelf unit, not the odd single.
+  const coveredByMain = volumes
+    .filter((v) => v.edition === main && v.coversFrom != null)
+    .reduce((n, v) => n + ((v.coversTo ?? v.coversFrom!) - v.coversFrom! + 1), 0);
+  return singles * 2 < coveredByMain ? (v) => v.edition === main : isStandard;
 }
 
 export function classifyVolumes(volumes: VolumeInput[], today: string): VolumeView[] {

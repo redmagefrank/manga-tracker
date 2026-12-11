@@ -132,18 +132,6 @@ export default function SeriesScreen() {
   const { grid, editionGrids } = useMemo(() => {
     if (!detail) return { grid: [] as GridVolume[], editionGrids: [] as { edition: string; volumes: GridVolume[] }[] };
     const byKey = new Map(detail.volumes.map((v) => [`${v.number}|${v.edition}`, v]));
-    // A single with nothing to look up (e.g. Vinland Saga, published in English only as
-    // 2-in-1s) shows the cover of the book that contains it.
-    const collectedBooks = detail.volumes
-      .filter((c) => isCollected(c.edition) && c.covers_from != null)
-      .sort((a, b) => (a.edition === 'omnibus' ? 0 : 1) - (b.edition === 'omnibus' ? 0 : 1));
-    const coversFor = (v: (typeof detail.volumes)[number]) => {
-      if (isCollected(v.edition) || v.isbn || v.cover_url || v.cover_path) return volumeCoverSources(v);
-      const book = collectedBooks.find(
-        (c) => c.covers_from! <= v.number && v.number <= (c.covers_to ?? c.covers_from!),
-      );
-      return book ? volumeCoverSources(book) : [];
-    };
     const views = classifyVolumes(toVolumeInputs(detail), today).map((cv): GridVolume & { unit: boolean } => {
       const v = byKey.get(`${cv.number}|${cv.edition}`)!;
       const collected = isCollected(cv.edition);
@@ -161,7 +149,7 @@ export default function SeriesScreen() {
         wishlist: Boolean(cv.wishlist),
         preordered: Boolean(cv.preordered),
         dateLabel: cv.state === 'upcoming' && v.release_date ? shortDate(v.release_date, v.date_approximate) : null,
-        covers: coversFor(v),
+        covers: volumeCoverSources(v),
         unit: cv.unit,
       };
     });

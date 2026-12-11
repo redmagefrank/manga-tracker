@@ -668,3 +668,19 @@ test('a lone newest volume after 2-in-1s counts as the next omnibus', async () =
     ],
   );
 });
+
+test('mostly 2-in-1 series use the 2-in-1s as the shelf unit', () => {
+  const books = Array.from({ length: 14 }, (_, i) => ({
+    number: i + 1,
+    edition: 'omnibus',
+    coversFrom: i * 2 + 1,
+    coversTo: i * 2 + 2,
+    releaseDate: '2020-01-01',
+    owned: false,
+    read: false,
+  }));
+  const lone = { number: 29, edition: 'standard', releaseDate: '2026-10-06', owned: false, read: false };
+  const views = classifyVolumes([...books, lone] as never, '2026-12-11');
+  assert.ok(views.filter((v) => v.edition === 'omnibus').every((v) => v.unit));
+  assert.ok(!views.find((v) => v.edition === 'standard')!.unit);
+});

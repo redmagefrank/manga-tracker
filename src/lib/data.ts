@@ -90,6 +90,23 @@ async function selectVolumes(
   return { data: (rows ?? []).map((v) => ({ ...v, covers_from: null, covers_to: null })), error: null };
 }
 
+/**
+ * Drops placeholder singles that only stand for the contents of a collected edition: for a
+ * series published in English only as 2-in-1s (Vinland Saga), the 2-in-1s are the books on
+ * the shelf, and these rows have no ISBN or cover of their own. Rows you entered by hand or
+ * have marked (owned, read, wishlist, preordered) are kept.
+ */
+export function withoutHollowSingles(volumes: Volume[]): Volume[] {
+  const books = volumes.filter((v) => v.edition !== 'standard' && v.covers_from != null);
+  if (!books.length) return volumes;
+  return volumes.filter((v) => {
+    if (v.edition !== 'standard' || v.source === 'manual' || v.isbn || v.cover_url) return true;
+    const marked = v.user_volumes?.some((u) => u.owned || u.read || u.wishlist || u.preordered);
+    if (marked) return true;
+    return !books.some((b) => b.covers_from! <= v.number && v.number <= (b.covers_to ?? b.covers_from!));
+  });
+}
+
 function check<T>(res: { data: T; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message);
   return res.data;
@@ -226,7 +243,10 @@ export async function loadLibrary(): Promise<LibraryEntry[]> {
     ),
   ) as unknown as Volume[];
 
-  return follows.map((f) => ({ ...f, volumes: volumes.filter((v) => v.series_id === f.series_id) }));
+  return follows.map((f) => ({
+    ...f,
+    volumes: withoutHollowSingles(volumes.filter((v) => v.series_id === f.series_id)),
+  }));
 }
 
 export type SeriesDetail = { series: Series; follow: UserSeries | null; volumes: Volume[]; titles: string[] };
@@ -247,7 +267,7 @@ export async function loadSeries(seriesId: string): Promise<SeriesDetail> {
   return {
     series: check(series) as Series,
     follow: check(follow) as UserSeries | null,
-    volumes: check(volumes) as unknown as Volume[],
+    volumes: withoutHollowSingles(check(volumes) as unknown as Volume[]),
     titles: [...new Set((check(titles) as { title: string }[]).map((t) => t.title))],
   };
 }
