@@ -46,11 +46,13 @@ Ok 'alert job updated'
 
 Step '3/4  Saving covers (about a minute per 30 volumes)'
 $url = "https://$ref.supabase.co/functions/v1/volume-alerts"
-$saved = 0; $none = 0
+$saved = 0; $none = 0; $missing = @()
 for ($round = 1; $round -le 60; $round++) {
+  # The first round also looks again at volumes where no cover was found before.
+  $body = if ($round -eq 1) { '{"mode": "covers", "batch": 30, "recheck": true}' } else { '{"mode": "covers", "batch": 30}' }
   try {
     $r = Invoke-RestMethod -Method Post -Uri $url -ContentType 'application/json' `
-      -Headers @{ 'x-alerts-secret' = $secret } -Body '{"mode": "covers", "batch": 30}' -TimeoutSec 300
+      -Headers @{ 'x-alerts-secret' = $secret } -Body $body -TimeoutSec 300
   } catch {
     $detail = $_.ErrorDetails.Message
     if (-not $detail) { $detail = $_.Exception.Message }
@@ -60,10 +62,15 @@ for ($round = 1; $round -le 60; $round++) {
   if ($c -is [string]) { Fail "the alert job says: $c. Run step 1's SQL, then this script again." }
   if ($c.failed) { Fail "saving to storage failed: $($c.failed -join '; ')" }
   $saved += $c.saved; $none += $c.noCoverYet
+  if ($c.noCover) { $missing += $c.noCover }
   Write-Host "   $saved saved, $none with no cover anywhere yet, $($c.stillToCheck) to go"
   if ($c.stillToCheck -eq 0) { break }
 }
 Ok 'covers saved'
+if ($missing.Count) {
+  Write-Host '   No cover found anywhere for (first ones listed; send this list to Claude if it looks wrong):'
+  $missing | Select-Object -First 40 | ForEach-Object { Write-Host "     $_" }
+}
 
 Step '4/4  Sending the app update to your phone'
 & powershell -ExecutionPolicy Bypass -File scripts\update-phone.ps1

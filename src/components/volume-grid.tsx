@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { T } from '@/components/ui';
@@ -68,10 +68,21 @@ function VolumeCover({
   // Why each source was skipped, shown when you tap "Why no cover?" (helps track down gaps).
   const [skipped, setSkipped] = useState<string[]>([]);
   const src = sources[index];
+  // Covers saved by the alert job were checked on the server: show them straight away.
+  const verified = Boolean(src?.includes('/storage/v1/object/public/covers/'));
   const next = (why: string) => {
     setSkipped((s) => [...s, `${hostOf(src)}: ${why}`]);
     setIndex((i) => i + 1);
   };
+  // A source that neither loads nor fails (seen on some phones) mustn't block the rest.
+  useEffect(() => {
+    if (!src || shown === src) return;
+    const t = setTimeout(() => {
+      setSkipped((s) => [...s, `${hostOf(src)}: no answer after 10 seconds`]);
+      setIndex((i) => i + 1);
+    }, 10000);
+    return () => clearTimeout(t);
+  }, [src, shown]);
   const numbered = (
     <View style={[StyleSheet.absoluteFill, styles.placeholder, { opacity: dim ? 0.6 : 1 }]}>
       <T size={12} weight="600" color={theme.textSecondary}>
@@ -84,28 +95,35 @@ function VolumeCover({
   );
   return (
     <View style={[styles.cover, { backgroundColor: color }]}>
-      {shown !== src ? numbered : null}
+      {shown !== src && !verified ? numbered : null}
       {src ? (
         <Image
           key={src}
           source={coverSource(src)}
           // Decode at full size, so the size check below sees the image's real dimensions.
           allowDownscaling={false}
-          style={[StyleSheet.absoluteFill, { opacity: shown === src ? (dim ? 0.38 : 1) : 0 }]}
+          style={[StyleSheet.absoluteFill, { opacity: shown === src || verified ? (dim ? 0.38 : 1) : 0 }]}
           contentFit="cover"
           transition={120}
           recyclingKey={src}
           onError={(e) => next(e.error || 'failed to load')}
           onLoad={(e) => {
-            if (isPlaceholderCover(src, e.source.width, e.source.height)) {
+            if (!verified && isPlaceholderCover(src, e.source.width, e.source.height)) {
               next(`"no cover" stand-in (${e.source.width}x${e.source.height})`);
             } else setShown(src);
           }}
         />
       ) : null}
-      {!src && skipped.length && Platform.OS !== 'web' ? (
+      {!src && Platform.OS !== 'web' ? (
         <Pressable
-          onPress={() => Alert.alert(`${kind} ${number}: no cover found`, skipped.join('\n\n'))}
+          onPress={() =>
+            Alert.alert(
+              `${kind} ${number}: no cover found`,
+              skipped.length
+                ? skipped.join('\n\n')
+                : 'This volume has no ISBN or cover link saved, so there is nothing to look up.',
+            )
+          }
           style={styles.why}
           accessibilityRole="button"
         >

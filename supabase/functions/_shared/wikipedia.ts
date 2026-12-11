@@ -13,9 +13,15 @@ import {
 
 const API = 'https://en.wikipedia.org/w/api.php';
 
+// Wikimedia refuses requests without a descriptive user agent. Browsers send their own and
+// let scripts add Api-User-Agent; the phone app and the server job send User-Agent too.
+const AGENT = 'MangaTracker/1.0 (personal manga collection tracker)';
+const inBrowser = typeof (globalThis as { document?: unknown }).document !== 'undefined';
+
 async function api<T>(params: Record<string, string>): Promise<T> {
   const res = await fetch(
     `${API}?${new URLSearchParams({ origin: '*', format: 'json', formatversion: '2', ...params })}`,
+    { headers: inBrowser ? { 'Api-User-Agent': AGENT } : { 'Api-User-Agent': AGENT, 'User-Agent': AGENT } },
   );
   if (!res.ok) throw new Error(`Wikipedia request failed (${res.status})`);
   return res.json();
@@ -58,9 +64,10 @@ async function listParts(title: string): Promise<string[]> {
 /**
  * Finds the series' volume list on Wikipedia and returns its English volumes and omnibuses.
  * Tries "List of … chapters/volumes" articles first, then the series' own article.
- * Returns empty lists when nothing matches; never throws.
+ * Returns empty lists when nothing matches, and sets `failed` when Wikipedia couldn't be
+ * reached (so a refresh doesn't replace good data with weaker sources'); never throws.
  */
-export type WikiEditions = { volumes: ParsedVolume[]; omnibuses: ParsedOmnibus[] };
+export type WikiEditions = { volumes: ParsedVolume[]; omnibuses: ParsedOmnibus[]; failed?: boolean };
 
 export async function wikipediaVolumes(names: string[]): Promise<WikiEditions> {
   try {
@@ -89,7 +96,8 @@ export async function wikipediaVolumes(names: string[]): Promise<WikiEditions> {
       if (eds.volumes.length || eds.omnibuses.length) return eds;
     }
   } catch {
-    // Wikipedia is an extra source; the other sources still apply.
+    // Wikipedia couldn't be reached; the other sources still apply.
+    return { volumes: [], omnibuses: [], failed: true };
   }
   return { volumes: [], omnibuses: [] };
 }

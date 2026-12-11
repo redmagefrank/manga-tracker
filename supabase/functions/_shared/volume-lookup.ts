@@ -103,7 +103,12 @@ async function fetchOpenLibrary(field: 'title' | 'q', value: string): Promise<Bo
  * with respaced spellings ("YuYu Hakusho"), because a catalogue often files later volumes
  * under a different spelling from earlier ones. The English name gets the deepest search.
  */
-export type EnglishEditions = { volumes: ParsedVolume[]; omnibuses: ParsedOmnibus[] };
+export type EnglishEditions = {
+  volumes: ParsedVolume[];
+  omnibuses: ParsedOmnibus[];
+  /** Wikipedia, the most reliable source, couldn't be reached this time. */
+  wikipediaFailed?: boolean;
+};
 
 export type LookupOptions = {
   /** Google Books API key; without one, Google Books is skipped. */
@@ -155,7 +160,11 @@ export async function findEnglishVolumes(
   const omnibuses = mergeOmnibuses(wiki.omnibuses, parseOmnibuses(listings, allNames));
   // Wikipedia shows the English release is omnibus-only: don't guess singles from stray listings.
   const omnibusOnly = wiki.omnibuses.length > 0 && wiki.volumes.length === 0;
-  return { volumes: omnibusOnly ? [] : parseVolumes(listings, allNames, wiki.volumes), omnibuses };
+  return {
+    volumes: omnibusOnly ? [] : parseVolumes(listings, allNames, wiki.volumes),
+    omnibuses,
+    wikipediaFailed: wiki.failed,
+  };
 }
 
 export type SyncResult = { found: number; added: number; updated: number };
@@ -177,6 +186,8 @@ async function saveEdition(
   seriesId: string,
   edition: string,
   found: (ParsedVolume & { coversFrom?: number | null; coversTo?: number | null })[],
+  /** Only add and fill in: used when Wikipedia was unreachable, so weaker sources can't overwrite. */
+  fillOnly = false,
 ): Promise<{ added: number; updated: number }> {
   if (!found.length) return { added: 0, updated: 0 };
   const columns =
@@ -213,7 +224,7 @@ async function saveEdition(
       continue;
     }
     const patch: Record<string, unknown> = {};
-    if (row.source === 'manual') {
+    if (row.source === 'manual' || fillOnly) {
       if (!row.release_date && v.releaseDate)
         Object.assign(patch, { release_date: v.releaseDate, date_approximate: v.approximateDate });
       if (!row.isbn && v.isbn) patch.isbn = v.isbn;
@@ -258,8 +269,9 @@ export async function syncEnglishVolumes(
   otherNames: string[] = [],
   options: LookupOptions = {},
 ): Promise<SyncResult> {
-  const { volumes, omnibuses } = await findEnglishVolumes(series, otherNames, options);
-  const a = await saveEdition(db, series.id, 'standard', volumes);
+  const { volumes, omnibuses, wikipediaFailed } = await findEnglishVolumes(series, otherNames, options);
+  const fillOnly = Boolean(wikipediaFailed);
+  const a = await saveEdition(db, series.id, 'standard', volumes, fillOnly);
   let b = { added: 0, updated: 0 };
   let omnibusError: Error | null = null;
   try {
@@ -269,6 +281,7 @@ export async function syncEnglishVolumes(
         series.id,
         line,
         omnibuses.filter((o) => o.line === line),
+        fillOnly,
       );
       b = { added: b.added + r.added, updated: b.updated + r.updated };
     }
@@ -277,10 +290,13 @@ export async function syncEnglishVolumes(
   }
   const found = volumes.length + omnibuses.length;
   const note = found ? null : 'No English volumes found. It may not be licensed in English yet.';
-  await db
-    .from('series')
-    .update({ volumes_synced_at: new Date().toISOString(), volumes_sync_note: note })
-    .eq('id', series.id);
+  // Without Wikipedia the list may be incomplete: leave it due, so the next refresh tries again.
+  if (!wikipediaFailed) {
+    await db
+      .from('series')
+      .update({ volumes_synced_at: new Date().toISOString(), volumes_sync_note: note })
+      .eq('id', series.id);
+  }
   if (omnibusError) throw omnibusError;
   return { found, added: a.added + b.added, updated: a.updated + b.updated };
 }

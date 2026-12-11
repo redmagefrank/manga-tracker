@@ -359,11 +359,13 @@ async function findCover(v: { cover_url: string | null; isbn: string | null }) {
   return null;
 }
 
-async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Summary) {
+async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Summary, recheck = false) {
+  // Look again at volumes where no cover was found (for example after a source fix).
+  if (recheck && !dry) await db.from('volumes').update({ cover_checked_at: null }).is('cover_path', null);
   const retryBefore = new Date(Date.now() - COVER_RETRY_DAYS * 864e5).toISOString();
   const { data, error } = await db
     .from('volumes')
-    .select('id, isbn, cover_url')
+    .select('id, isbn, cover_url, number, edition, series(title_display)')
     .or(`cover_checked_at.is.null,and(cover_path.is.null,cover_checked_at.lt.${retryBefore})`)
     .order('cover_checked_at', { ascending: true, nullsFirst: true })
     .limit(limit);
@@ -372,14 +374,29 @@ async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Sum
     if (/cover_(path|checked_at)/.test(error.message)) return void (summary.covers = 'cover migration not run yet');
     throw new Error(error.message);
   }
-  const vols = (data ?? []) as { id: string; isbn: string | null; cover_url: string | null }[];
+  type Vol = {
+    id: string;
+    isbn: string | null;
+    cover_url: string | null;
+    number: number;
+    edition: string;
+    series: { title_display: string } | null;
+  };
+  const vols = (data ?? []) as unknown as Vol[];
   let saved = 0;
   let none = 0;
+  const missing: string[] = [];
   const failed: string[] = [];
   const queue = [...vols];
   const worker = async () => {
     for (let v = queue.shift(); v; v = queue.shift()) {
       const cover = await findCover(v);
+      if (!cover) {
+        const name = `${v.series?.title_display ?? '?'} ${v.edition === 'standard' ? 'vol.' : v.edition} ${v.number}`;
+        missing.push(
+          `${name} (${v.isbn ? `ISBN ${v.isbn}` : v.cover_url ? 'cover link only' : 'no ISBN or cover link'})`,
+        );
+      }
       if (dry) {
         if (cover) saved++;
         else none++;
@@ -408,6 +425,7 @@ async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Sum
     noCoverYet: none,
     stillToCheck: count ?? 0,
     ...(failed.length ? { failed: failed.slice(0, 3) } : {}),
+    ...(missing.length ? { noCover: missing.slice(0, 20) } : {}),
   };
 }
 
@@ -427,7 +445,13 @@ Deno.serve(async (req) => {
     if (mode === 'refresh' || mode === 'all') await refresh(db, batch, dry, summary);
     if (mode === 'refresh' || mode === 'all') await cacheCovers(db, 20, dry, summary);
     if (mode === 'covers')
-      await cacheCovers(db, Number(url.searchParams.get('batch') ?? body.batch ?? 30), dry, summary);
+      await cacheCovers(
+        db,
+        Number(url.searchParams.get('batch') ?? body.batch ?? 30),
+        dry,
+        summary,
+        url.searchParams.has('recheck') || Boolean(body.recheck),
+      );
     if (mode === 'send' || mode === 'all') await send(db, dry, summary);
     return Response.json(summary);
   } catch (e) {
