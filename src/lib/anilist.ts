@@ -14,6 +14,7 @@ export type AniListManga = {
   volumes: number | null;
   chapters: number | null;
   startDate: { year: number | null } | null;
+  externalLinks?: { language: string | null }[] | null;
 };
 
 const FIELDS = `
@@ -27,6 +28,7 @@ const FIELDS = `
   volumes
   chapters
   startDate { year }
+  externalLinks { language }
 `;
 
 async function query<T>(q: string, variables: Record<string, unknown>): Promise<T> {
@@ -43,24 +45,35 @@ async function query<T>(q: string, variables: Record<string, unknown>): Promise<
   return json.data as T;
 }
 
-/** Searches manga, manhwa, manhua and light novels by any title (English, romaji or Japanese). */
+/**
+ * True when the series has an official English release. AniList only fills in the
+ * English title for officially licensed works, and lists English publisher pages
+ * (VIZ, Yen Press, Kodansha USA, ...) under external links.
+ */
+export function hasEnglishRelease(m: Pick<AniListManga, 'title' | 'externalLinks'>): boolean {
+  return Boolean(m.title.english) || Boolean(m.externalLinks?.some((l) => l.language === 'English'));
+}
+
+/**
+ * Searches manga, manhwa and manhua by any title (English, romaji or Japanese).
+ * Light novels and series never published in English are left out.
+ */
 export async function searchManga(search: string): Promise<AniListManga[]> {
   const data = await query<{ Page: { media: AniListManga[] } }>(
     `query ($search: String) {
-      Page(perPage: 20) {
-        media(search: $search, type: MANGA, sort: SEARCH_MATCH) { ${FIELDS} }
+      Page(perPage: 50) {
+        media(search: $search, type: MANGA, format_in: [MANGA, ONE_SHOT], sort: SEARCH_MATCH) { ${FIELDS} }
       }
     }`,
     { search },
   );
-  return data.Page.media;
+  return data.Page.media.filter(hasEnglishRelease);
 }
 
 export async function getManga(id: number): Promise<AniListManga> {
-  const data = await query<{ Media: AniListManga }>(
-    `query ($id: Int) { Media(id: $id, type: MANGA) { ${FIELDS} } }`,
-    { id },
-  );
+  const data = await query<{ Media: AniListManga }>(`query ($id: Int) { Media(id: $id, type: MANGA) { ${FIELDS} } }`, {
+    id,
+  });
   return data.Media;
 }
 

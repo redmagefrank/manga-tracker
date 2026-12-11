@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
@@ -67,10 +67,28 @@ export function Typeahead({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rowRefs = useRef(new Map<number, unknown>());
 
-  useEffect(() => () => {
-    if (blurTimer.current) clearTimeout(blurTimer.current);
+  // On the web, pressing inside the dropdown (including its scrollbar) would take focus
+  // from the search box and close the dropdown. Keep focus in the box; clicks still work.
+  const keepFocus = useCallback((node: unknown) => {
+    if (Platform.OS !== 'web' || !node) return;
+    (node as HTMLElement).addEventListener('mousedown', (e) => e.preventDefault());
   }, []);
+
+  // Keep the highlighted row visible when moving through a long list with the arrow keys.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || active < 0) return;
+    const el = rowRefs.current.get(active) as unknown as HTMLElement | null | undefined;
+    el?.scrollIntoView?.({ block: 'nearest' });
+  }, [active]);
+
+  useEffect(
+    () => () => {
+      if (blurTimer.current) clearTimeout(blurTimer.current);
+    },
+    [],
+  );
 
   const showDropdown = open && value.trim().length >= 2 && (suggestions.length > 0 || loading);
   const rows = suggestions.length + (footer ? 1 : 0);
@@ -111,7 +129,12 @@ export function Typeahead({
 
   return (
     <View style={styles.wrap}>
-      <View style={[styles.inputRow, { borderColor: showDropdown ? theme.accent : theme.border, backgroundColor: theme.backgroundElement }]}>
+      <View
+        style={[
+          styles.inputRow,
+          { borderColor: showDropdown ? theme.accent : theme.border, backgroundColor: theme.backgroundElement },
+        ]}
+      >
         <TextInput
           autoFocus
           value={value}
@@ -151,57 +174,81 @@ export function Typeahead({
 
       {showDropdown ? (
         <View
+          ref={keepFocus}
           accessibilityRole="list"
           style={[
             styles.dropdown,
             { backgroundColor: theme.background, borderColor: theme.border },
             Platform.OS === 'web' ? ({ boxShadow: '0 8px 24px rgba(0,0,0,0.18)' } as object) : styles.nativeShadow,
-          ]}>
-          {suggestions.map((s, i) => (
-            <View key={s.key}>
-              {sectionStarts.has(i) ? (
-                <T size={11} weight="600" secondary style={styles.section}>
-                  {sectionStarts.get(i)!.toUpperCase()}
-                </T>
-              ) : null}
-              <Pressable
-                accessibilityRole="button"
-                onHoverIn={() => setActive(i)}
-                onPress={() => choose(i)}
-                style={[styles.row, { backgroundColor: active === i ? theme.backgroundSelected : 'transparent' }]}>
-                <View style={[styles.thumb, { backgroundColor: s.coverColor ?? theme.backgroundElement }]}>
-                  {s.coverUrl ? <Image source={s.coverUrl} style={{ flex: 1 }} contentFit="cover" /> : null}
-                </View>
-                <View style={{ flex: 1 }}>
-                  <T size={15} weight="500" numberOfLines={1}>
-                    {highlight(s.title, value, (b) => (
-                      <T size={15} weight="700">{b}</T>
-                    ))}
+          ]}
+        >
+          <ScrollView style={styles.list} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+            {suggestions.map((s, i) => (
+              <View key={s.key} ref={(r) => void rowRefs.current.set(i, r)}>
+                {sectionStarts.has(i) ? (
+                  <T size={11} weight="600" secondary style={styles.section}>
+                    {sectionStarts.get(i)!.toUpperCase()}
                   </T>
-                  {s.matchedName && s.matchedName !== s.title ? (
-                    <T size={12} secondary numberOfLines={1}>
-                      {highlight(s.matchedName, value, (b) => (
-                        <T size={12} weight="700" secondary>{b}</T>
+                ) : null}
+                <Pressable
+                  accessibilityRole="button"
+                  onHoverIn={() => setActive(i)}
+                  onPress={() => choose(i)}
+                  style={[styles.row, { backgroundColor: active === i ? theme.backgroundSelected : 'transparent' }]}
+                >
+                  <View style={[styles.thumb, { backgroundColor: s.coverColor ?? theme.backgroundElement }]}>
+                    {s.coverUrl ? <Image source={s.coverUrl} style={{ flex: 1 }} contentFit="cover" /> : null}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <T size={15} weight="500" numberOfLines={1}>
+                      {highlight(s.title, value, (b) => (
+                        <T size={15} weight="700">
+                          {b}
+                        </T>
                       ))}
                     </T>
-                  ) : null}
-                  {s.meta ? <T size={11} secondary numberOfLines={1}>{s.meta}</T> : null}
-                </View>
-                {s.tag ? (
-                  <View style={[styles.tag, { borderColor: theme.owned }]}>
-                    <T size={11} weight="600" color={theme.owned}>{s.tag}</T>
+                    {s.matchedName && s.matchedName !== s.title ? (
+                      <T size={12} secondary numberOfLines={1}>
+                        {highlight(s.matchedName, value, (b) => (
+                          <T size={12} weight="700" secondary>
+                            {b}
+                          </T>
+                        ))}
+                      </T>
+                    ) : null}
+                    {s.meta ? (
+                      <T size={11} secondary numberOfLines={1}>
+                        {s.meta}
+                      </T>
+                    ) : null}
                   </View>
-                ) : null}
-              </Pressable>
-            </View>
-          ))}
+                  {s.tag ? (
+                    <View style={[styles.tag, { borderColor: theme.owned }]}>
+                      <T size={11} weight="600" color={theme.owned}>
+                        {s.tag}
+                      </T>
+                    </View>
+                  ) : null}
+                </Pressable>
+              </View>
+            ))}
+          </ScrollView>
           {footer ? (
             <Pressable
               accessibilityRole="button"
               onHoverIn={() => setActive(suggestions.length)}
               onPress={() => choose(suggestions.length)}
-              style={[styles.footer, { borderTopColor: theme.border, backgroundColor: active === suggestions.length ? theme.backgroundSelected : 'transparent' }]}>
-              <T size={13} weight="600" color={theme.accent}>{footer}</T>
+              style={[
+                styles.footer,
+                {
+                  borderTopColor: theme.border,
+                  backgroundColor: active === suggestions.length ? theme.backgroundSelected : 'transparent',
+                },
+              ]}
+            >
+              <T size={13} weight="600" color={theme.accent}>
+                {footer}
+              </T>
             </Pressable>
           ) : null}
         </View>
@@ -223,12 +270,25 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 10,
     paddingVertical: 4,
-    maxHeight: scale(460),
     overflow: 'hidden',
   },
-  nativeShadow: { shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 8 },
+  // Rows scroll; the "See all" footer stays pinned below them.
+  list: { maxHeight: scale(420) },
+  nativeShadow: {
+    shadowColor: '#000',
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 8,
+  },
   section: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 2, letterSpacing: 0.5 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: scale(Spacing.two + 2), paddingHorizontal: scale(12), paddingVertical: scale(6) },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(Spacing.two + 2),
+    paddingHorizontal: scale(12),
+    paddingVertical: scale(6),
+  },
   thumb: { width: scale(34), height: scale(51), borderRadius: 4, overflow: 'hidden' },
   tag: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 1 },
   footer: { paddingHorizontal: 12, paddingVertical: 10, borderTopWidth: 1, marginTop: 4 },

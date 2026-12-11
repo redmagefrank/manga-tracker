@@ -14,11 +14,16 @@ import { useLibrary } from '@/lib/use-library';
 
 const FORMAT_LABEL: Record<string, string> = { MANGA: 'Manga', NOVEL: 'Light novel', ONE_SHOT: 'One-shot' };
 const COUNTRY_LABEL: Record<string, string> = { JP: 'Japan', KR: 'Korea', CN: 'China', TW: 'Taiwan' };
-const MAX_LIBRARY_SUGGESTIONS = 3;
-const MAX_ANILIST_SUGGESTIONS = 8;
+const MAX_LIBRARY_SUGGESTIONS = 5;
+const MAX_ANILIST_SUGGESTIONS = 30; // the dropdown scrolls
 
 const mangaNames = (m: AniListManga) => [m.title.english, m.title.romaji, m.title.native, ...m.synonyms];
-const entryNames = (e: LibraryEntry) => [e.series.title_display, e.series.title_english, e.series.title_romaji, e.series.title_native];
+const entryNames = (e: LibraryEntry) => [
+  e.series.title_display,
+  e.series.title_english,
+  e.series.title_romaji,
+  e.series.title_native,
+];
 
 type Target =
   | { kind: 'library'; entry: LibraryEntry }
@@ -177,7 +182,8 @@ export default function Search() {
         }}
       />
       <T size={13} secondary>
-        Suggestions update as you type. Use the arrow keys and Enter, or click one. Series data from AniList.
+        Suggestions update as you type. Use the arrow keys and Enter, or click one. Only series published in English are
+        shown. Series data from AniList.
       </T>
       <ErrorText error={error} />
 
@@ -224,22 +230,39 @@ function ResultCard({
   return (
     <Card style={{ flexDirection: 'row', gap: Spacing.three }}>
       <View
-        style={{ width: scale(80), aspectRatio: 2 / 3, borderRadius: 6, overflow: 'hidden', backgroundColor: m.coverImage.color ?? theme.backgroundSelected }}>
+        style={{
+          width: scale(80),
+          aspectRatio: 2 / 3,
+          borderRadius: 6,
+          overflow: 'hidden',
+          backgroundColor: m.coverImage.color ?? theme.backgroundSelected,
+        }}
+      >
         {m.coverImage.large ? <Image source={m.coverImage.large} style={{ flex: 1 }} contentFit="cover" /> : null}
       </View>
       <View style={{ flex: 1, gap: 2 }}>
         <T weight="600">{main}</T>
         {others.map((n) => (
-          <T key={n} size={13} secondary>{n}</T>
+          <T key={n} size={13} secondary>
+            {n}
+          </T>
         ))}
         {m.synonyms.length ? (
-          <T size={12} secondary numberOfLines={2}>Also known as: {m.synonyms.slice(0, 4).join(', ')}</T>
+          <T size={12} secondary numberOfLines={2}>
+            Also known as: {m.synonyms.slice(0, 4).join(', ')}
+          </T>
         ) : null}
-        <T size={12} secondary>{metaLine(m, true)}</T>
+        <T size={12} secondary>
+          {metaLine(m, true)}
+        </T>
         <View style={{ flexDirection: 'row', marginTop: Spacing.two }}>
           {inLibrary ? (
-            <Pressable onPress={() => router.replace({ pathname: '/series/[id]', params: { id: inLibrary.series_id } })}>
-              <T size={14} weight="600" color={theme.owned}>In your library · open</T>
+            <Pressable
+              onPress={() => router.replace({ pathname: '/series/[id]', params: { id: inLibrary.series_id } })}
+            >
+              <T size={14} weight="600" color={theme.owned}>
+                In your library · open
+              </T>
             </Pressable>
           ) : (
             <Button label="Add to my library" small onPress={add} busy={adding} />
