@@ -1,0 +1,60 @@
+// Spots series whose volume list or covers look wrong, in words for the person. Used by the
+// alert job's weekly health check (which retries first and records what's left) and tested
+// on its own.
+
+export type HealthVolume = {
+  number: number;
+  edition: string;
+  isbn: string | null;
+  source: string;
+  release_date: string | null;
+  cover_path: string | null;
+  cover_checked_at: string | null;
+};
+
+export type HealthInput = {
+  volumes: HealthVolume[];
+  /** English volumes MangaUpdates lists, when it gives a count. */
+  englishVolumes?: number | null;
+  today: string;
+};
+
+/** What's wrong with a series' list, or [] when it looks fine. */
+export function healthProblems({ volumes, englishVolumes, today }: HealthInput): string[] {
+  const out: string[] = [];
+  const books = volumes.filter((v) => v.isbn || v.source === 'manual');
+  if (!books.length) {
+    out.push('No English volumes found');
+    return out;
+  }
+  const standard = volumes.filter((v) => v.edition === 'standard');
+  const highest = Math.max(0, ...standard.filter((v) => v.isbn || v.source === 'manual').map((v) => v.number));
+  const gaps = standard
+    .filter((v) => v.number < highest && !v.isbn && v.source !== 'manual')
+    .map((v) => v.number)
+    .sort((a, b) => a - b);
+  if (gaps.length) out.push(`No book found for ${volumeList(gaps)}`);
+  // Collected editions are numbered their own way, so the count is only compared for singles.
+  const collected = books.some((v) => v.edition !== 'standard');
+  if (englishVolumes && !collected && highest < englishVolumes)
+    out.push(`MangaUpdates lists ${englishVolumes} English volumes; books found up to vol. ${highest}`);
+  // Released books the cover search has looked at and found nothing for.
+  const noCover = volumes
+    .filter((v) => v.isbn && !v.cover_path && v.cover_checked_at && v.release_date && v.release_date <= today)
+    .map((v) => v.number)
+    .sort((a, b) => a - b);
+  if (noCover.length) out.push(`No cover found for ${volumeList(noCover)}`);
+  return out;
+}
+
+/** [1,2,3,5] → "vol. 1–3, 5" */
+export function volumeList(numbers: number[]): string {
+  const parts: string[] = [];
+  for (let i = 0; i < numbers.length; i++) {
+    let j = i;
+    while (j + 1 < numbers.length && numbers[j + 1] === numbers[j] + 1) j++;
+    parts.push(j > i ? `${numbers[i]}–${numbers[j]}` : String(numbers[i]));
+    i = j;
+  }
+  return `vol. ${parts.slice(0, 6).join(', ')}${parts.length > 6 ? '…' : ''}`;
+}

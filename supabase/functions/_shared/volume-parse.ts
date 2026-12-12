@@ -154,6 +154,14 @@ export function splitVolume(fullTitle: string): { base: string; number: number }
 }
 
 /**
+ * The publisher part of an ISBN, roughly: publishers' ranges differ in length, but the first
+ * seven digits ("9781974" for VIZ's recent books) tell two publishers apart well enough.
+ */
+export function isbnPublisher(isbn: string): string {
+  return isbn.slice(0, 7);
+}
+
+/**
  * Keys for the series-name part of a listing title. A trailing bracket is tried without it
  * too: catalogues file some books as "Model (Model), Vol. 1 (Model)".
  */
@@ -225,6 +233,7 @@ export function parseVolumes(
   // Listings may run a little past the reference list (it can lag new releases), but a
   // number far beyond it is a different edition or format (e.g. light novels).
   const ceiling = reference.length ? Math.max(...reference.map((v) => v.number)) + 2 : Infinity;
+  const isbnsByNumber = new Map<number, { isbn: string; cover: string | null }[]>();
 
   for (const l of listings) {
     if (l.language && !['en', 'eng'].includes(l.language)) continue;
@@ -246,6 +255,13 @@ export function parseVolumes(
     if (reference.length && split.number > ceiling - 2 && !l.isbn13) continue;
 
     const { date, approximate } = toIsoDate(l.publishedDate);
+    if (l.isbn13) {
+      const list = isbnsByNumber.get(split.number) ?? [];
+      const same = list.find((c) => c.isbn === l.isbn13);
+      if (!same) list.push({ isbn: l.isbn13, cover: l.thumbnail ?? null });
+      else if (!same.cover && l.thumbnail) same.cover = l.thumbnail;
+      isbnsByNumber.set(split.number, list);
+    }
     const prev = byNumber.get(split.number);
     if (!prev) {
       byNumber.set(split.number, {
@@ -273,6 +289,25 @@ export function parseVolumes(
     if (!prev.coverUrl && l.thumbnail && (!prev.isbn || !l.isbn13 || prev.isbn === l.isbn13))
       prev.coverUrl = l.thumbnail;
     prev.isbn ??= l.isbn13 ?? null;
+  }
+
+  // Two books listed under one number (another publisher's book with the same name, such as
+  // a webcomic called Devil's Candy): keep the one from the publisher of most other volumes,
+  // told apart by the publisher part of the ISBN.
+  const prefixCount = new Map<string, number>();
+  for (const list of isbnsByNumber.values())
+    for (const p of new Set(list.map((c) => isbnPublisher(c.isbn)))) prefixCount.set(p, (prefixCount.get(p) ?? 0) + 1);
+  const fromReference = new Set(reference.filter((v) => v.isbn).map((v) => v.number));
+  for (const [n, list] of isbnsByNumber) {
+    const v = byNumber.get(n);
+    if (!v || fromReference.has(n) || list.length < 2) continue;
+    const best = list.reduce((a, b) =>
+      (prefixCount.get(isbnPublisher(b.isbn)) ?? 0) > (prefixCount.get(isbnPublisher(a.isbn)) ?? 0) ? b : a,
+    );
+    if (best.isbn !== v.isbn) {
+      v.isbn = best.isbn;
+      v.coverUrl = best.cover;
+    }
   }
 
   const highestKnown = Math.max(0, ...byNumber.keys());

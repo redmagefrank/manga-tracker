@@ -1,0 +1,201 @@
+// Saved test cases: series that were once found wrongly or not at all. Each runs the real
+// lookup against a stand-in for the book catalogues, built from what they actually answered,
+// so a later change can't quietly break them again.
+
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+
+import { aniListInfo } from '../supabase/functions/_shared/anilist-info.ts';
+import { knownEditions, searchCatalog } from '../supabase/functions/_shared/catalog-search.ts';
+import { findEnglishVolumes, syncEnglishVolumes } from '../supabase/functions/_shared/volume-lookup.ts';
+
+type Doc = { title: string; isbn?: string[]; language?: string[]; publish_date?: string[]; publisher?: string[] };
+type Handler = (url: URL, body: string) => unknown;
+
+const realFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+/** Answers catalogue requests from `routes` (host → handler); Wikipedia knows nothing unless given. */
+function fakeWeb(routes: Record<string, Handler>) {
+  const seen: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+    seen.push(url.href);
+    const handler = routes[url.host];
+    if (handler) return Response.json(handler(url, String(init?.body ?? '')));
+    if (url.host === 'en.wikipedia.org') return Response.json({ query: { search: [], allpages: [] } });
+    return new Response('not found', { status: 404 });
+  }) as typeof fetch;
+  return seen;
+}
+
+const eng = (title: string, isbn: string, date = '2020'): Doc => ({
+  title,
+  isbn: [isbn],
+  language: ['eng'],
+  publish_date: [date],
+});
+
+// Other books that share these names (from Open Library's real answers).
+const UNRELATED_MODEL: Doc[] = Array.from({ length: 200 }, (_, i) =>
+  eng(
+    ['Model Systems in Behavioral Ecology', 'Handbook of model rocketry', 'Mathematical Models'][i % 3],
+    `978000000${String(i).padStart(4, '0')}`,
+  ),
+);
+const MODEL_VOLUMES: Doc[] = [
+  eng('Model (Model), Vol. 1 (Model)', '9781591827115', '2004'),
+  eng('Model (Model), Vol. 2 (Model)', '9781591827122', '2004'),
+  eng('Model, Vol. 3', '9781591827139', '2005'),
+  eng('Model Volume 4 (Model)', '9781591827146', '2005'),
+  eng('Model Vol. 5', '9781595320070', '2005'),
+  eng('Model Volume 6 (Model)', '9781595320087', '2006'),
+  eng('Model Volume 7 (Model)', '9781595320094', '2006'),
+  { title: 'Model, Tome 2 :', isbn: ['9782752202116'], language: ['fre'] },
+];
+
+test('Model by Lee So-young: found by its author, all 7 Tokyopop volumes', async () => {
+  fakeWeb({
+    'graphql.anilist.co': () => ({
+      data: {
+        Media: {
+          volumes: 7,
+          format: 'MANGA',
+          staff: { edges: [{ role: 'Story', node: { name: { full: 'So-Yeong Lee', last: 'Lee' } } }] },
+        },
+      },
+    }),
+    'openlibrary.org': (url) =>
+      // The name alone is buried under other books called "Model"; with the author it isn't.
+      url.searchParams.get('author') === 'Lee'
+        ? { docs: [...MODEL_VOLUMES, ...UNRELATED_MODEL.slice(0, 20)] }
+        : { docs: UNRELATED_MODEL },
+  });
+  const info = await aniListInfo(30455);
+  assert.deepEqual(info?.authors, ['Lee']);
+  const { volumes } = await findEnglishVolumes(
+    { title_english: 'Model', title_display: 'Model', title_romaji: 'Model' },
+    [],
+    { authors: info?.authors },
+  );
+  assert.deepEqual(
+    volumes.map((v) => [v.number, v.isbn]),
+    MODEL_VOLUMES.slice(0, 7).map((d, i) => [i + 1, d.isbn![0]]),
+  );
+});
+
+test('Dr. STONE Reboot: Byakuya: one book, catalogued without its subtitle', async () => {
+  fakeWeb({
+    'openlibrary.org': (url) =>
+      /reboot/i.test(url.searchParams.get('q') ?? '')
+        ? {
+            docs: [eng('Dr. STONE Reboot', '9781974720835', 'Mar 02, 2021'), eng('Dr. STONE, Vol. 1', '9781974702619')],
+          }
+        : { docs: [] },
+  });
+  const { volumes } = await findEnglishVolumes(
+    {
+      title_english: 'Dr. STONE Reboot: Byakuya',
+      title_display: 'Dr. STONE Reboot: Byakuya',
+      title_romaji: 'Dr. STONE reboot: Byakuya',
+    },
+    [],
+    { oneVolume: true },
+  );
+  assert.deepEqual(
+    volumes.map((v) => [v.number, v.isbn]),
+    [[1, '9781974720835']],
+  );
+});
+
+const DEVILS_CANDY: Doc[] = [
+  eng("The devil's candy", '9780330327510', '1991'),
+  eng("Devil's Candy", '9781980568735', '2018'),
+  // A different comic with the same name, from another publisher.
+  eng("Devil's Candy Book 2", '9781946698520', '2019'),
+  eng("Devil's Candy, Vol. 2", '9781974726592', '2023'),
+  eng("Devil's Candy, Vol. 3", '9781974726608', '2023'),
+  eng("Devil's Candy, Vol. 5", '9781974726622', '2024'),
+  eng("Devil's Candy, Vol. 4", '9781974726615', '2024'),
+  eng("Devil's Candy, Vol. 1", '9781974723522', '2022'),
+  eng("Summary of Julie Salamon's the Devil's Candy", '9798350002058', '2023'),
+];
+
+test("Devil's Candy: found by search with a proper name, and the VIZ books only", async () => {
+  fakeWeb({ 'openlibrary.org': () => ({ docs: DEVILS_CANDY }) });
+  const found = await searchCatalog("devil's candy");
+  assert.equal(found[0]?.name, "Devil's Candy");
+  assert.equal(found[0]?.volumes, 5);
+  const { volumes } = await findEnglishVolumes({
+    title_english: "Devil's Candy",
+    title_display: "Devil's Candy",
+    title_romaji: null,
+  });
+  assert.deepEqual(
+    volumes.map((v) => [v.number, v.isbn]),
+    [
+      [1, '9781974723522'],
+      [2, '9781974726592'],
+      [3, '9781974726608'],
+      [4, '9781974726615'],
+      [5, '9781974726622'],
+    ],
+  );
+});
+
+test('Pretty Guardian Sailor Moon: the 12-volume Kodansha edition is offered and keeps its own ISBNs', async () => {
+  const [edition] = knownEditions('sailor moon');
+  assert.equal(edition?.title, 'Pretty Guardian Sailor Moon');
+  assert.equal(edition?.isbns.length, 12);
+  assert.equal(edition?.isbns[0], '9781935429746');
+  // Saved as a list of ISBNs, it is never looked up again (so the 1990s Mixx edition can't mix in).
+  const seen = fakeWeb({});
+  const db = { from: () => assert.fail('nothing should be saved') };
+  const r = await syncEnglishVolumes(db, {
+    id: 'x',
+    title_english: 'Pretty Guardian Sailor Moon',
+    title_display: 'Pretty Guardian Sailor Moon',
+    title_romaji: null,
+    format: 'ISBN_LIST',
+  });
+  assert.equal(r.found, 0);
+  assert.deepEqual(seen, []);
+});
+
+test('Tokyo Revengers: printed two volumes to a book, shown as 2-in-1s with the print ISBNs', async () => {
+  const entry = (n: number, digital: string, print: string) =>
+    `{{Graphic novel list\n|VolumeNumber    = ${n}\n|OriginalRelDate = May 17, 2017\n|LicensedRelDate = October 16, 2018 (digital)<br />July 26, 2022 (physical)\n|LicensedISBN    = ${digital}\n|LicensedISBN_note = (digital)<br />{{ISBNT|${print}}} (physical)\n}}\n`;
+  const wikitext =
+    '==Volume list==\n' +
+    entry(1, '978-1-64212-515-3', '978-1-63858-571-8') +
+    entry(2, '978-1-64212-580-1', '978-1-63858-571-8') +
+    entry(3, '978-1-64212-600-6', '978-1-63858-572-5') +
+    entry(4, '978-1-64212-601-3', '978-1-63858-572-5');
+  fakeWeb({
+    'en.wikipedia.org': (url) => {
+      const p = url.searchParams;
+      if (p.get('list') === 'search') return { query: { search: [{ title: 'List of Tokyo Revengers chapters' }] } };
+      if (p.get('list') === 'allpages') return { query: { allpages: [{ title: 'List of Tokyo Revengers chapters' }] } };
+      return { parse: { wikitext } };
+    },
+    // Digital single volumes are also listed; the print edition is 2-in-1s only.
+    'openlibrary.org': () => ({
+      docs: [eng('Tokyo Revengers, Vol. 1', '9781642125153'), eng('Tokyo Revengers, Vol. 2', '9781642125801')],
+    }),
+  });
+  const r = await findEnglishVolumes({
+    title_english: 'Tokyo Revengers',
+    title_display: 'Tokyo Revengers',
+    title_romaji: 'Tokyo Revengers',
+  });
+  assert.equal(r.volumes.length, 0);
+  assert.deepEqual(
+    r.omnibuses.map((o) => [o.number, o.coversFrom, o.coversTo, o.isbn]),
+    [
+      [1, 1, 2, '9781638585718'],
+      [2, 3, 4, '9781638585725'],
+    ],
+  );
+});

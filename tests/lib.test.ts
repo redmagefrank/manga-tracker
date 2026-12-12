@@ -891,3 +891,32 @@ test('AniList credits give the family names of the writer and artist only', () =
     ['Inagaki', 'Boichi'],
   );
 });
+
+test('the health check names what is wrong in words', async () => {
+  const { healthProblems, volumeList } = await import('../supabase/functions/_shared/health.ts');
+  const v = (number: number, isbn: string | null, extra: Record<string, unknown> = {}) => ({
+    number,
+    edition: 'standard',
+    isbn,
+    source: isbn ? 'openlibrary' : 'inferred',
+    release_date: '2020-01-01',
+    cover_path: 'x.jpg',
+    cover_checked_at: '2026-01-01',
+    ...extra,
+  });
+  assert.equal(volumeList([1, 2, 3, 5]), 'vol. 1–3, 5');
+  assert.deepEqual(healthProblems({ volumes: [], today: '2026-12-12' }), ['No English volumes found']);
+  assert.deepEqual(healthProblems({ volumes: [v(1, '9781'), v(2, '9782')], today: '2026-12-12' }), []);
+  assert.deepEqual(
+    healthProblems({
+      volumes: [v(1, '9781'), v(2, null), v(3, '9783', { cover_path: null })],
+      englishVolumes: 5,
+      today: '2026-12-12',
+    }),
+    [
+      'No book found for vol. 2',
+      'MangaUpdates lists 5 English volumes; books found up to vol. 3',
+      'No cover found for vol. 3',
+    ],
+  );
+});

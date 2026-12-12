@@ -24,6 +24,9 @@ export type Series = {
   format: string | null;
   country: string | null;
   publisher_en?: string | null;
+  /** What the weekly health check couldn't fix ("No book found for vol. 3"); [] when fine. */
+  health_problems?: string[] | null;
+  health_requested_at?: string | null;
 };
 
 export const READING_STATUSES = ['reading', 'caught_up', 'planning', 'paused', 'completed', 'dropped'] as const;
@@ -481,4 +484,12 @@ export async function markChaptersRead(seriesId: string, from: number, upTo: num
     );
   }
   await updateFollow(seriesId, { current_chapter: upTo });
+}
+
+/**
+ * "Report a problem": asks the server's health check to look this series over again on its
+ * next hourly run (the app also looks it up again right away).
+ */
+export async function reportSeriesProblem(seriesId: string) {
+  check(await supabase.from('series').update({ health_requested_at: new Date().toISOString() }).eq('id', seriesId));
 }

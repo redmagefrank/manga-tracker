@@ -32,6 +32,7 @@ function RootStack() {
         <Stack.Screen name="index" options={{ title: 'My manga' }} />
         <Stack.Screen name="search" options={{ title: 'Add a series' }} />
         <Stack.Screen name="missing" options={{ title: 'Missing volumes' }} />
+        <Stack.Screen name="attention" options={{ title: 'Needs attention' }} />
         <Stack.Screen name="series/[id]" options={{ title: '' }} />
       </Stack.Protected>
     </Stack>

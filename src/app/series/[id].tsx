@@ -24,6 +24,7 @@ import {
   loadSeries,
   READING_STATUSES,
   removeFromLibrary,
+  reportSeriesProblem,
   setVolumeFlags,
   updateFollow,
   userVolume,
@@ -122,6 +123,20 @@ export default function SeriesScreen() {
     },
     [detail, reload],
   );
+  // "Report a problem": look the series up again now, and have the server's health check
+  // (with MangaUpdates and the cover search) go over it on its next hourly run.
+  const [reported, setReported] = useState(false);
+  const report = useCallback(async () => {
+    if (!detail) return;
+    try {
+      await reportSeriesProblem(detail.series.id);
+      setReported(true);
+    } catch (e) {
+      setSyncMessage(e instanceof Error ? e.message : String(e));
+      return;
+    }
+    await sync(false);
+  }, [detail, sync]);
   useEffect(() => {
     if (!syncAfterReload.current || !detail) return;
     syncAfterReload.current = false;
@@ -323,10 +338,29 @@ export default function SeriesScreen() {
                   onPress={() => sync(false)}
                   busy={busy === 'sync'}
                 />
+                <Button small kind="secondary" label="Report a problem" onPress={report} disabled={busy === 'sync'} />
               </View>
+              {series.health_problems?.length ? (
+                <View style={{ gap: 2 }}>
+                  <T size={12} weight="600" color={theme.gap}>
+                    Needs attention (the weekly check retried and couldn&apos;t fix this):
+                  </T>
+                  {series.health_problems.map((p) => (
+                    <T key={p} size={12} color={theme.gap}>
+                      • {p}
+                    </T>
+                  ))}
+                </View>
+              ) : null}
               {syncMessage && busy !== 'sync' ? (
                 <T size={12} secondary>
                   {syncMessage}
+                </T>
+              ) : null}
+              {reported && busy !== 'sync' ? (
+                <T size={12} secondary>
+                  Thanks. It was looked up again just now, and the server will check it more thoroughly within the hour.
+                  Anything it can&apos;t fix shows up under Needs attention.
                 </T>
               ) : null}
               {series.anilist_id === null ? (

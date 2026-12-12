@@ -1,11 +1,12 @@
 import { router, Stack } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Pressable, useWindowDimensions, View } from 'react-native';
 
 import { AppMenu } from '@/components/app-menu';
 import { SeriesCard, toVolumeInputs } from '@/components/series-card';
 import { Button, Chip, ErrorText, Field, Screen, T } from '@/components/ui';
 import { MaxContentWidth, scale, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { seriesTotals, todayIso } from '@/lib/collection';
 import type { LibraryEntry } from '@/lib/data';
 import { usePushNotifications } from '@/lib/push';
@@ -29,6 +30,7 @@ const SORTS: { key: Sort; label: string }[] = [
 ];
 
 export default function Library() {
+  const theme = useTheme();
   const { library, error } = useLibrary();
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<Sort>('recent');
@@ -92,6 +94,8 @@ export default function Library() {
     }
     return total ? { total, missing } : null;
   }, [library]);
+  // Series the weekly health check couldn't fix on its own.
+  const attention = (library ?? []).filter((e) => e.series.health_problems?.length).length;
 
   return (
     <Screen>
@@ -108,6 +112,14 @@ export default function Library() {
           />
         </View>
       </View>
+
+      {attention ? (
+        <Pressable onPress={() => router.push('/attention')} accessibilityRole="button">
+          <T size={14} color={theme.gap}>
+            {attention === 1 ? '1 series needs' : `${attention} series need`} attention: tap to see why ›
+          </T>
+        </Pressable>
+      ) : null}
 
       <Field placeholder="Filter by any title: English, romaji or Japanese" value={query} onChangeText={setQuery} />
 

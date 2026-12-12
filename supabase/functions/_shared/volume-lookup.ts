@@ -570,6 +570,7 @@ export async function syncEnglishVolumes(
     updated: a.updated + b.updated + isbnsFound,
     wikipediaFailed,
     isbnsFound,
+    mangaUpdates: mu ? (mu.failed ? 'failed' : (mu.englishVolumes ?? 'no count')) : undefined,
     problems: [...new Set([...(problems ?? []), ...trouble])],
   };
 }

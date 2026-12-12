@@ -31,6 +31,7 @@ import {
   type DigestItem,
 } from '../_shared/alerts.ts';
 import { coverCandidates, imageSize, isPlaceholderCover, looksBlank } from '../_shared/cover-sources.ts';
+import { healthProblems, type HealthVolume } from '../_shared/health.ts';
 import { syncEnglishVolumes } from '../_shared/volume-lookup.ts';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
@@ -412,6 +413,85 @@ async function resync(db: Client, batch: number, before: string, after: string, 
   };
 }
 
+const HEALTH_EVERY_DAYS = 7;
+const HEALTH_BATCH = 2; // series looked over per hourly run (a retry is a full lookup)
+
+/**
+ * Weekly health check: looks over a couple of followed series per run (series where someone
+ * pressed "Report a problem" first). Each is looked up again, with MangaUpdates, and whatever
+ * still looks wrong is saved for the app's "Needs attention" list.
+ * Missing covers are retried by the cover search every few days on their own.
+ */
+async function health(db: Client, dry: boolean, summary: Summary) {
+  const { data: follows, error } = await db.from('user_series').select('series(*)');
+  if (error) throw new Error(error.message);
+  type S = Record<string, unknown> & {
+    id: string;
+    title_display: string;
+    health_checked_at?: string | null;
+    health_requested_at?: string | null;
+  };
+  const all = [
+    ...new Map(((follows ?? []) as unknown as { series: S }[]).map((f) => [f.series.id, f.series])).values(),
+  ];
+  // The health-check migration hasn't been run yet: skip quietly.
+  if (all.length && !('health_problems' in all[0])) return void (summary.health = 'health migration not run yet');
+  const stale = Date.now() - HEALTH_EVERY_DAYS * 864e5;
+  const due = all
+    .filter((s) => s.health_requested_at || !s.health_checked_at || Date.parse(s.health_checked_at) < stale)
+    .sort(
+      (a, b) =>
+        Number(Boolean(b.health_requested_at)) - Number(Boolean(a.health_requested_at)) ||
+        String(a.health_checked_at ?? '').localeCompare(String(b.health_checked_at ?? '')),
+    )
+    .slice(0, HEALTH_BATCH);
+  const volumesOf = async (id: string) => {
+    const { data } = await db
+      .from('volumes')
+      .select('number, edition, isbn, source, release_date, cover_path, cover_checked_at')
+      .eq('series_id', id);
+    return (data ?? []) as HealthVolume[];
+  };
+  const report: Record<string, string[]> = {};
+  for (const s of due) {
+    try {
+      if (dry) {
+        report[s.title_display] = healthProblems({ volumes: await volumesOf(s.id), today: today() });
+        continue;
+      }
+      // Look the series up again (the retry), with MangaUpdates for its English volume count,
+      // then see what's still wrong.
+      const { data: titles } = await db.from('series_titles').select('title').eq('series_id', s.id);
+      const res = await syncEnglishVolumes(
+        db,
+        s as never,
+        (titles ?? []).map((t: { title: string }) => t.title),
+        { google: false, mangaUpdates: true },
+      );
+      // A catalogue was down or limiting requests: try again next hour rather than report
+      // problems that are really an outage.
+      if (res.wikipediaFailed || res.problems?.length) {
+        report[s.title_display] = [`retry later (${(res.problems ?? []).join('; ') || 'Wikipedia unreachable'})`];
+        continue;
+      }
+      const problems = healthProblems({
+        volumes: await volumesOf(s.id),
+        englishVolumes: typeof res.mangaUpdates === 'number' ? res.mangaUpdates : null,
+        today: today(),
+      });
+      report[s.title_display] = problems;
+      await db
+        .from('series')
+        .update({ health_problems: problems, health_checked_at: new Date().toISOString(), health_requested_at: null })
+        .eq('id', s.id);
+    } catch (e) {
+      report[s.title_display] = [`check failed: ${e instanceof Error ? e.message : e}`];
+    }
+  }
+  const { count } = await db.from('series').select('id', { count: 'exact', head: true }).neq('health_problems', '{}');
+  summary.health = { checked: report, needsAttention: count ?? 0 };
+}
+
 // Some cover services turn away requests that don't look like a browser.
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -624,6 +704,7 @@ Deno.serve(async (req) => {
       );
     }
     if (mode === 'refresh' || mode === 'all') await refresh(db, batch, dry, summary);
+    if (mode === 'refresh' || mode === 'all' || mode === 'health') await health(db, dry, summary);
     if (mode === 'refresh' || mode === 'all') await cacheCovers(db, 40, dry, summary);
     if (mode === 'inspect')
       await inspect(

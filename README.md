@@ -124,6 +124,23 @@ The script's SQL is also saved as `alerts-setup.local.sql` in the project folder
 
 Once the Android app is installed and signed in, the same daily alert also arrives as a phone notification.
 
+## Automatic updates and health check
+
+Every push to `main` runs the checks (types, lint, unit tests and the saved series test cases in
+`tests/series-cases.test.ts`) on GitHub. With the secrets added, the same run then applies new
+database changes and deploys the alert job to Supabase, and sends the app update to the phone
+(`.github/workflows/ship.yml`). Add the secrets once with:
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\setup-auto-updates.ps1
+```
+
+The hourly alert job also runs a health check: it looks over a couple of followed series per
+run, so each one about once a week, sooner after **Report a problem** on a series page. It looks
+each series up again (with MangaUpdates), and whatever still looks wrong (no volumes, numbering
+gaps, fewer volumes than MangaUpdates lists, missing covers) shows under **Needs attention** on
+the library screen.
+
 ## Phone app (Android)
 
 There are two ways to use the app on your phone. **A** is a quick preview through the Expo Go app while your computer runs it. **B** is the real app, installed on the phone, that works on its own and gets notifications. You can skip straight to B.
