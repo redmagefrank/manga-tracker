@@ -16,6 +16,8 @@ import {
   type ParsedVolume,
 } from './volume-parse.ts';
 
+export const ISBN_LIST = 'ISBN_LIST';
+
 export type SeriesNames = {
   title_english: string | null;
   title_display: string;
@@ -26,6 +28,8 @@ export type SeriesNames = {
    * Wikipedia, whose list covers another edition, is skipped.
    */
   publisher_en?: string | null;
+  /** 'ISBN_LIST': the volumes were entered as a list of ISBNs, so nothing is looked up. */
+  format?: string | null;
 };
 
 /** The bits of a Supabase client this module uses (supabase-js in the app, npm:@supabase/supabase-js on the server). */
@@ -430,6 +434,8 @@ export async function syncEnglishVolumes(
   otherNames: string[] = [],
   options: LookupOptions = {},
 ): Promise<SyncResult> {
+  // Volumes entered as a list of ISBNs (one edition the sources can't tell apart): keep them.
+  if (series.format === ISBN_LIST) return { found: 0, added: 0, updated: 0 };
   const { volumes, omnibuses, wikipediaFailed, problems, fromWikipedia } = await findEnglishVolumes(
     series,
     otherNames,

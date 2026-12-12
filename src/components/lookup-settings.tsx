@@ -7,7 +7,9 @@ import { View } from 'react-native';
 
 import { Button, ErrorText, Field, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { saveLookupSettings } from '@/lib/data';
+import { isbn13 } from '@shared/volume-parse.ts';
+
+import { saveLookupSettings, setVolumeIsbns } from '@/lib/data';
 
 export function LookupSettings({
   seriesId,
@@ -21,16 +23,26 @@ export function LookupSettings({
   const [open, setOpen] = useState(false);
   const [booksTitle, setBooksTitle] = useState('');
   const [pub, setPub] = useState(publisher ?? '');
+  const [isbnText, setIsbnText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!open) return <Button small kind="secondary" label="Lookup settings" onPress={() => setOpen(true)} />;
 
   async function save() {
+    // A list of ISBNs, in volume order, replaces looking volumes up.
+    const lines = isbnText
+      .split(/[\n,;]+/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const isbns = lines.map((l) => isbn13(l));
+    const bad = lines.filter((_, i) => !isbns[i]);
+    if (bad.length) return setError(`These don't look like ISBNs: ${bad.join(', ')}`);
     setBusy(true);
     setError(null);
     try {
-      await saveLookupSettings(seriesId, booksTitle, pub);
+      if (isbns.length) await setVolumeIsbns(seriesId, isbns as string[]);
+      else await saveLookupSettings(seriesId, booksTitle, pub);
       setOpen(false);
       onSaved();
     } catch (e) {
@@ -53,6 +65,19 @@ export function LookupSettings({
         placeholder="Sailor Moon"
       />
       <Field label="English publisher (optional)" value={pub} onChangeText={setPub} placeholder="Kodansha" />
+      <T size={13} secondary>
+        Or list the volumes&apos; ISBNs instead, one per line in volume order (volume 1 first). The app then uses
+        exactly those books and stops looking them up.
+      </T>
+      <Field
+        label="Volume ISBNs (optional)"
+        value={isbnText}
+        onChangeText={setIsbnText}
+        multiline
+        numberOfLines={6}
+        placeholder={'9781935429746\n9781935429753\n…'}
+        style={{ minHeight: 120, textAlignVertical: 'top' }}
+      />
       <ErrorText error={error} />
       <View style={{ flexDirection: 'row', gap: Spacing.two }}>
         <Button small label="Save and look up" onPress={save} busy={busy} />

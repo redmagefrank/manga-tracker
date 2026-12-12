@@ -268,6 +268,38 @@ export async function saveLookupSettings(seriesId: string, booksTitle: string, p
     );
 }
 
+/**
+ * Replaces a series' single volumes with a list of ISBNs, numbered in order from 1. For an
+ * edition the sources can't tell apart from another (Kodansha's 12-volume Sailor Moon). The
+ * series is then left alone by automatic lookups; covers come from the ISBNs.
+ */
+export async function setVolumeIsbns(seriesId: string, isbns: string[]) {
+  check(await supabase.from('series').update({ format: 'ISBN_LIST' }).eq('id', seriesId));
+  // Volumes past the end of the list (found earlier by name) become empty placeholders,
+  // which the app hides.
+  check(
+    await supabase
+      .from('volumes')
+      .update({ isbn: null, cover_url: null, release_date: null, source: 'inferred' })
+      .eq('series_id', seriesId)
+      .eq('edition', 'standard')
+      .gt('number', isbns.length),
+  );
+  check(
+    await supabase.from('volumes').upsert(
+      isbns.map((isbn, i) => ({
+        series_id: seriesId,
+        number: i + 1,
+        edition: 'standard',
+        isbn,
+        cover_url: null,
+        source: 'manual',
+      })),
+      { onConflict: 'series_id,number,edition' },
+    ),
+  );
+}
+
 /** Finds library series whose names match a typed query, so search can say "already in your library". */
 export function libraryMatches(library: LibraryEntry[], m: AniListManga): LibraryEntry | undefined {
   const keys = new Set(
