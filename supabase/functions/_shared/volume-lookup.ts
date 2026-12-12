@@ -390,6 +390,18 @@ export async function syncEnglishVolumes(
   } catch (e) {
     omnibusError = e instanceof Error ? e : new Error(String(e));
   }
+  // Wikipedia shows the English print run is collected books only (e.g. 2-in-1s): single
+  // volumes saved earlier from digital listings are dropped back to placeholders, so the
+  // collected books become the shelf. Volumes entered by hand are left alone.
+  if (!wikipediaFailed && !volumes.length && omnibuses.length) {
+    await db
+      .from('volumes')
+      .update({ isbn: null, cover_url: null, source: 'inferred' })
+      .eq('series_id', series.id)
+      .eq('edition', 'standard')
+      .neq('source', 'manual')
+      .not('isbn', 'is', null);
+  }
   // Volumes the series-wide search didn't turn up: look each one up on its own.
   const isbnsFound = await fillMissingIsbns(
     db,

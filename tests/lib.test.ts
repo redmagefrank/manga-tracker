@@ -770,3 +770,49 @@ test('a flat grey "no image" box is not taken for a cover', async () => {
   assert.equal(looksBlank(29912, 265, 400), false); // real cover
   assert.equal(looksBlank(1011, 128, 184), false); // tiny thumbnails are left to the other checks
 });
+
+test('volumes printed two to a book (print ISBN in a note) become 2-in-1s', async () => {
+  const { wikiEditions, shelfIsbn } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const entry = (n: number, digital: string, print: string) =>
+    `{{Graphic novel list\n|VolumeNumber    = ${n}\n|OriginalRelDate = May 17, 2017\n|LicensedRelDate = October 16, 2018 (digital)<ref name="a">x</ref><br />July 26, 2022 (physical)\n|LicensedISBN    = ${digital}\n|LicensedISBN_note = (digital)<br />{{ISBNT|${print}}} (physical)\n}}\n`;
+  const text =
+    '==Volume list==\n' +
+    entry(1, '978-1-64212-515-3', '978-1-63858-571-8') +
+    entry(2, '978-1-64212-580-1', '978-1-63858-571-8') +
+    entry(3, '978-1-64212-600-6', '978-1-63858-572-5') +
+    entry(4, '978-1-64212-601-3', '978-1-63858-572-5');
+  assert.equal(
+    shelfIsbn('978-1-64212-515-3', '(digital)<br />{{ISBNT|978-1-63858-571-8}} (physical)'),
+    '9781638585718',
+  );
+  assert.equal(shelfIsbn('978-1-64212-515-3', undefined), '9781642125153');
+  const { volumes, omnibuses } = wikiEditions(text, ['Tokyo Revengers']);
+  assert.equal(volumes.length, 0);
+  assert.deepEqual(
+    omnibuses.map((o) => [o.number, o.coversFrom, o.coversTo, o.isbn, o.releaseDate]),
+    [
+      [1, 1, 2, '9781638585718', '2022-07-26'],
+      [2, 3, 4, '9781638585725', '2022-07-26'],
+    ],
+  );
+});
+
+test('a repeated ISBN with a different date is a separate book', async () => {
+  const { wikiEditions } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const row = (n: number, date: string, isbn: string) =>
+    `{{Graphic novel list\n|VolumeNumber    = ${n}\n|LicensedRelDate = ${date}\n|LicensedISBN    = ${isbn}\n}}\n`;
+  const text =
+    '==Volumes==\n' +
+    row(1, 'August 27, 2024', '979-8-88843-862-6') +
+    row(2, 'August 27, 2024', '979-8-88843-862-6') +
+    row(3, 'November 5, 2024', '979-8-88843-862-6') +
+    row(4, 'November 5, 2024', '979-8-88843-862-6');
+  const { omnibuses } = wikiEditions(text, ['Tokyo Revengers']);
+  assert.deepEqual(
+    omnibuses.map((o) => [o.coversFrom, o.coversTo, o.isbn]),
+    [
+      [1, 2, '9798888438626'],
+      [3, 4, null],
+    ],
+  );
+});

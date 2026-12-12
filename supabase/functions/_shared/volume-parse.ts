@@ -413,6 +413,20 @@ export function isbn13(raw: string | undefined): string | null {
   return core + ((10 - (sum % 10)) % 10);
 }
 
+/**
+ * The ISBN of the printed book. Some lists give a digital ISBN per volume and put the print
+ * one in a note ("978-1-64212-515-3 (digital)<br>{{ISBNT|978-1-63858-571-8}} (physical)"):
+ * when volumes are printed two to a book, that print ISBN is shared, which marks the 2-in-1.
+ */
+export function shelfIsbn(main: string | undefined, note: string | undefined): string | null {
+  const segments = [main ?? '', note ?? '']
+    .join(' ')
+    .split(/<br\s*\/?>|\n/i)
+    .filter((l) => isbn13(l));
+  const printed = segments.find((l) => /\b(?:print|physical|paperback|hardcover|omnibus)\b/i.test(l));
+  return isbn13(printed ?? main);
+}
+
 const NOT_RELEASED = /^\s*(?:[-—–]|n\/?a|tba|tbd|none|unreleased)?\s*$/i;
 
 /**
@@ -432,7 +446,7 @@ export function wikiSections(wikitext: string): WikiSection[] {
     const number = Number((params.volumenumber ?? '').replace(/\{\{[^}]*\}\}|<[^>]+>/g, '').match(/\d+/)?.[0]);
     if (!Number.isFinite(number) || number <= 0) continue;
     const rel = params.licensedreldate ?? '';
-    const isbn = isbn13(params.licensedisbn);
+    const isbn = shelfIsbn(params.licensedisbn, params.licensedisbn_note);
     const relText = rel
       .replace(/\{\{\s*(?:start date|dts|date)[^}]*\}\}/gi, 'DATE')
       .replace(/<[^>]+>|\{\{[^}]*\}\}/g, '');
@@ -710,10 +724,21 @@ export function wikiEditions(
   for (let i = 0; i < all.length; ) {
     const v = all[i];
     let j = i + 1;
-    while (v.isbn && j < all.length && all[j].isbn === v.isbn && all[j].number === all[j - 1].number + 1) j++;
+    // Same book: same ISBN and same release date (a list sometimes repeats an ISBN by mistake).
+    while (
+      v.isbn &&
+      j < all.length &&
+      all[j].isbn === v.isbn &&
+      all[j].number === all[j - 1].number + 1 &&
+      (!v.releaseDate || !all[j].releaseDate || all[j].releaseDate === v.releaseDate)
+    )
+      j++;
     if (j - i > 1) {
+      // An ISBN already used by an earlier book is a copy-paste slip: better no ISBN than a wrong cover.
+      const reused = omnibuses.some((o) => o.isbn === v.isbn);
       omnibuses.push({
         ...v,
+        isbn: reused ? null : v.isbn,
         line: 'omnibus',
         number: omnibuses.length + 1,
         coversFrom: v.number,
