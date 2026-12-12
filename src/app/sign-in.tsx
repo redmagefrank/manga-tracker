@@ -50,7 +50,13 @@ export default function SignIn() {
       if (action === 'in' && /not confirmed/i.test(error.message)) return void confirmAgain();
       return setError(error.message);
     }
-    if (action === 'up' && !data.session) askForCode();
+    if (action === 'up' && !data.session) {
+      // Supabase answers a sign-up for an email that already has an account without saying
+      // so (and sends nothing); such an answer has no sign-in methods.
+      if (data.user && !data.user.identities?.length)
+        return setError('That email already has an account. Sign in, or tap "Forgot password?" below.');
+      askForCode();
+    }
   }
 
   function askForCode() {
