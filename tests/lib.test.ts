@@ -762,3 +762,11 @@ test('a released volume with no ISBN is looked up on its own', async () => {
     globalThis.fetch = realFetch;
   }
 });
+
+test('a flat grey "no image" box is not taken for a cover', async () => {
+  const { looksBlank } = await import('../supabase/functions/_shared/cover-sources.ts');
+  assert.equal(looksBlank(3315, 332, 500), true); // flat grey JPEG
+  assert.equal(looksBlank(5790, 332, 500), true); // grey box with "image not available" text
+  assert.equal(looksBlank(29912, 265, 400), false); // real cover
+  assert.equal(looksBlank(1011, 128, 184), false); // tiny thumbnails are left to the other checks
+});

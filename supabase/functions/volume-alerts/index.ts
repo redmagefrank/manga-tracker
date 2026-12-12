@@ -28,7 +28,7 @@ import {
   type AlertVolume,
   type DigestItem,
 } from '../_shared/alerts.ts';
-import { coverCandidates, imageSize, isPlaceholderCover } from '../_shared/cover-sources.ts';
+import { coverCandidates, imageSize, isPlaceholderCover, looksBlank } from '../_shared/cover-sources.ts';
 import { syncEnglishVolumes } from '../_shared/volume-lookup.ts';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
@@ -408,6 +408,7 @@ async function resync(db: Client, batch: number, before: string, after: string, 
 // Some cover services turn away requests that don't look like a browser.
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const SUSPECT_COVER_BYTES = 12000; // re-checked on a recheck run; real covers are usually 20 KB+
 const COVER_RETRY_DAYS = 14; // volumes with no cover anywhere yet (often upcoming ones) are retried
 
 /** Downloads the first real cover for a volume, or null if none of its sources has one. */
@@ -421,7 +422,13 @@ async function findCover(v: { cover_url: string | null; isbn: string | null; sou
       }
       const bytes = new Uint8Array(await res.arrayBuffer());
       const size = imageSize(bytes);
-      if (!size || bytes.length < 1000 || isPlaceholderCover(url, size.width, size.height)) continue;
+      if (
+        !size ||
+        bytes.length < 1000 ||
+        isPlaceholderCover(url, size.width, size.height) ||
+        looksBlank(bytes.length, size.width, size.height)
+      )
+        continue;
       return { url, bytes, ...size };
     } catch {
       // timeout or network error: try the next source
@@ -432,11 +439,28 @@ async function findCover(v: { cover_url: string | null; isbn: string | null; sou
 
 async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Summary, recheck = false) {
   // Look again at volumes where no cover was found (for example after a source fix).
-  if (recheck && !dry) await db.from('volumes').update({ cover_checked_at: null }).is('cover_path', null);
+  if (recheck && !dry) {
+    await db.from('volumes').update({ cover_checked_at: null }).is('cover_path', null);
+    // Saved covers small enough to be a flat "no image" box are fetched again with today's checks.
+    for (let offset = 0; ; offset += 1000) {
+      const { data: files } = await db.storage.from('covers').list('', { limit: 1000, offset });
+      if (!files?.length) break;
+      const suspect = files
+        .filter((f) => f.id && typeof f.metadata?.size === 'number' && f.metadata.size < SUSPECT_COVER_BYTES)
+        .map((f) => f.name);
+      for (let i = 0; i < suspect.length; i += 100) {
+        const chunk = suspect.slice(i, i + 100);
+        await db.from('volumes').update({ cover_path: null, cover_checked_at: null }).in('cover_path', chunk);
+        await db.storage.from('covers').remove(chunk);
+      }
+      if (files.length < 1000) break;
+      offset -= suspect.length; // removed files no longer take up places in the listing
+    }
+  }
   const retryBefore = new Date(Date.now() - COVER_RETRY_DAYS * 864e5).toISOString();
   const { data, error } = await db
     .from('volumes')
-    .select('id, isbn, cover_url, source, number, edition, release_date, series(title_display)')
+    .select('id, isbn, cover_url, source, number, edition, release_date, cover_path, series(title_display)')
     .or(`cover_checked_at.is.null,and(cover_path.is.null,cover_checked_at.lt.${retryBefore})`)
     .order('cover_checked_at', { ascending: true, nullsFirst: true })
     .limit(limit);
@@ -453,6 +477,7 @@ async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Sum
     number: number;
     edition: string;
     release_date: string | null;
+    cover_path: string | null;
     series: { title_display: string } | null;
   };
   const vols = (data ?? []) as unknown as Vol[];
@@ -481,7 +506,8 @@ async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Sum
       let path: string | null = null;
       if (cover) {
         const ext = cover.type.split('/')[1].replace('jpeg', 'jpg');
-        path = `${v.id}.${ext}`;
+        // A new name each time, so phones and the storage CDN never show an old copy.
+        path = `${v.id}-${Date.now().toString(36)}.${ext}`;
         const { error: upErr } = await db.storage
           .from('covers')
           .upload(path, cover.bytes, { contentType: cover.type, upsert: true, cacheControl: '2592000' });
@@ -491,6 +517,7 @@ async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Sum
         }
         saved++;
       } else none++;
+      if (v.cover_path && v.cover_path !== path) await db.storage.from('covers').remove([v.cover_path]);
       await db.from('volumes').update({ cover_path: path, cover_checked_at: new Date().toISOString() }).eq('id', v.id);
     }
   };

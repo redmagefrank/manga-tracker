@@ -73,7 +73,7 @@ function VolumeCover({
   // Why each source was skipped, shown when you tap "Why no cover?" (helps track down gaps).
   const [skipped, setSkipped] = useState<string[]>([]);
   const src = sources[index];
-  // Covers saved by the alert job were checked on the server: show them straight away.
+  // Covers saved by the alert job were checked on the server: no size check needed.
   const verified = Boolean(src?.includes('/storage/v1/object/public/covers/'));
   const next = (why: string) => {
     setSkipped((s) => [...s, `${hostOf(src)}: ${why}`]);
@@ -100,14 +100,14 @@ function VolumeCover({
   );
   return (
     <View style={[styles.cover, { backgroundColor: color }]}>
-      {shown !== src && !verified ? numbered : null}
+      {shown !== src ? numbered : null}
       {src ? (
         <Image
           key={src}
           source={coverSource(src)}
           // Decode at full size, so the size check below sees the image's real dimensions.
           allowDownscaling={false}
-          style={[StyleSheet.absoluteFill, { opacity: shown === src || verified ? (dim ? 0.38 : 1) : 0 }]}
+          style={[StyleSheet.absoluteFill, { opacity: shown === src ? (dim ? 0.38 : 1) : 0 }]}
           contentFit="cover"
           transition={120}
           recyclingKey={src}

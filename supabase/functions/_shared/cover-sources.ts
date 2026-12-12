@@ -47,6 +47,16 @@ export function isPlaceholderCover(url: string, width: number, height: number): 
   return false;
 }
 
+/**
+ * True for an image that is almost one flat colour, such as a grey "no image" box: those
+ * compress to a few bytes per hundred pixels, while a real cover takes well over ten.
+ * Tiny thumbnails are left alone, since small images compress less.
+ */
+export function looksBlank(bytes: number, width: number, height: number): boolean {
+  const pixels = width * height;
+  return pixels >= 40000 && bytes / pixels < 0.05;
+}
+
 /** Width and height of a JPEG, PNG, GIF or WebP image, read from its header; null if unknown. */
 export function imageSize(b: Uint8Array): { width: number; height: number; type: string } | null {
   const u16 = (i: number) => (b[i] << 8) | b[i + 1];
