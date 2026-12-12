@@ -40,13 +40,14 @@ Write-Host ', click Add.'
 Write-Host '   If your domain is on Cloudflare, click "Auto configure" and approve. Otherwise copy the'
 Write-Host '   records it lists into your domain seller''s DNS page.'
 Write-Host '   Wait until Resend shows "Verified" (usually a few minutes, sometimes up to an hour).'
-Read-Host '   Press Enter here once it says Verified'
+Read-Host '   Press Enter here once it says Verified (if it already does, just press Enter)'
 
 Write-Host ''
 Write-Host '== 2 of 3: a Resend key for Supabase' -ForegroundColor Cyan
 Start-Process 'https://resend.com/api-keys'
 Write-Host '   Click "Create API key", name it Manga Tracker, Permission: Sending access,'
 Write-Host "   Domain: $Domain, click Add, then copy the key (it starts with re_)."
+Write-Host '   (Resend shows a key only once. If you made one on an earlier try, make a new one.)'
 $resendKey = Hidden '   Paste it here and press Enter (it stays hidden)'
 if ($resendKey -notmatch '^re_') { Fail 'that does not look like a Resend key (it should start with re_).' }
 
@@ -54,7 +55,8 @@ Write-Host ''
 Write-Host '== 3 of 3: a Supabase access token (for this run only)' -ForegroundColor Cyan
 Start-Process 'https://supabase.com/dashboard/account/tokens'
 Write-Host '   Click "Generate new token", name it email setup, any expiry (7 days is fine), and give it'
-Write-Host '   only these permissions: Auth config: Read and write, Edge function secrets: Read and write.'
+Write-Host '   only these three permissions, each set to Read and write:'
+Write-Host '     Auth config, Project settings, Edge function secrets' -ForegroundColor Yellow
 $token = Hidden '   Copy the token, paste it here and press Enter (it stays hidden)'
 if (-not $token) { Fail 'no token was pasted.' }
 $headers = @{ Authorization = "Bearer $token" }
@@ -70,7 +72,7 @@ function Call($method, $path, $body) {
     $detail = $_.ErrorDetails.Message
     if (-not $detail) { $detail = $_.Exception.Message }
     if ($detail -match 'Unauthorized|401') { Fail 'Supabase did not accept that token. Copy it again (all of it) and rerun.' }
-    if ($detail -match 'Forbidden|403') { Fail 'the token is missing a permission: give it Auth config and Edge function secrets (Read and write).' }
+    if ($detail -match 'Forbidden|403') { Fail 'the token is missing a permission: make a new one with Auth config, Project settings and Edge function secrets, each Read and write.' }
     Fail "Supabase answered: $detail"
   }
 }
