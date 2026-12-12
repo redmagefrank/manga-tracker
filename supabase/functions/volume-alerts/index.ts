@@ -78,7 +78,7 @@ async function refresh(db: Client, batch: number, dry: boolean, summary: Summary
         s as never,
         (titles ?? []).map((t: { title: string }) => t.title),
         // No Google here: its daily limit is left for searches in the app.
-        { google: false },
+        { google: false, mangaUpdates: true },
       );
       refreshed.push(title);
     } catch (e) {
@@ -380,6 +380,8 @@ async function resync(db: Client, batch: number, before: string, after: string, 
   const failed: string[] = [];
   const noWiki: string[] = [];
   let isbnsFound = 0;
+  let muOk = 0;
+  let muFailed = 0;
   const picked = due.slice(0, batch);
   for (const s of picked) {
     try {
@@ -388,10 +390,12 @@ async function resync(db: Client, batch: number, before: string, after: string, 
         db,
         s as never,
         (titles ?? []).map((t: { title: string }) => t.title),
-        { google: false }, // Google's daily limit is left for searches in the app
+        { google: false, mangaUpdates: true }, // Google's daily limit is left for searches in the app
       );
       done.push(s.title_display);
       isbnsFound += res.isbnsFound ?? 0;
+      if (res.mangaUpdates === 'failed') muFailed++;
+      else if (res.mangaUpdates !== undefined) muOk++;
       if (res.wikipediaFailed) noWiki.push(s.title_display);
     } catch (e) {
       failed.push(`${s.title_display}: ${e instanceof Error ? e.message : e}`);
@@ -402,6 +406,7 @@ async function resync(db: Client, batch: number, before: string, after: string, 
     failed,
     wikipediaUnreachable: noWiki,
     isbnsFound,
+    mangaUpdates: { answered: muOk, failed: muFailed },
     remaining: Math.max(0, due.length - picked.length),
     next: picked.at(-1)?.id ?? after,
   };

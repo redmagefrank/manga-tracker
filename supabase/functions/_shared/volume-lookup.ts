@@ -4,6 +4,7 @@
 // Sources: Wikipedia volume lists (English dates and ISBNs, including upcoming volumes),
 // Google Books (optional API key) and Open Library search (no key).
 
+import { mangaUpdatesInfo } from './mangaupdates.ts';
 import { wikipediaVolumes } from './wikipedia.ts';
 import {
   mergeOmnibuses,
@@ -162,6 +163,8 @@ export type LookupOptions = {
   googlePages?: number;
   /** false: don't use Google at all (the background job leaves its daily limit to the app). */
   google?: boolean;
+  /** Also ask MangaUpdates for other names and the English volume count (server only). */
+  mangaUpdates?: boolean;
 };
 
 export async function findEnglishVolumes(
@@ -246,6 +249,8 @@ export type SyncResult = {
   wikipediaFailed?: boolean;
   /** Missing ISBNs found by looking each volume up on its own. */
   isbnsFound?: number;
+  /** What MangaUpdates gave: the English volume count, 'no count', or 'failed'. */
+  mangaUpdates?: number | string;
   /** Sources that were limited or unreachable, in words for the person. */
   problems?: string[];
 };
@@ -355,6 +360,8 @@ export async function fillMissingIsbns(
   googleKey = '',
   useGoogle = true,
   publisher = '',
+  /** Volumes the English edition is known to have (from MangaUpdates): searched up to here too. */
+  knownCount = 0,
 ): Promise<number> {
   const { data, error } = await db
     .from('volumes')
@@ -377,6 +384,7 @@ export async function fillMissingIsbns(
   // Japanese-only and have no English ISBN to find.
   const lastOut = Math.max(
     0,
+    knownCount,
     ...singles.filter((r) => r.isbn || (r.release_date && r.release_date <= today)).map((r) => r.number),
   );
   // A volume that a collected book covers is read in that book (e.g. 2-in-1-only series):
@@ -436,11 +444,30 @@ export async function syncEnglishVolumes(
 ): Promise<SyncResult> {
   // Volumes entered as a list of ISBNs (one edition the sources can't tell apart): keep them.
   if (series.format === ISBN_LIST) return { found: 0, added: 0, updated: 0 };
+  const mu = options.mangaUpdates
+    ? await mangaUpdatesInfo(
+        [series.title_english, series.title_display, series.title_romaji, ...otherNames].filter(Boolean) as string[],
+      )
+    : null;
+  if (mu?.names.length) otherNames = [...otherNames, ...mu.names];
   const { volumes, omnibuses, wikipediaFailed, problems, fromWikipedia } = await findEnglishVolumes(
     series,
     otherNames,
     options,
   );
+  // MangaUpdates knows the English edition has more volumes than were found: add the missing
+  // numbers as placeholders, so each is looked up on its own below.
+  const highest = Math.max(0, ...volumes.map((v) => v.number));
+  if (mu?.englishVolumes && volumes.length && !omnibuses.length && mu.englishVolumes > highest && !series.publisher_en)
+    for (let n = highest + 1; n <= Math.min(mu.englishVolumes, highest + 60); n++)
+      volumes.push({
+        number: n,
+        releaseDate: null,
+        approximateDate: false,
+        isbn: null,
+        coverUrl: null,
+        inferred: true,
+      });
   const fillOnly = Boolean(wikipediaFailed);
   const a = await saveEdition(db, series.id, 'standard', volumes, fillOnly);
   let b = { added: 0, updated: 0 };
@@ -479,6 +506,7 @@ export async function syncEnglishVolumes(
     options.googleKey,
     options.google !== false,
     series.publisher_en?.trim() ?? '',
+    series.publisher_en ? 0 : (mu?.englishVolumes ?? 0),
   ).catch(() => 0);
   const found = volumes.length + omnibuses.length;
   const note = found ? null : 'No English volumes found. It may not be licensed in English yet.';

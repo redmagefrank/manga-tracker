@@ -816,3 +816,20 @@ test('a repeated ISBN with a different date is a separate book', async () => {
     ],
   );
 });
+
+test('MangaUpdates English volume counts are read from publisher notes', async () => {
+  const { englishVolumes, volumesInNote } = await import('../supabase/functions/_shared/mangaupdates.ts');
+  assert.equal(volumesInNote('12 Volumes (Complete)'), 12);
+  assert.equal(volumesInNote('Vol 1-18'), 18);
+  assert.equal(volumesInNote('Ongoing'), null);
+  assert.equal(
+    englishVolumes({
+      publishers: [
+        { publisher_name: 'Kodansha', type: 'Original', notes: '18 Volumes' },
+        { publisher_name: 'Mixx', type: 'English', notes: '18 Volumes (Complete)' },
+        { publisher_name: 'Kodansha USA', type: 'English', notes: '12 Volumes (Complete)' },
+      ],
+    }),
+    18,
+  );
+});

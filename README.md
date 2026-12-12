@@ -26,6 +26,7 @@ New volume alerts arrive by email and, with the Android app, as phone notificati
 - [Expo](https://expo.dev) (React Native, Expo Router, TypeScript) for iOS, Android and web from one codebase.
 - [Supabase](https://supabase.com) for Postgres, sign-in and row-level security.
 - [AniList GraphQL API](https://anilist.gitbook.io/anilist-apiv2-docs) for series metadata and covers.
+- [MangaUpdates API](https://api.mangaupdates.com/) (alert job only; it's meant for servers) for other names a series was released under and the English volume count, so missing volumes get looked up.
 
 ## Setup
 
