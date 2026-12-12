@@ -8,8 +8,9 @@ import { Button, Card, ErrorText, Screen, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { displayTitle, searchManga, type AniListManga } from '@/lib/anilist';
-import { addSeriesByName, addSeriesFromAniList, libraryMatches, type LibraryEntry } from '@/lib/data';
-import { rankByQuery } from '@/lib/titles';
+import { knownEditions, searchCatalog, type CatalogSeries, type KnownEdition } from '@/lib/catalog-search';
+import { addKnownEdition, addSeriesByName, addSeriesFromAniList, libraryMatches, type LibraryEntry } from '@/lib/data';
+import { rankByQuery, titleKeys } from '@/lib/titles';
 import { useLibrary } from '@/lib/use-library';
 
 const FORMAT_LABEL: Record<string, string> = { MANGA: 'Manga', NOVEL: 'Light novel', ONE_SHOT: 'One-shot' };
@@ -27,7 +28,9 @@ const entryNames = (e: LibraryEntry) => [
 
 type Target =
   | { kind: 'library'; entry: LibraryEntry }
-  | { kind: 'anilist'; manga: AniListManga; inLibrary?: LibraryEntry };
+  | { kind: 'anilist'; manga: AniListManga; inLibrary?: LibraryEntry }
+  | { kind: 'known'; edition: KnownEdition }
+  | { kind: 'catalog'; series: CatalogSeries };
 
 function metaLine(m: AniListManga, withVolumes = false) {
   return [
@@ -50,6 +53,30 @@ export default function Search() {
   const [preview, setPreview] = useState<AniListManga | null>(null);
   const [showAll, setShowAll] = useState(false);
   const cache = useRef(new Map<string, AniListManga[]>());
+  // Series found in Open Library's catalogue, for ones AniList doesn't have.
+  const [catalog, setCatalog] = useState<{ query: string; items: CatalogSeries[] } | null>(null);
+  const catalogCache = useRef(new Map<string, CatalogSeries[]>());
+  const [adding, setAdding] = useState(false);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 3) return;
+    const key = q.toLowerCase();
+    const cached = catalogCache.current.get(key);
+    let cancelled = false;
+    const timer = setTimeout(
+      async () => {
+        const found = cached ?? (await searchCatalog(q).catch(() => [] as CatalogSeries[]));
+        catalogCache.current.set(key, found);
+        if (!cancelled) setCatalog({ query: q, items: found });
+      },
+      cached ? 0 : 500,
+    );
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query]);
 
   // Fetch suggestions as the person types: short debounce, cached per query,
   // and a stale response never overwrites a newer one.
@@ -104,7 +131,43 @@ export default function Search() {
       .filter((r) => !(r.inLibrary && libraryIds.has(r.inLibrary.series_id)))
       .slice(0, MAX_ANILIST_SUGGESTIONS);
 
+    // Built-in editions, unless that edition is already in the library.
+    const libraryNames = new Set(
+      (library ?? []).flatMap((e) =>
+        entryNames(e)
+          .filter(Boolean)
+          .flatMap((n) => titleKeys(n!)),
+      ),
+    );
+    const fromKnown = knownEditions(query).filter(
+      (e) => !(library ?? []).some((l) => l.series.anilist_id === null && l.series.title_display === e.title),
+    );
+    // Catalogue series that neither AniList nor the library already shows.
+    const shownNames = new Set([
+      ...libraryNames,
+      ...items.flatMap((m) =>
+        mangaNames(m)
+          .filter(Boolean)
+          .flatMap((n) => titleKeys(n!)),
+      ),
+    ]);
+    const fromCatalog =
+      catalog && catalog.query === query.trim()
+        ? catalog.items.filter((c) => !titleKeys(c.name).some((k) => shownNames.has(k)))
+        : [];
+
     const suggestions: Suggestion[] = [];
+    for (const e of fromKnown) {
+      const key = `known-${e.key}`;
+      byKey.set(key, { kind: 'known', edition: e });
+      suggestions.push({
+        key,
+        title: e.title,
+        meta: e.note,
+        coverUrl: `https://images.penguinrandomhouse.com/cover/${e.isbns[0]}`,
+        coverColor: null,
+      });
+    }
     for (const r of fromLibrary) {
       const key = `lib-${r.item.series_id}`;
       byKey.set(key, { kind: 'library', entry: r.item });
@@ -131,19 +194,47 @@ export default function Search() {
         tag: r.inLibrary ? 'In library' : undefined,
       });
     }
+    for (const c of fromCatalog) {
+      const key = `cat-${c.name}`;
+      byKey.set(key, { kind: 'catalog', series: c });
+      suggestions.push({
+        key,
+        title: c.name,
+        meta: `Found in book catalogues · ${c.volumes} volume${c.volumes === 1 ? '' : 's'} so far`,
+        coverUrl: c.coverIsbn ? `https://covers.openlibrary.org/b/isbn/${c.coverIsbn}-M.jpg` : null,
+        coverColor: null,
+      });
+    }
     return {
       suggestions,
       byKey,
       sections: [
+        { label: 'English editions', count: fromKnown.length },
         { label: 'In your library', count: fromLibrary.length },
         { label: 'Add from AniList', count: fromAniList.length },
+        { label: 'Not on AniList: from book catalogues', count: fromCatalog.length },
       ],
     };
-  }, [active, library, items, query]);
+  }, [active, library, items, query, catalog]);
+
+  // Adds a built-in edition or a catalogue series straight away and opens it.
+  async function addDirect(add: () => Promise<{ seriesId: string }>) {
+    if (adding) return;
+    setAdding(true);
+    try {
+      const result = await add();
+      router.replace({ pathname: '/series/[id]', params: { id: result.seriesId } });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setAdding(false);
+    }
+  }
 
   function select(s: Suggestion) {
     const target = byKey.get(s.key);
     if (!target) return;
+    if (target.kind === 'known') return void addDirect(() => addKnownEdition(target.edition));
+    if (target.kind === 'catalog') return void addDirect(() => addSeriesByName(target.series.name));
     if (target.kind === 'library') {
       router.push({ pathname: '/series/[id]', params: { id: target.entry.series_id } });
     } else if (target.inLibrary) {
@@ -197,7 +288,7 @@ export default function Search() {
       />
       <T size={13} secondary>
         Suggestions update as you type. Use the arrow keys and Enter, or click one. Series published in English come
-        first. Series data from AniList.
+        first. Series data from AniList and Open Library.
       </T>
       {query.trim().length >= 2 && !waiting ? (
         <Pressable onPress={addByName} disabled={addingByName} accessibilityRole="button">

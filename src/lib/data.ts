@@ -300,6 +300,14 @@ export async function setVolumeIsbns(seriesId: string, isbns: string[]) {
   );
 }
 
+/** Adds a built-in English edition (see catalog-search.ts) with its volumes' ISBNs. */
+export async function addKnownEdition(e: { title: string; publisher: string; isbns: string[] }): Promise<AddResult> {
+  const result = await addSeriesByName(e.title);
+  check(await supabase.from('series').update({ publisher_en: e.publisher }).eq('id', result.seriesId));
+  await setVolumeIsbns(result.seriesId, e.isbns);
+  return result;
+}
+
 /** Finds library series whose names match a typed query, so search can say "already in your library". */
 export function libraryMatches(library: LibraryEntry[], m: AniListManga): LibraryEntry | undefined {
   const keys = new Set(
