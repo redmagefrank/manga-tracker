@@ -1,9 +1,9 @@
-import { Image } from 'expo-image';
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 
 import { Button, Card, Chip, ErrorText, Screen, T } from '@/components/ui';
+import { SeriesCover } from '@/components/series-cover';
 import { toVolumeInputs } from '@/components/series-card';
 import { CoverFix, type CoverFixTarget } from '@/components/cover-fix';
 import { LookupSettings } from '@/components/lookup-settings';
@@ -31,7 +31,7 @@ import {
   type SeriesDetail,
   type UserVolume,
 } from '@/lib/data';
-import { seriesCoverUrl, volumeCoverSources } from '@/lib/covers';
+import { seriesCoverSources, volumeCoverSources } from '@/lib/covers';
 import { needsVolumeSync, syncEnglishVolumes } from '@/lib/volumes';
 
 const EDITION_TITLE: Record<string, string> = {
@@ -236,9 +236,7 @@ export default function SeriesScreen() {
             backgroundColor: series.cover_color ?? theme.backgroundElement,
           }}
         >
-          {seriesCoverUrl(series, detail.volumes) ? (
-            <Image source={seriesCoverUrl(series, detail.volumes)} style={{ flex: 1 }} contentFit="cover" />
-          ) : null}
+          <SeriesCover sources={seriesCoverSources(series, detail.volumes)} />
         </View>
         <View style={{ flex: 1, gap: 2 }}>
           <T size={20} weight="700">

@@ -5,6 +5,7 @@ import type { AniListManga } from './anilist';
 import { displayTitle } from './anilist';
 import { buildTitleEntries, titleKeys } from './titles';
 import { supabase } from './supabase';
+import { titleCase } from '@shared/volume-parse.ts';
 
 export type Series = {
   id: string;
@@ -212,8 +213,9 @@ export async function addSeriesFromAniList(m: AniListManga): Promise<AddResult> 
  * Adds a series by its name alone, for one AniList doesn't have (for example an
  * American manga like Devil's Candy). Its volumes are then looked up by that name.
  */
-export async function addSeriesByName(name: string): Promise<AddResult> {
-  const title = name.trim();
+export async function addSeriesByName(name: string, coverUrl: string | null = null): Promise<AddResult> {
+  // "devil's candy" typed in lowercase is saved as "Devil's Candy".
+  const title = titleCase(name.trim());
   const entries = buildTitleEntries({ romaji: null, english: title, native: null, synonyms: [] });
   const matches = check(
     await supabase.rpc('find_series_by_titles', { candidates: entries.map((e) => e.normalized) }),
@@ -222,11 +224,20 @@ export async function addSeriesByName(name: string): Promise<AddResult> {
   // of a work, while a name can mean another edition (Pretty Guardian Sailor Moon).
   let seriesId = matches.find((s) => s.anilist_id === null)?.id as string | undefined;
   const matchedExisting: AddResult['matchedExisting'] = seriesId ? 'title' : null;
+  if (seriesId) {
+    // Added earlier under a lowercase name or without a picture: tidy it up.
+    const old = matches.find((s) => s.id === seriesId);
+    const patch: Record<string, unknown> = {};
+    if (old && old.title_display === old.title_display.toLowerCase())
+      patch.title_display = titleCase(old.title_display);
+    if (old && !old.cover_url && coverUrl) patch.cover_url = coverUrl;
+    if (Object.keys(patch).length) await supabase.from('series').update(patch).eq('id', seriesId);
+  }
   if (!seriesId) {
     const created = check(
       await supabase
         .from('series')
-        .insert({ title_display: title, title_english: title, format: 'MANGA' })
+        .insert({ title_display: title, title_english: title, format: 'MANGA', cover_url: coverUrl })
         .select('id')
         .single(),
     );

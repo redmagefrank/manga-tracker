@@ -1,12 +1,12 @@
-import { Image } from 'expo-image';
 import { Link } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { SeriesCover } from '@/components/series-cover';
 import { T } from '@/components/ui';
 import { scale } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { seriesTotals, todayIso, totalsLine } from '@/lib/collection';
-import { seriesCoverUrl } from '@/lib/covers';
+import { seriesCoverSources } from '@/lib/covers';
 import { userVolume, type LibraryEntry } from '@/lib/data';
 
 export function toVolumeInputs(entry: Pick<LibraryEntry, 'volumes'>) {
@@ -23,7 +23,7 @@ export function toVolumeInputs(entry: Pick<LibraryEntry, 'volumes'>) {
 export function SeriesCard({ entry, width }: { entry: LibraryEntry; width: number }) {
   const theme = useTheme();
   const totals = seriesTotals(toVolumeInputs(entry), todayIso());
-  const cover = seriesCoverUrl(entry.series, entry.volumes);
+  const covers = seriesCoverSources(entry.series, entry.volumes);
 
   return (
     <View style={{ width }}>
@@ -37,13 +37,14 @@ export function SeriesCard({ entry, width }: { entry: LibraryEntry; width: numbe
               },
             ]}
           >
-            {cover ? (
-              <Image source={cover} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
-            ) : (
-              <T size={13} secondary style={{ padding: 8 }}>
-                {entry.series.title_display}
-              </T>
-            )}
+            <SeriesCover
+              sources={covers}
+              fallback={
+                <T size={13} secondary style={{ padding: 8 }}>
+                  {entry.series.title_display}
+                </T>
+              }
+            />
             {totals.missingCount > 0 ? (
               <View
                 style={[

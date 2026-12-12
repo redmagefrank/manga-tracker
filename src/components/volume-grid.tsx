@@ -1,9 +1,9 @@
 import { Image } from 'expo-image';
 import { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { T } from '@/components/ui';
-import { isPlaceholderCover } from '@/lib/covers';
+import { coverSource, isPlaceholderCover } from '@/lib/covers';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { EDITION_LABEL, isCollected, type VolumeState } from '@/lib/collection';
@@ -39,12 +39,6 @@ const STATE_LABEL: Record<VolumeState, string> = {
 };
 
 const TILE_WIDTH = scale(104);
-
-// Some cover services refuse requests that don't look like a browser. The phone app's
-// image loader has its own user agent, so send a browser one (the web sends its own).
-const BROWSER_UA =
-  'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
-const coverSource = (uri: string) => (Platform.OS === 'web' ? uri : { uri, headers: { 'User-Agent': BROWSER_UA } });
 
 const hostOf = (url: string) => url.replace(/^https?:\/\//, '').split('/')[0];
 

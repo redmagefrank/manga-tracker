@@ -840,3 +840,54 @@ test('catalogue series names get proper capitals', async () => {
   assert.equal(titleCase('the rising of the shield hero'), 'The Rising of the Shield Hero');
   assert.equal(titleCase('Godchild'), 'Godchild');
 });
+
+import { singleVolume } from '../supabase/functions/_shared/volume-parse.ts';
+import { creatorSurnames } from '../supabase/functions/_shared/anilist-info.ts';
+
+test('a one-book series becomes volume 1, including under its name without the subtitle', () => {
+  const listings = [
+    { title: 'Dr. STONE Reboot', isbn13: '9781974720835', publishedDate: '2021-03-02', language: 'eng' },
+    { title: 'Dr. STONE, Vol. 1', isbn13: '9781974702619', publishedDate: '2018-09-04', language: 'eng' },
+  ];
+  const names = ['Dr. STONE Reboot: Byakuya'];
+  assert.equal(singleVolume(listings, names), null); // only with the one-volume hint
+  const one = singleVolume(listings, names, true);
+  assert.equal(one?.number, 1);
+  assert.equal(one?.isbn, '9781974720835');
+  // An unnumbered book whose title is the name itself counts without the hint.
+  assert.equal(singleVolume([{ title: "Devil's Candy", isbn13: '9781974723522' }], ["Devil's Candy"])?.number, 1);
+  // Novels and box sets don't.
+  assert.equal(singleVolume([{ title: 'Model Box Set', isbn13: '9781591827115' }], ['Model Box Set']), null);
+});
+
+test('volumes filed as "Model (Model), Vol. 1 (Model)" match the series', () => {
+  const vols = parseVolumes(
+    [
+      { title: 'Model (Model), Vol. 1 (Model)', isbn13: '9781591827115', language: 'eng' },
+      { title: 'Model Volume 4 (Model)', isbn13: '9781591827146', language: 'eng' },
+      { title: 'Model Vol. 5', isbn13: '9781595320070', language: 'eng' },
+    ],
+    ['Model'],
+  );
+  assert.deepEqual(
+    vols.map((v) => [v.number, v.isbn]),
+    [
+      [1, '9781591827115'],
+      [2, null],
+      [3, null],
+      [4, '9781591827146'],
+      [5, '9781595320070'],
+    ],
+  );
+});
+
+test('AniList credits give the family names of the writer and artist only', () => {
+  assert.deepEqual(
+    creatorSurnames([
+      { role: 'Original Story', node: { name: { full: 'Riichirou Inagaki', last: 'Inagaki' } } },
+      { role: 'Story & Art', node: { name: { full: 'Boichi', last: null } } },
+      { role: 'Translator (German)', node: { name: { full: 'Nana Umino', last: 'Umino' } } },
+    ]),
+    ['Inagaki', 'Boichi'],
+  );
+});

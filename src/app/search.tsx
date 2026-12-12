@@ -228,7 +228,8 @@ export default function Search() {
     const target = byKey.get(s.key);
     if (!target) return;
     if (target.kind === 'known') return void addDirect(() => addKnownEdition(target.edition));
-    if (target.kind === 'catalog') return void addDirect(() => addSeriesByName(target.series.name));
+    if (target.kind === 'catalog')
+      return void addDirect(() => addSeriesByName(target.series.name, target.series.coverUrl));
     if (target.kind === 'library') {
       router.push({ pathname: '/series/[id]', params: { id: target.entry.series_id } });
     } else if (target.inLibrary) {

@@ -4,6 +4,7 @@
 // Sources: Wikipedia volume lists (English dates and ISBNs, including upcoming volumes),
 // Google Books (optional API key) and Open Library search (no key).
 
+import { aniListInfo } from './anilist-info.ts';
 import { mangaUpdatesInfo } from './mangaupdates.ts';
 import { wikipediaVolumes } from './wikipedia.ts';
 import {
@@ -12,6 +13,8 @@ import {
   parseOmnibuses,
   parseVolumes,
   searchNames,
+  singleVolume,
+  titleCase,
   type BookListing,
   type ParsedOmnibus,
   type ParsedVolume,
@@ -31,6 +34,8 @@ export type SeriesNames = {
   publisher_en?: string | null;
   /** 'ISBN_LIST': the volumes were entered as a list of ISBNs, so nothing is looked up. */
   format?: string | null;
+  /** Set for a series linked to AniList: its writers and artists are looked up there. */
+  anilist_id?: number | null;
 };
 
 /** The bits of a Supabase client this module uses (supabase-js in the app, npm:@supabase/supabase-js on the server). */
@@ -120,10 +125,16 @@ async function fetchListings(
 const OPEN_LIBRARY = 'https://openlibrary.org/search.json';
 
 /** Open Library search: `title` matches the title field, `q` also matches other spellings it has on file. */
-async function fetchOpenLibrary(field: 'title' | 'q', value: string, publisher = ''): Promise<BookListing[]> {
+async function fetchOpenLibrary(
+  field: 'title' | 'q',
+  value: string,
+  publisher = '',
+  author = '',
+): Promise<BookListing[]> {
   const params = new URLSearchParams({
     [field]: value,
     ...(publisher ? { publisher } : {}),
+    ...(author ? { author } : {}),
     fields: 'title,subtitle,publish_date,isbn,language,cover_i',
     limit: '200',
   });
@@ -165,6 +176,13 @@ export type LookupOptions = {
   google?: boolean;
   /** Also ask MangaUpdates for other names and the English volume count (server only). */
   mangaUpdates?: boolean;
+  /**
+   * Family names of the writer and artist: Open Library is also searched by name and author,
+   * which finds books whose name is a common word ("Model") buried under unrelated books.
+   */
+  authors?: string[];
+  /** The series is one book: a listing titled with its name minus the subtitle also counts. */
+  oneVolume?: boolean;
 };
 
 export async function findEnglishVolumes(
@@ -205,16 +223,19 @@ export async function findEnglishVolumes(
     return out;
   })();
   const openLibrary = (async () => {
-    const requests: ['title' | 'q', string][] = [
+    const requests: ['title' | 'q', string, string?][] = [
       ['title', queries[0]],
       ...queries.map((q) => ['q', q] as ['q', string]),
       ...COLLECTED_QUERIES.map((kind) => ['q', `${queries[0]} ${kind}`] as ['q', string]),
+      ...(options.authors ?? []).slice(0, 2).map((a) => ['title', queries[0], a] as ['title', string, string]),
     ];
     const out: BookListing[] = [];
     // A few at a time, to stay polite to Open Library.
     for (let i = 0; i < requests.length; i += 3) {
       const batch = await Promise.all(
-        requests.slice(i, i + 3).map(([f, v]) => fetchOpenLibrary(f, v, publisher).catch(() => [] as BookListing[])),
+        requests
+          .slice(i, i + 3)
+          .map(([f, v, a]) => fetchOpenLibrary(f, v, publisher, a).catch(() => [] as BookListing[])),
       );
       out.push(...batch.flat());
     }
@@ -233,8 +254,14 @@ export async function findEnglishVolumes(
   // Wikipedia shows the English release is omnibus-only: don't guess singles from stray listings.
   const omnibusOnly = wiki.omnibuses.length > 0 && wiki.volumes.length === 0;
   if (wiki.failed) trouble.add("Wikipedia couldn't be reached, so the list may be incomplete");
+  let volumes = omnibusOnly ? [] : parseVolumes(listings, allNames, wiki.volumes);
+  // Nothing numbered: a series printed as one book is listed under its name alone.
+  if (!volumes.length && !omnibuses.length) {
+    const one = singleVolume(listings, allNames, options.oneVolume);
+    if (one) volumes = [one];
+  }
   return {
-    volumes: omnibusOnly ? [] : parseVolumes(listings, allNames, wiki.volumes),
+    volumes,
     omnibuses,
     wikipediaFailed: wiki.failed,
     fromWikipedia: wiki.volumes.length + wiki.omnibuses.length > 0,
@@ -450,10 +477,29 @@ export async function syncEnglishVolumes(
       )
     : null;
   if (mu?.names.length) otherNames = [...otherNames, ...mu.names];
+  // A series added by name in lowercase (before names were tidied): show it properly.
+  if (!series.anilist_id && series.title_display && series.title_display === series.title_display.toLowerCase()) {
+    const name = titleCase(series.title_display);
+    if (name !== series.title_display) {
+      await db
+        .from('series')
+        .update({
+          title_display: name,
+          ...(series.title_english?.toLowerCase() === series.title_display ? { title_english: name } : {}),
+        })
+        .eq('id', series.id);
+      series = { ...series, title_display: name };
+    }
+  }
+  const al = await aniListInfo(series.anilist_id);
   const { volumes, omnibuses, wikipediaFailed, problems, fromWikipedia } = await findEnglishVolumes(
     series,
     otherNames,
-    options,
+    {
+      ...options,
+      authors: options.authors ?? al?.authors,
+      oneVolume: options.oneVolume ?? (al?.volumes === 1 || al?.format === 'ONE_SHOT' || mu?.englishVolumes === 1),
+    },
   );
   // MangaUpdates knows the English edition has more volumes than were found: add the missing
   // numbers as placeholders, so each is looked up on its own below.

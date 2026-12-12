@@ -1,6 +1,8 @@
 // Cover image sources for a volume, best first. The tile tries each in turn and skips
 // any that fails to load or turns out to be a "no cover" placeholder.
 
+import { Platform } from 'react-native';
+
 import { coverCandidates } from '@shared/cover-sources.ts';
 
 export { cleanGoogleCover, isPlaceholderCover } from '@shared/cover-sources.ts';
@@ -25,10 +27,11 @@ export function volumeCoverSources(v: {
 }
 
 /**
- * A picture for a series: its own cover (from AniList), or else the first volume's cover,
- * for series AniList doesn't have.
+ * Pictures for a series, best first: its own cover (from AniList or the catalogue), then the
+ * covers of its first few volumes, for series AniList doesn't have. The picture shown skips
+ * any that fails to load or is a "Cover Coming Soon" stand-in.
  */
-export function seriesCoverUrl(
+export function seriesCoverSources(
   series: { cover_url: string | null },
   volumes: {
     number: number;
@@ -36,11 +39,18 @@ export function seriesCoverUrl(
     cover_url: string | null;
     isbn: string | null;
     cover_path?: string | null;
+    source?: string;
   }[],
-): string | null {
-  if (series.cover_url) return series.cover_url;
+): string[] {
   const first = volumes
     .filter((v) => v.isbn || v.cover_url || v.cover_path)
-    .sort((a, b) => Number(a.edition !== 'standard') - Number(b.edition !== 'standard') || a.number - b.number)[0];
-  return first ? (volumeCoverSources(first)[0] ?? null) : null;
+    .sort((a, b) => Number(a.edition !== 'standard') - Number(b.edition !== 'standard') || a.number - b.number)
+    .slice(0, 3);
+  return [...new Set([...(series.cover_url ? [series.cover_url] : []), ...first.flatMap(volumeCoverSources)])];
 }
+
+// Some cover services turn away requests without a browser-like User-Agent.
+const BROWSER_UA =
+  'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+export const coverSource = (uri: string) =>
+  Platform.OS === 'web' ? uri : { uri, headers: { 'User-Agent': BROWSER_UA } };

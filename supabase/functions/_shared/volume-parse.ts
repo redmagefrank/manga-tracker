@@ -154,6 +154,58 @@ export function splitVolume(fullTitle: string): { base: string; number: number }
 }
 
 /**
+ * Keys for the series-name part of a listing title. A trailing bracket is tried without it
+ * too: catalogues file some books as "Model (Model), Vol. 1 (Model)".
+ */
+export function baseKeys(base: string): string[] {
+  const bare = base.replace(/\s*\([^()]*\)\s*$/, '');
+  return [...new Set([matchKey(base), matchKey(bare)])].filter(Boolean);
+}
+
+const NOT_A_VOLUME =
+  /\b(box ?set|light novel|novel|artbook|art book|fanbook|guidebook|coloring|anthology|calendar|poster|sticker|summary of)\b/i;
+
+/**
+ * For a series printed as one book (a one-shot such as "Dr. STONE Reboot: Byakuya"), whose
+ * listing has no volume number: an English book whose title is the series' name becomes
+ * volume 1. With `shortTitle` (the series is known to be one volume), a title that is the
+ * name without its subtitle also counts ("Dr. STONE Reboot"), since that is often how the
+ * book is catalogued.
+ */
+export function singleVolume(listings: BookListing[], seriesTitles: string[], shortTitle = false): ParsedVolume | null {
+  const wanted = wantedKeys(seriesTitles);
+  if (shortTitle)
+    for (const t of seriesTitles) {
+      const head = t.split(/\s*[:\u2013\u2014]\s+|\s+-\s+|:\s*/)[0];
+      // At least two words, so a bare "Dr." or "One" can't stand in for the series.
+      if (head && head !== t && head.trim().split(/\s+/).length >= 2) wanted.add(matchKey(head));
+    }
+  let best: ParsedVolume | null = null;
+  for (const l of listings) {
+    if (!l.isbn13 || !ENGLISH_ISBN.test(l.isbn13)) continue;
+    if (l.language && !['en', 'eng'].includes(l.language)) continue;
+    if (NOT_A_VOLUME.test(`${l.title} ${l.subtitle ?? ''}`) || SPECIAL_EDITION.test(l.title)) continue;
+    if (splitVolume(l.title)) continue; // numbered: handled by parseVolumes
+    const keys = [...baseKeys(l.title), ...(l.subtitle ? baseKeys(`${l.title} ${l.subtitle}`) : [])];
+    if (!keys.some((k) => wanted.has(k))) continue;
+    const { date, approximate } = toIsoDate(l.publishedDate);
+    if (best && (!date || (best.releaseDate && best.releaseDate <= date))) {
+      if (!best.coverUrl && l.thumbnail && best.isbn === l.isbn13) best.coverUrl = l.thumbnail;
+      continue;
+    }
+    best = {
+      number: 1,
+      releaseDate: date,
+      approximateDate: approximate,
+      isbn: l.isbn13,
+      coverUrl: l.thumbnail ?? null,
+      inferred: false,
+    };
+  }
+  return best;
+}
+
+/**
  * Keeps listings whose title (minus the volume part) is exactly the series' English title,
  * so spin-offs ("Frieren -Prelude-"), novels and box sets are left out.
  * Several listings per volume (print, ebook, reprints) collapse to one, keeping the
@@ -183,7 +235,7 @@ export function parseVolumes(
     let split: { base: string; number: number } | null = null;
     for (const c of candidates) {
       const sp = splitVolume(c);
-      if (sp && wanted.has(matchKey(sp.base))) {
+      if (sp && baseKeys(sp.base).some((k) => wanted.has(k))) {
         split = sp;
         break;
       }
