@@ -46,7 +46,7 @@ New volume alerts arrive by email and, with the Android app, as phone notificati
    npx expo start          # press w for web, or scan the QR code with Expo Go
    ```
 5. Create an account on the sign-in screen. If email confirmation is on in Supabase (Authentication > Providers > Email), confirm it from your inbox first.
-6. **Forgot password emails** (one time): the sign-in screen's *Forgot password?* emails a code that you type into the app, which works the same on the web and the phone. Supabase's standard email sends a link instead, so change it once: in the Supabase dashboard go to **Authentication > Emails** (called **Email Templates** in some versions), open **Reset password**, and replace the subject and body with:
+6. **Forgot password emails** (one time): the sign-in screen's *Forgot password?* emails a code that you type into the app, which works the same on the web and the phone. Supabase's standard email sends a link instead, so change it once. Easiest: run `powershell -ExecutionPolicy Bypass -File scripts\setup-reset-email.ps1`, which sets it through the Supabase API (it asks for an access token from your Supabase account page). Or by hand: in the Supabase dashboard go to **Authentication > Emails** (called **Email Templates** in some versions), open **Reset password**, and replace the subject and body with:
    - Subject: `Your Manga Tracker password code`
    - Body: `<h2>Reset your Manga Tracker password</h2><p>Your code is <strong>{{ .Token }}</strong></p><p>Enter it in the app with your new password. It expires in an hour. If you didn't ask for this, ignore this email.</p>`
 
@@ -199,6 +199,7 @@ Success is `Phone notification sent to 1 phone(s)`, and a **[Test]** notificatio
 | `scripts/setup-alerts.ps1`, `scripts/test-alert.ps1` | Email alert setup, and a test alert (Windows PowerShell) |
 | `scripts/build-android.ps1`, `eas.json`, `.easignore` | Android build with Expo's cloud service. The script uploads the folder without Git (`EAS_NO_VCS`), and `.easignore` lets `.env.local` and `google-services.json` into the build |
 | `scripts/cache-covers.ps1` | Fixes missing covers library-wide: re-reads every followed series, saves a verified cover of every volume to Supabase Storage (the hourly alert job keeps it up to date), lists the remaining gaps by reason, and updates the phone app |
+| `scripts/setup-reset-email.ps1` | Makes *Forgot password?* email a code instead of a link (sets the Reset password email through the Supabase API) |
 | `scripts/inspect-cover.ps1` | Shows everything about one volume's cover (ISBN, cover link, saved file, and what each cover site sends back) and copies the report for Claude: `scripts\inspect-cover.ps1 "Yu Yu Hakusho" 19` |
 | `scripts/update-phone.ps1` | Sends code changes to the Android app over the air (no rebuild) |
 | `src/lib/push.native.ts` | Phone notifications: permission, saving the phone's token, opening a tapped alert |
