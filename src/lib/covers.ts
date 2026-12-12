@@ -23,3 +23,24 @@ export function volumeCoverSources(v: {
       : [];
   return [...saved, ...coverCandidates(v)];
 }
+
+/**
+ * A picture for a series: its own cover (from AniList), or else the first volume's cover,
+ * for series AniList doesn't have.
+ */
+export function seriesCoverUrl(
+  series: { cover_url: string | null },
+  volumes: {
+    number: number;
+    edition: string;
+    cover_url: string | null;
+    isbn: string | null;
+    cover_path?: string | null;
+  }[],
+): string | null {
+  if (series.cover_url) return series.cover_url;
+  const first = volumes
+    .filter((v) => v.isbn || v.cover_url || v.cover_path)
+    .sort((a, b) => Number(a.edition !== 'standard') - Number(b.edition !== 'standard') || a.number - b.number)[0];
+  return first ? (volumeCoverSources(first)[0] ?? null) : null;
+}

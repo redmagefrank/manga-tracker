@@ -31,7 +31,7 @@ import {
   type SeriesDetail,
   type UserVolume,
 } from '@/lib/data';
-import { volumeCoverSources } from '@/lib/covers';
+import { seriesCoverUrl, volumeCoverSources } from '@/lib/covers';
 import { needsVolumeSync, syncEnglishVolumes } from '@/lib/volumes';
 
 const EDITION_TITLE: Record<string, string> = {
@@ -236,7 +236,9 @@ export default function SeriesScreen() {
             backgroundColor: series.cover_color ?? theme.backgroundElement,
           }}
         >
-          {series.cover_url ? <Image source={series.cover_url} style={{ flex: 1 }} contentFit="cover" /> : null}
+          {seriesCoverUrl(series, detail.volumes) ? (
+            <Image source={seriesCoverUrl(series, detail.volumes)} style={{ flex: 1 }} contentFit="cover" />
+          ) : null}
         </View>
         <View style={{ flex: 1, gap: 2 }}>
           <T size={20} weight="700">

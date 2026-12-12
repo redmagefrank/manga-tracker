@@ -117,9 +117,9 @@ export default function Search() {
   const active = query.trim().length >= 2;
   const items = useMemo(() => (active && results ? results.items : []), [active, results]);
 
-  const { suggestions, sections, byKey } = useMemo(() => {
+  const { suggestions, byKey } = useMemo(() => {
     const byKey = new Map<string, Target>();
-    if (!active) return { suggestions: [] as Suggestion[], sections: [], byKey };
+    if (!active) return { suggestions: [] as Suggestion[], byKey };
 
     const fromLibrary = rankByQuery(library ?? [], entryNames, query)
       .filter((r) => r.score > 0)
@@ -200,20 +200,14 @@ export default function Search() {
       suggestions.push({
         key,
         title: c.name,
-        meta: `Found in book catalogues · ${c.volumes} volume${c.volumes === 1 ? '' : 's'} so far`,
-        coverUrl: c.coverIsbn ? `https://covers.openlibrary.org/b/isbn/${c.coverIsbn}-M.jpg` : null,
+        meta: `Manga · ${c.volumes} English volume${c.volumes === 1 ? '' : 's'}`,
+        coverUrl: c.coverUrl,
         coverColor: null,
       });
     }
     return {
       suggestions,
       byKey,
-      sections: [
-        { label: 'English editions', count: fromKnown.length },
-        { label: 'In your library', count: fromLibrary.length },
-        { label: 'Add from AniList', count: fromAniList.length },
-        { label: 'Not on AniList: from book catalogues', count: fromCatalog.length },
-      ],
     };
   }, [active, library, items, query, catalog]);
 
@@ -273,7 +267,6 @@ export default function Search() {
         }}
         placeholder="Start typing a title in English, romaji or Japanese"
         suggestions={suggestions}
-        sections={sections}
         loading={waiting}
         footer={items.length ? `See all ${items.length} results for "${query.trim()}"` : undefined}
         onSelect={select}
@@ -290,7 +283,7 @@ export default function Search() {
         Suggestions update as you type. Use the arrow keys and Enter, or click one. Series published in English come
         first. Series data from AniList and Open Library.
       </T>
-      {query.trim().length >= 2 && !waiting ? (
+      {query.trim().length >= 2 && !waiting && suggestions.length === 0 ? (
         <Pressable onPress={addByName} disabled={addingByName} accessibilityRole="button">
           <T size={13} weight="600" color={theme.accent}>
             {addingByName ? 'Adding…' : `Can't find it? Add "${query.trim()}" by its name`}

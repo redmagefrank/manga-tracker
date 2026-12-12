@@ -2,7 +2,7 @@
 // apart from another edition), and series found in Open Library's book catalogue (for ones
 // AniList doesn't have, like the American manga Devil's Candy).
 
-import { matchKey, openLibraryListings, splitVolume } from '@shared/volume-parse.ts';
+import { matchKey, openLibraryListings, splitVolume, titleCase } from '@shared/volume-parse.ts';
 
 export type KnownEdition = {
   key: string;
@@ -46,7 +46,10 @@ export function knownEditions(query: string): KnownEdition[] {
   return KNOWN_EDITIONS.filter((e) => e.names.some((n) => matchKey(n).includes(q) || q.includes(matchKey(n))));
 }
 
-export type CatalogSeries = { name: string; volumes: number; coverIsbn: string | null };
+export type CatalogSeries = { name: string; volumes: number; coverUrl: string | null };
+
+/** Mixed case beats all-lowercase or all-capitals; then the most common spelling. */
+const casingScore = (n: string) => (/[A-Z]/.test(n) && /[a-z]/.test(n) ? 2 : 0);
 
 /** Series with numbered English volumes in Open Library whose name matches the search. */
 export async function searchCatalog(query: string): Promise<CatalogSeries[]> {
@@ -59,7 +62,10 @@ export async function searchCatalog(query: string): Promise<CatalogSeries[]> {
   if (!res.ok) return [];
   const json = await res.json();
   const q = matchKey(query);
-  const groups = new Map<string, { names: Map<string, number>; numbers: Map<number, string | null> }>();
+  const groups = new Map<
+    string,
+    { names: Map<string, number>; numbers: Map<number, { isbn: string | null; thumb: string | null }> }
+  >();
   for (const l of openLibraryListings(json.docs ?? [])) {
     if (l.language && l.language !== 'en') continue;
     const split = splitVolume(l.title);
@@ -69,16 +75,27 @@ export async function searchCatalog(query: string): Promise<CatalogSeries[]> {
     if (key.length < 3 || !(key.includes(q) || q.includes(key))) continue;
     const g = groups.get(key) ?? { names: new Map(), numbers: new Map() };
     g.names.set(name, (g.names.get(name) ?? 0) + 1);
-    if (!g.numbers.get(split.number)) g.numbers.set(split.number, l.isbn13);
+    const prev = g.numbers.get(split.number);
+    if (!prev || (!prev.thumb && l.thumbnail))
+      g.numbers.set(split.number, { isbn: prev?.isbn ?? l.isbn13, thumb: l.thumbnail });
     groups.set(key, g);
   }
   return [...groups.values()]
     .filter((g) => g.numbers.size >= 2) // a lone "2" is usually a novel sequel, not a manga series
-    .map((g) => ({
-      name: [...g.names.entries()].sort((a, b) => b[1] - a[1])[0][0],
-      volumes: Math.max(...g.numbers.keys()),
-      coverIsbn: g.numbers.get(Math.min(...g.numbers.keys())) ?? null,
-    }))
+    .map((g) => {
+      const first = [...g.numbers.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+      const withThumb = first.find((v) => v.thumb);
+      const withIsbn = first.find((v) => v.isbn);
+      return {
+        name: titleCase(
+          [...g.names.entries()].sort((a, b) => casingScore(b[0]) - casingScore(a[0]) || b[1] - a[1])[0][0],
+        ),
+        volumes: Math.max(...g.numbers.keys()),
+        // Open Library's own picture when it has one, else the distributor's cover by ISBN.
+        coverUrl:
+          withThumb?.thumb ?? (withIsbn?.isbn ? `https://images.penguinrandomhouse.com/cover/${withIsbn.isbn}` : null),
+      };
+    })
     .sort((a, b) => b.volumes - a.volumes)
     .slice(0, 8);
 }

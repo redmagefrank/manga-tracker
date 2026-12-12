@@ -792,3 +792,31 @@ export function mergeOmnibuses(reference: ParsedOmnibus[], found: ParsedOmnibus[
   }
   return out;
 }
+
+const SMALL_WORDS = new Set([
+  'a',
+  'an',
+  'and',
+  'as',
+  'at',
+  'but',
+  'by',
+  'for',
+  'in',
+  'of',
+  'on',
+  'or',
+  'the',
+  'to',
+  'vs',
+]);
+
+/** "the devil's candy" → "The Devil's Candy"; names already in mixed case are kept. */
+export function titleCase(name: string): string {
+  if (/[A-Z]/.test(name) && /[a-z]/.test(name) && name !== name.toLowerCase()) return name;
+  return name
+    .toLowerCase()
+    .split(/(\s+)/)
+    .map((w, i) => (i > 0 && SMALL_WORDS.has(w) ? w : w.replace(/^\p{L}/u, (c) => c.toUpperCase())))
+    .join('');
+}

@@ -6,6 +6,7 @@ import { T } from '@/components/ui';
 import { scale } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { seriesTotals, todayIso, totalsLine } from '@/lib/collection';
+import { seriesCoverUrl } from '@/lib/covers';
 import { userVolume, type LibraryEntry } from '@/lib/data';
 
 export function toVolumeInputs(entry: Pick<LibraryEntry, 'volumes'>) {
@@ -22,6 +23,7 @@ export function toVolumeInputs(entry: Pick<LibraryEntry, 'volumes'>) {
 export function SeriesCard({ entry, width }: { entry: LibraryEntry; width: number }) {
   const theme = useTheme();
   const totals = seriesTotals(toVolumeInputs(entry), todayIso());
+  const cover = seriesCoverUrl(entry.series, entry.volumes);
 
   return (
     <View style={{ width }}>
@@ -35,13 +37,8 @@ export function SeriesCard({ entry, width }: { entry: LibraryEntry; width: numbe
               },
             ]}
           >
-            {entry.series.cover_url ? (
-              <Image
-                source={entry.series.cover_url}
-                style={StyleSheet.absoluteFill}
-                contentFit="cover"
-                transition={150}
-              />
+            {cover ? (
+              <Image source={cover} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
             ) : (
               <T size={13} secondary style={{ padding: 8 }}>
                 {entry.series.title_display}

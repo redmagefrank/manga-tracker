@@ -833,3 +833,10 @@ test('MangaUpdates English volume counts are read from publisher notes', async (
     18,
   );
 });
+
+test('catalogue series names get proper capitals', async () => {
+  const { titleCase } = await import('../supabase/functions/_shared/volume-parse.ts');
+  assert.equal(titleCase("devil's candy"), "Devil's Candy");
+  assert.equal(titleCase('the rising of the shield hero'), 'The Rising of the Shield Hero');
+  assert.equal(titleCase('Godchild'), 'Godchild');
+});
