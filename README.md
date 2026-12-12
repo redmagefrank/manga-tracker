@@ -198,6 +198,7 @@ Success is `Phone notification sent to 1 phone(s)`, and a **[Test]** notificatio
 | `scripts/setup-alerts.ps1`, `scripts/test-alert.ps1` | Email alert setup, and a test alert (Windows PowerShell) |
 | `scripts/build-android.ps1`, `eas.json`, `.easignore` | Android build with Expo's cloud service. The script uploads the folder without Git (`EAS_NO_VCS`), and `.easignore` lets `.env.local` and `google-services.json` into the build |
 | `scripts/cache-covers.ps1` | Fixes missing covers library-wide: re-reads every followed series, saves a verified cover of every volume to Supabase Storage (the hourly alert job keeps it up to date), lists the remaining gaps by reason, and updates the phone app |
+| `scripts/inspect-cover.ps1` | Shows everything about one volume's cover (ISBN, cover link, saved file, and what each cover site sends back) and copies the report for Claude: `scripts\inspect-cover.ps1 "Yu Yu Hakusho" 19` |
 | `scripts/update-phone.ps1` | Sends code changes to the Android app over the air (no rebuild) |
 | `src/lib/push.native.ts` | Phone notifications: permission, saving the phone's token, opening a tapped alert |
 | `supabase/migrations/` | Database schema, row-level security and the totals view |

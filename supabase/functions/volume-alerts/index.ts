@@ -8,6 +8,8 @@
 //   mode "resync":  re-reads the English volume lists of followed series last synced before
 //                   `before` (an ISO time), `batch` at a time; pass back the reply's `next` as
 //                   `after` to continue. Used by scripts/cache-covers.ps1.
+//   mode "inspect": reports a volume's saved cover and every cover source as the server sees
+//                   them (`title`, `number`). Used by scripts/inspect-cover.ps1.
 //   mode "test":    emails a sample digest built from your followed series right now, and
 //                   reports the job's state. Records nothing, so real alerts are unaffected.
 // Add ?dry_run=1 to see what would happen without saving or sending anything.
@@ -411,6 +413,55 @@ const BROWSER_UA =
 const SUSPECT_COVER_BYTES = 12000; // re-checked on a recheck run; real covers are usually 20 KB+
 const COVER_RETRY_DAYS = 14; // volumes with no cover anywhere yet (often upcoming ones) are retried
 
+/** What the server sees for one image: answer, type, size, dimensions and first bytes. */
+async function probeImage(url: string) {
+  try {
+    const res = await fetch(url, { headers: { 'User-Agent': BROWSER_UA }, signal: AbortSignal.timeout(12000) });
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    const size = imageSize(bytes);
+    return {
+      url,
+      status: res.status,
+      contentType: res.headers.get('content-type'),
+      bytes: bytes.length,
+      dimensions: size ? `${size.width}x${size.height}` : null,
+      firstBytes: [...bytes.slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join(' '),
+      placeholderSize: size ? isPlaceholderCover(url, size.width, size.height) : null,
+      blank: size ? looksBlank(bytes.length, size.width, size.height) : null,
+    };
+  } catch (e) {
+    return { url, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Reports everything about one volume's cover, to track down a wrong one. */
+async function inspect(db: Client, title: string, number: number, summary: Summary) {
+  const { data: series, error } = await db
+    .from('series')
+    .select('id, title_display')
+    .ilike('title_display', `%${title.replace(/[%_]/g, '')}%`)
+    .limit(5);
+  if (error) throw new Error(error.message);
+  if (!series?.length) throw new Error(`No series with "${title}" in its name.`);
+  const out = [];
+  for (const s of series) {
+    const { data: vols } = await db.from('volumes').select('*').eq('series_id', s.id).eq('number', number);
+    for (const v of vols ?? []) {
+      const storageUrl = v.cover_path ? `${env('SUPABASE_URL')}/storage/v1/object/public/covers/${v.cover_path}` : null;
+      out.push({
+        series: s.title_display,
+        volume: { id: v.id, number: v.number, edition: v.edition, source: v.source, isbn: v.isbn },
+        coverUrl: v.cover_url,
+        coverPath: v.cover_path,
+        coverCheckedAt: v.cover_checked_at,
+        saved: storageUrl ? await probeImage(storageUrl) : null,
+        sources: await Promise.all(coverCandidates(v).map(probeImage)),
+      });
+    }
+  }
+  summary.inspect = out;
+}
+
 /** Downloads the first real cover for a volume, or null if none of its sources has one. */
 async function findCover(v: { cover_url: string | null; isbn: string | null; source?: string }) {
   for (const url of coverCandidates(v)) {
@@ -556,6 +607,13 @@ Deno.serve(async (req) => {
     }
     if (mode === 'refresh' || mode === 'all') await refresh(db, batch, dry, summary);
     if (mode === 'refresh' || mode === 'all') await cacheCovers(db, 20, dry, summary);
+    if (mode === 'inspect')
+      await inspect(
+        db,
+        String(url.searchParams.get('title') ?? body.title ?? ''),
+        Number(url.searchParams.get('number') ?? body.number),
+        summary,
+      );
     if (mode === 'covers')
       await cacheCovers(
         db,
