@@ -694,3 +694,71 @@ test('alerts name 2-in-1 shelf volumes by their English number', async () => {
   );
   assert.equal(itemLabel({ ...base, number: 2, coversFrom: 4, coversTo: 6 }), 'Vinland Saga, Omnibus 2 (vols. 4–6)');
 });
+
+test('a released volume with no ISBN is looked up on its own', async () => {
+  const { fillMissingIsbns } = await import('../supabase/functions/_shared/volume-lookup.ts');
+  const rows = [
+    {
+      id: 'a',
+      number: 18,
+      edition: 'standard',
+      isbn: '9781421524498',
+      release_date: '2010-01-05',
+      covers_from: null,
+      covers_to: null,
+    },
+    { id: 'b', number: 19, edition: 'standard', isbn: null, release_date: null, covers_from: null, covers_to: null },
+    // Japanese-only: past the last English volume, so not searched
+    { id: 'c', number: 21, edition: 'standard', isbn: null, release_date: null, covers_from: null, covers_to: null },
+    {
+      id: 'd',
+      number: 20,
+      edition: 'standard',
+      isbn: '9781421524511',
+      release_date: null,
+      covers_from: null,
+      covers_to: null,
+    },
+  ];
+  const updates: [string, Record<string, unknown>][] = [];
+  const db = {
+    from: () => ({
+      select: () => ({ eq: async () => ({ data: rows, error: null }) }),
+      update: (patch: Record<string, unknown>) => ({
+        eq: (_c: string, id: string) => ({ is: async () => (updates.push([id, patch]), { error: null }) }),
+      }),
+    }),
+  };
+  const searched: string[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL) => {
+    const url = new URL(String(input));
+    searched.push(url.searchParams.get('q') ?? '');
+    const body =
+      url.hostname === 'openlibrary.org'
+        ? {
+            docs: [
+              {
+                title: 'YuYu Hakusho, Vol. 19',
+                language: ['eng'],
+                isbn: ['9781421524504'],
+                publish_date: ['April 6, 2010'],
+              },
+            ],
+          }
+        : { totalItems: 0, items: [] };
+    return new Response(JSON.stringify(body), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const n = await fillMissingIsbns(db as never, 's', ['Yu Yu Hakusho', 'YuYu Hakusho']);
+    assert.equal(n, 1);
+    assert.deepEqual(
+      updates.map(([id, p]) => [id, p.isbn]),
+      [['b', '9781421524504']],
+    );
+    assert.ok(searched.some((q) => /19/.test(q)));
+    assert.ok(!searched.some((q) => /\b21\b/.test(q)));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

@@ -40,19 +40,25 @@ type GoogleItem = {
   };
 };
 
-async function fetchListings(key: string, title: string, maxPages = MAX_PAGES, extra = ''): Promise<BookListing[]> {
+async function fetchListings(
+  key: string,
+  title: string,
+  maxPages = MAX_PAGES,
+  extra = '',
+  pageSize = PAGE,
+): Promise<BookListing[]> {
   const out: BookListing[] = [];
   for (let page = 0; page < maxPages; page++) {
     const params = new URLSearchParams({
       q: `intitle:"${title.replace(/"/g, '')}"${extra ? ` ${extra}` : ''}`,
       printType: 'books',
       langRestrict: 'en',
-      maxResults: String(PAGE),
-      startIndex: String(page * PAGE),
+      maxResults: String(pageSize),
+      startIndex: String(page * pageSize),
       fields:
         'totalItems,items(volumeInfo(title,subtitle,language,publisher,publishedDate,industryIdentifiers,imageLinks))',
-      key,
     });
+    if (key) params.set('key', key); // without a key Google still answers, with a lower daily limit
     const res = await fetch(`${API}?${params}`);
     const json = await res.json();
     if (!res.ok) {
@@ -77,7 +83,7 @@ async function fetchListings(key: string, title: string, maxPages = MAX_PAGES, e
           (v.imageLinks?.thumbnail ?? v.imageLinks?.smallThumbnail ?? null)?.replace(/^http:/, 'https:') ?? null,
       });
     }
-    if (items.length < PAGE || (page + 1) * PAGE >= (json.totalItems ?? 0)) break;
+    if (items.length < pageSize || (page + 1) * pageSize >= (json.totalItems ?? 0)) break;
   }
   return out;
 }
@@ -167,7 +173,14 @@ export async function findEnglishVolumes(
   };
 }
 
-export type SyncResult = { found: number; added: number; updated: number; wikipediaFailed?: boolean };
+export type SyncResult = {
+  found: number;
+  added: number;
+  updated: number;
+  wikipediaFailed?: boolean;
+  /** Missing ISBNs found by looking each volume up on its own. */
+  isbnsFound?: number;
+};
 
 type ExistingRow = {
   id: string;
@@ -259,6 +272,73 @@ async function saveEdition(
   return { added: inserts.length, updated };
 }
 
+const MAX_ISBN_SEARCHES = 15; // per series per sync: keeps a sync quick and within Google's daily limit
+
+/**
+ * Looks up the ISBN of each released single volume that still has none, one volume at a time.
+ * The series-wide search above returns at most a few hundred listings, so in a long series
+ * (or one whose later volumes are filed under another spelling) some volumes never show up
+ * in it, though searching for that exact volume finds them straight away.
+ */
+export async function fillMissingIsbns(db: Db, seriesId: string, names: string[], googleKey = ''): Promise<number> {
+  const { data, error } = await db
+    .from('volumes')
+    .select('id, number, edition, isbn, release_date, covers_from, covers_to')
+    .eq('series_id', seriesId);
+  if (error || !data) return 0;
+  type Row = {
+    id: string;
+    number: number;
+    edition: string;
+    isbn: string | null;
+    release_date: string | null;
+    covers_from: number | null;
+    covers_to: number | null;
+  };
+  const rows = data as Row[];
+  const today = new Date().toISOString().slice(0, 10);
+  const singles = rows.filter((r) => r.edition === 'standard');
+  // Only volumes up to the last one known to be out in English: later numbers are often
+  // Japanese-only and have no English ISBN to find.
+  const lastOut = Math.max(
+    0,
+    ...singles.filter((r) => r.isbn || (r.release_date && r.release_date <= today)).map((r) => r.number),
+  );
+  // A volume that a collected book covers is read in that book (e.g. 2-in-1-only series):
+  // a search for its number would turn up the collected book instead.
+  const covered = (n: number) =>
+    rows.some(
+      (r) =>
+        r.edition !== 'standard' && r.covers_from != null && r.covers_from <= n && (r.covers_to ?? r.covers_from) >= n,
+    );
+  const used = new Set(rows.map((r) => r.isbn).filter(Boolean));
+  const todo = singles.filter((r) => !r.isbn && r.number <= lastOut && !covered(r.number)).slice(0, MAX_ISBN_SEARCHES);
+  if (!todo.length) return 0;
+  const name = searchNames(names)[0];
+  if (!name) return 0;
+
+  let filled = 0;
+  const queue = [...todo];
+  const worker = async () => {
+    for (let r = queue.shift(); r; r = queue.shift()) {
+      const google = fetchListings(googleKey, name, 1, `intitle:${r.number}`, 20).catch(() => [] as BookListing[]);
+      const ol = fetchOpenLibrary('q', `${name} ${r.number}`).catch(() => [] as BookListing[]);
+      const listings = (await Promise.all([google, ol])).flat();
+      const hit = parseVolumes(listings, names).find((v) => v.number === r.number && v.isbn && !used.has(v.isbn));
+      if (!hit?.isbn) continue;
+      used.add(hit.isbn);
+      const patch: Record<string, unknown> = { isbn: hit.isbn };
+      if (!r.release_date && hit.releaseDate)
+        Object.assign(patch, { release_date: hit.releaseDate, date_approximate: hit.approximateDate });
+      if (hit.coverUrl) patch.cover_url = hit.coverUrl;
+      const { error: upErr } = await db.from('volumes').update(patch).eq('id', r.id).is('isbn', null);
+      if (!upErr) filled++;
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]); // a few at a time, to stay polite
+  return filled;
+}
+
 /**
  * Saves the found single volumes and omnibus editions. Volumes entered by hand keep
  * their values; only empty fields are filled in. Imported volumes are refreshed.
@@ -288,6 +368,13 @@ export async function syncEnglishVolumes(
   } catch (e) {
     omnibusError = e instanceof Error ? e : new Error(String(e));
   }
+  // Volumes the series-wide search didn't turn up: look each one up on its own.
+  const isbnsFound = await fillMissingIsbns(
+    db,
+    series.id,
+    [series.title_english, series.title_display, series.title_romaji, ...otherNames].filter(Boolean) as string[],
+    options.googleKey,
+  ).catch(() => 0);
   const found = volumes.length + omnibuses.length;
   const note = found ? null : 'No English volumes found. It may not be licensed in English yet.';
   // Without Wikipedia the list may be incomplete: leave it due, so the next refresh tries again.
@@ -298,5 +385,5 @@ export async function syncEnglishVolumes(
       .eq('id', series.id);
   }
   if (omnibusError) throw omnibusError;
-  return { found, added: a.added + b.added, updated: a.updated + b.updated, wikipediaFailed };
+  return { found, added: a.added + b.added, updated: a.updated + b.updated + isbnsFound, wikipediaFailed, isbnsFound };
 }

@@ -377,6 +377,7 @@ async function resync(db: Client, batch: number, before: string, after: string, 
   const done: string[] = [];
   const failed: string[] = [];
   const noWiki: string[] = [];
+  let isbnsFound = 0;
   const picked = due.slice(0, batch);
   for (const s of picked) {
     try {
@@ -388,6 +389,7 @@ async function resync(db: Client, batch: number, before: string, after: string, 
         { googleKey: env('GOOGLE_BOOKS_API_KEY'), googlePages: 2 },
       );
       done.push(s.title_display);
+      isbnsFound += res.isbnsFound ?? 0;
       if (res.wikipediaFailed) noWiki.push(s.title_display);
     } catch (e) {
       failed.push(`${s.title_display}: ${e instanceof Error ? e.message : e}`);
@@ -397,6 +399,7 @@ async function resync(db: Client, batch: number, before: string, after: string, 
     done,
     failed,
     wikipediaUnreachable: noWiki,
+    isbnsFound,
     remaining: Math.max(0, due.length - picked.length),
     next: picked.at(-1)?.id ?? after,
   };

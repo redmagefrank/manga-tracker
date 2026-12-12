@@ -57,18 +57,19 @@ Ok 'alert job updated'
 
 Step '2/5  Re-reading the volume list of every series you follow (a few seconds each)'
 $start = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
-$after = ''; $read = 0; $noWiki = @(); $readFailed = @()
+$after = ''; $read = 0; $isbns = 0; $noWiki = @(); $readFailed = @()
 for ($round = 1; $round -le 200; $round++) {
-  $r = CallJob (@{ mode = 'resync'; batch = 3; before = $start; after = $after } | ConvertTo-Json -Compress)
+  $r = CallJob (@{ mode = 'resync'; batch = 2; before = $start; after = $after } | ConvertTo-Json -Compress)
   $s = $r.resync
   $read += @($s.done).Count
+  $isbns += [int]$s.isbnsFound
   if ($s.wikipediaUnreachable) { $noWiki += $s.wikipediaUnreachable }
   if ($s.failed) { $readFailed += $s.failed }
-  Write-Host "   $read read, $($s.remaining) to go"
+  Write-Host "   $read read, $isbns missing ISBNs found, $($s.remaining) to go"
   $after = $s.next
   if ($s.remaining -eq 0) { break }
 }
-Ok 'series re-read'
+Ok "series re-read, $isbns missing ISBNs filled in"
 if ($readFailed.Count) {
   Write-Host '   These could not be read:' -ForegroundColor Yellow
   $readFailed | ForEach-Object { Write-Host "     $_" }
