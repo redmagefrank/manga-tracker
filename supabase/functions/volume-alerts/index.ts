@@ -77,10 +77,8 @@ async function refresh(db: Client, batch: number, dry: boolean, summary: Summary
         db,
         s as never,
         (titles ?? []).map((t: { title: string }) => t.title),
-        {
-          googleKey: env('GOOGLE_BOOKS_API_KEY'),
-          googlePages: 2,
-        },
+        // No Google here: its daily limit is left for searches in the app.
+        { google: false },
       );
       refreshed.push(title);
     } catch (e) {
@@ -390,7 +388,7 @@ async function resync(db: Client, batch: number, before: string, after: string, 
         db,
         s as never,
         (titles ?? []).map((t: { title: string }) => t.title),
-        { googleKey: env('GOOGLE_BOOKS_API_KEY'), googlePages: 2 },
+        { google: false }, // Google's daily limit is left for searches in the app
       );
       done.push(s.title_display);
       isbnsFound += res.isbnsFound ?? 0;

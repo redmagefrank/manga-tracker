@@ -24,7 +24,10 @@ export type Db = { from: (table: string) => any };
 
 const API = 'https://www.googleapis.com/books/v1/volumes';
 const PAGE = 40;
-const MAX_PAGES = 10; // up to 400 listings: long series have print, ebook and reprint entries per volume
+const MAX_PAGES = 4; // up to 160 listings; Wikipedia and Open Library cover the rest
+// Set once Google says the daily limit is used up: the rest of this run carries on without it.
+let googleOutUntil = 0;
+const googleOut = () => Date.now() < googleOutUntil;
 const COLLECTED_QUERIES = ['omnibus', 'deluxe', '"in-1"'];
 const VARIANT_PAGES = 2; // other spellings of the name: enough to catch volumes listed only under that spelling
 
@@ -49,6 +52,7 @@ async function fetchListings(
 ): Promise<BookListing[]> {
   const out: BookListing[] = [];
   for (let page = 0; page < maxPages; page++) {
+    if (googleOut()) break;
     const params = new URLSearchParams({
       q: `intitle:"${title.replace(/"/g, '')}"${extra ? ` ${extra}` : ''}`,
       printType: 'books',
@@ -63,7 +67,11 @@ async function fetchListings(
     const json = await res.json();
     if (!res.ok) {
       const msg: string = json?.error?.message ?? `Google Books request failed (${res.status})`;
-      if (res.status === 429) throw new Error('Google Books daily limit reached. Try again tomorrow.');
+      if (res.status === 429) {
+        // Daily limit used up: Google is an extra source, so carry on without it for an hour.
+        googleOutUntil = Date.now() + 3600e3;
+        break;
+      }
       if (res.status === 400 || res.status === 403)
         throw new Error(`Google Books refused the request: ${msg}. Check the API key.`);
       throw new Error(msg);
@@ -121,6 +129,8 @@ export type LookupOptions = {
   googleKey?: string;
   /** Pages of Google results for the main name (40 listings each). */
   googlePages?: number;
+  /** false: don't use Google at all (the background job leaves its daily limit to the app). */
+  google?: boolean;
 };
 
 export async function findEnglishVolumes(
@@ -137,11 +147,15 @@ export async function findEnglishVolumes(
 
   const google = (async () => {
     const out: BookListing[] = [];
-    if (!googleKey) return out; // optional: Wikipedia and Open Library work without a key
-    for (const [i, q] of queries.entries())
-      out.push(...(await fetchListings(googleKey, q, i === 0 ? (options.googlePages ?? MAX_PAGES) : VARIANT_PAGES)));
-    // Collected editions are easily buried under the singles' many listings: ask for them directly.
-    for (const kind of COLLECTED_QUERIES) out.push(...(await fetchListings(googleKey, queries[0], 1, kind)));
+    if (!googleKey || options.google === false) return out; // optional: Wikipedia and Open Library work without it
+    try {
+      for (const [i, q] of queries.entries())
+        out.push(...(await fetchListings(googleKey, q, i === 0 ? (options.googlePages ?? MAX_PAGES) : VARIANT_PAGES)));
+      // Collected editions are easily buried under the singles' many listings: ask for them directly.
+      for (const kind of COLLECTED_QUERIES) out.push(...(await fetchListings(googleKey, queries[0], 1, kind)));
+    } catch {
+      // Google is an extra source: Wikipedia and Open Library still give the list.
+    }
     return out;
   })();
   const openLibrary = (async () => {
@@ -280,7 +294,13 @@ const MAX_ISBN_SEARCHES = 15; // per series per sync: keeps a sync quick and wit
  * (or one whose later volumes are filed under another spelling) some volumes never show up
  * in it, though searching for that exact volume finds them straight away.
  */
-export async function fillMissingIsbns(db: Db, seriesId: string, names: string[], googleKey = ''): Promise<number> {
+export async function fillMissingIsbns(
+  db: Db,
+  seriesId: string,
+  names: string[],
+  googleKey = '',
+  useGoogle = true,
+): Promise<number> {
   const { data, error } = await db
     .from('volumes')
     .select('id, number, edition, isbn, release_date, covers_from, covers_to')
@@ -321,10 +341,12 @@ export async function fillMissingIsbns(db: Db, seriesId: string, names: string[]
   const queue = [...todo];
   const worker = async () => {
     for (let r = queue.shift(); r; r = queue.shift()) {
-      const google = fetchListings(googleKey, name, 1, `intitle:${r.number}`, 20).catch(() => [] as BookListing[]);
-      const ol = fetchOpenLibrary('q', `${name} ${r.number}`).catch(() => [] as BookListing[]);
-      const listings = (await Promise.all([google, ol])).flat();
-      const hit = parseVolumes(listings, names).find((v) => v.number === r.number && v.isbn && !used.has(v.isbn));
+      // Open Library first; Google only when it has nothing, to save Google's daily limit.
+      const pick = (listings: BookListing[]) =>
+        parseVolumes(listings, names).find((v) => v.number === r.number && v.isbn && !used.has(v.isbn));
+      let hit = pick(await fetchOpenLibrary('q', `${name} ${r.number}`).catch(() => [] as BookListing[]));
+      if (!hit && useGoogle)
+        hit = pick(await fetchListings(googleKey, name, 1, `intitle:${r.number}`, 20).catch(() => [] as BookListing[]));
       if (!hit?.isbn) continue;
       used.add(hit.isbn);
       const patch: Record<string, unknown> = { isbn: hit.isbn };
@@ -374,6 +396,7 @@ export async function syncEnglishVolumes(
     series.id,
     [series.title_english, series.title_display, series.title_romaji, ...otherNames].filter(Boolean) as string[],
     options.googleKey,
+    options.google !== false,
   ).catch(() => 0);
   const found = volumes.length + omnibuses.length;
   const note = found ? null : 'No English volumes found. It may not be licensed in English yet.';
