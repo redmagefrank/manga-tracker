@@ -6,6 +6,7 @@ import { ActivityIndicator, View } from 'react-native';
 import { Button, Card, Chip, ErrorText, Screen, T } from '@/components/ui';
 import { toVolumeInputs } from '@/components/series-card';
 import { CoverFix, type CoverFixTarget } from '@/components/cover-fix';
+import { LookupSettings } from '@/components/lookup-settings';
 import { GridLegend, VolumeGrid, type GridVolume } from '@/components/volume-grid';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -58,6 +59,8 @@ export default function SeriesScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  // Set when lookup settings change: look volumes up again once the new settings are loaded.
+  const syncAfterReload = useRef(false);
   const autoSynced = useRef(false);
   // Saves for the same volume run one after another, so quick double clicks land in order.
   const saveQueue = useRef(new Map<string, Promise<unknown>>());
@@ -119,6 +122,11 @@ export default function SeriesScreen() {
     },
     [detail, reload],
   );
+  useEffect(() => {
+    if (!syncAfterReload.current || !detail) return;
+    syncAfterReload.current = false;
+    void sync(false);
+  }, [detail, sync]);
 
   // Fill in the English volume list the first time a collected series is opened,
   // and refresh it when it is more than a week old.
@@ -320,6 +328,16 @@ export default function SeriesScreen() {
                 <T size={12} secondary>
                   {syncMessage}
                 </T>
+              ) : null}
+              {series.anilist_id === null ? (
+                <LookupSettings
+                  seriesId={series.id}
+                  publisher={series.publisher_en}
+                  onSaved={async () => {
+                    syncAfterReload.current = true;
+                    await reload();
+                  }}
+                />
               ) : null}
               <GridLegend />
               {grid.length ? (

@@ -16,7 +16,17 @@ import {
   type ParsedVolume,
 } from './volume-parse.ts';
 
-export type SeriesNames = { title_english: string | null; title_display: string; title_romaji: string | null };
+export type SeriesNames = {
+  title_english: string | null;
+  title_display: string;
+  title_romaji: string | null;
+  /**
+   * Set for a series that is one English edition of a work printed more than once (Pretty
+   * Guardian Sailor Moon, Kodansha's reprint): only that publisher's books are looked up, and
+   * Wikipedia, whose list covers another edition, is skipped.
+   */
+  publisher_en?: string | null;
+};
 
 /** The bits of a Supabase client this module uses (supabase-js in the app, npm:@supabase/supabase-js on the server). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -105,9 +115,10 @@ async function fetchListings(
 const OPEN_LIBRARY = 'https://openlibrary.org/search.json';
 
 /** Open Library search: `title` matches the title field, `q` also matches other spellings it has on file. */
-async function fetchOpenLibrary(field: 'title' | 'q', value: string): Promise<BookListing[]> {
+async function fetchOpenLibrary(field: 'title' | 'q', value: string, publisher = ''): Promise<BookListing[]> {
   const params = new URLSearchParams({
     [field]: value,
+    ...(publisher ? { publisher } : {}),
     fields: 'title,subtitle,publish_date,isbn,language,cover_i',
     limit: '200',
   });
@@ -136,6 +147,8 @@ export type EnglishEditions = {
   wikipediaFailed?: boolean;
   /** Sources that were limited or unreachable, in words for the person. */
   problems?: string[];
+  /** The list came from Wikipedia (so its shape, e.g. 2-in-1s only, can be trusted). */
+  fromWikipedia?: boolean;
 };
 
 export type LookupOptions = {
@@ -153,6 +166,8 @@ export async function findEnglishVolumes(
   options: LookupOptions = {},
 ): Promise<EnglishEditions> {
   trouble = new Set();
+  const publisher = series.publisher_en?.trim() ?? '';
+  const onlyPublisher = publisher ? ` inpublisher:"${publisher.replace(/"/g, '')}"` : '';
   const googleKey = options.googleKey ?? '';
   const allNames = [series.title_english, series.title_display, series.title_romaji, ...otherNames].filter(
     Boolean,
@@ -165,9 +180,17 @@ export async function findEnglishVolumes(
     if (!googleKey || options.google === false) return out; // optional: Wikipedia and Open Library work without it
     try {
       for (const [i, q] of queries.entries())
-        out.push(...(await fetchListings(googleKey, q, i === 0 ? (options.googlePages ?? MAX_PAGES) : VARIANT_PAGES)));
+        out.push(
+          ...(await fetchListings(
+            googleKey,
+            q,
+            i === 0 ? (options.googlePages ?? MAX_PAGES) : VARIANT_PAGES,
+            onlyPublisher.trim(),
+          )),
+        );
       // Collected editions are easily buried under the singles' many listings: ask for them directly.
-      for (const kind of COLLECTED_QUERIES) out.push(...(await fetchListings(googleKey, queries[0], 1, kind)));
+      for (const kind of COLLECTED_QUERIES)
+        out.push(...(await fetchListings(googleKey, queries[0], 1, `${kind}${onlyPublisher}`)));
     } catch (e) {
       // Google is an extra source: Wikipedia and Open Library still give the list.
       trouble.add(`Google Books didn't answer (${e instanceof Error ? e.message : e})`);
@@ -184,14 +207,20 @@ export async function findEnglishVolumes(
     // A few at a time, to stay polite to Open Library.
     for (let i = 0; i < requests.length; i += 3) {
       const batch = await Promise.all(
-        requests.slice(i, i + 3).map(([f, v]) => fetchOpenLibrary(f, v).catch(() => [] as BookListing[])),
+        requests.slice(i, i + 3).map(([f, v]) => fetchOpenLibrary(f, v, publisher).catch(() => [] as BookListing[])),
       );
       out.push(...batch.flat());
     }
     return out;
   })();
 
-  const [g, o, wiki] = await Promise.all([google, openLibrary, wikipediaVolumes(allNames)]);
+  const [g, o, wiki] = await Promise.all([
+    google,
+    openLibrary,
+    publisher
+      ? Promise.resolve({ volumes: [], omnibuses: [] } as Awaited<ReturnType<typeof wikipediaVolumes>>)
+      : wikipediaVolumes(allNames),
+  ]);
   const listings = [...g, ...o];
   const omnibuses = mergeOmnibuses(wiki.omnibuses, parseOmnibuses(listings, allNames));
   // Wikipedia shows the English release is omnibus-only: don't guess singles from stray listings.
@@ -201,6 +230,7 @@ export async function findEnglishVolumes(
     volumes: omnibusOnly ? [] : parseVolumes(listings, allNames, wiki.volumes),
     omnibuses,
     wikipediaFailed: wiki.failed,
+    fromWikipedia: wiki.volumes.length + wiki.omnibuses.length > 0,
     problems: [...trouble],
   };
 }
@@ -320,6 +350,7 @@ export async function fillMissingIsbns(
   names: string[],
   googleKey = '',
   useGoogle = true,
+  publisher = '',
 ): Promise<number> {
   const { data, error } = await db
     .from('volumes')
@@ -364,9 +395,17 @@ export async function fillMissingIsbns(
       // Open Library first; Google only when it has nothing, to save Google's daily limit.
       const pick = (listings: BookListing[]) =>
         parseVolumes(listings, names).find((v) => v.number === r.number && v.isbn && !used.has(v.isbn));
-      let hit = pick(await fetchOpenLibrary('q', `${name} ${r.number}`).catch(() => [] as BookListing[]));
+      let hit = pick(await fetchOpenLibrary('q', `${name} ${r.number}`, publisher).catch(() => [] as BookListing[]));
       if (!hit && useGoogle)
-        hit = pick(await fetchListings(googleKey, name, 1, `intitle:${r.number}`, 20).catch(() => [] as BookListing[]));
+        hit = pick(
+          await fetchListings(
+            googleKey,
+            name,
+            1,
+            `intitle:${r.number}${publisher ? ` inpublisher:"${publisher.replace(/"/g, '')}"` : ''}`,
+            20,
+          ).catch(() => [] as BookListing[]),
+        );
       if (!hit?.isbn) continue;
       used.add(hit.isbn);
       const patch: Record<string, unknown> = { isbn: hit.isbn };
@@ -391,7 +430,11 @@ export async function syncEnglishVolumes(
   otherNames: string[] = [],
   options: LookupOptions = {},
 ): Promise<SyncResult> {
-  const { volumes, omnibuses, wikipediaFailed, problems } = await findEnglishVolumes(series, otherNames, options);
+  const { volumes, omnibuses, wikipediaFailed, problems, fromWikipedia } = await findEnglishVolumes(
+    series,
+    otherNames,
+    options,
+  );
   const fillOnly = Boolean(wikipediaFailed);
   const a = await saveEdition(db, series.id, 'standard', volumes, fillOnly);
   let b = { added: 0, updated: 0 };
@@ -413,7 +456,7 @@ export async function syncEnglishVolumes(
   // Wikipedia shows the English print run is collected books only (e.g. 2-in-1s): single
   // volumes saved earlier from digital listings are dropped back to placeholders, so the
   // collected books become the shelf. Volumes entered by hand are left alone.
-  if (!wikipediaFailed && !volumes.length && omnibuses.length) {
+  if (fromWikipedia && !volumes.length && omnibuses.length) {
     await db
       .from('volumes')
       .update({ isbn: null, cover_url: null, source: 'inferred' })
@@ -429,6 +472,7 @@ export async function syncEnglishVolumes(
     [series.title_english, series.title_display, series.title_romaji, ...otherNames].filter(Boolean) as string[],
     options.googleKey,
     options.google !== false,
+    series.publisher_en?.trim() ?? '',
   ).catch(() => 0);
   const found = volumes.length + omnibuses.length;
   const note = found ? null : 'No English volumes found. It may not be licensed in English yet.';

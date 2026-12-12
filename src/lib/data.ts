@@ -22,6 +22,7 @@ export type Series = {
   status: string | null;
   format: string | null;
   country: string | null;
+  publisher_en?: string | null;
 };
 
 export const READING_STATUSES = ['reading', 'caught_up', 'planning', 'paused', 'completed', 'dropped'] as const;
@@ -217,7 +218,9 @@ export async function addSeriesByName(name: string): Promise<AddResult> {
   const matches = check(
     await supabase.rpc('find_series_by_titles', { candidates: entries.map((e) => e.normalized) }),
   ) as Series[];
-  let seriesId = matches[0]?.id as string | undefined;
+  // Only reuse a series that was also added by name: one linked to AniList is the main entry
+  // of a work, while a name can mean another edition (Pretty Guardian Sailor Moon).
+  let seriesId = matches.find((s) => s.anilist_id === null)?.id as string | undefined;
   const matchedExisting: AddResult['matchedExisting'] = seriesId ? 'title' : null;
   if (!seriesId) {
     const created = check(
@@ -240,6 +243,29 @@ export async function addSeriesByName(name: string): Promise<AddResult> {
   );
   if (!existingFollow) check(await supabase.from('user_series').insert({ series_id: seriesId }));
   return { seriesId, matchedExisting, alreadyFollowed: Boolean(existingFollow) };
+}
+
+/**
+ * For a series added by name: the title printed on the books (searched as well as the name)
+ * and, for one edition of a work printed more than once, the English publisher to keep to.
+ */
+export async function saveLookupSettings(seriesId: string, booksTitle: string, publisher: string) {
+  check(
+    await supabase
+      .from('series')
+      .update({ publisher_en: publisher.trim() || null })
+      .eq('id', seriesId),
+  );
+  const entries = booksTitle.trim()
+    ? buildTitleEntries({ romaji: null, english: booksTitle.trim(), native: null, synonyms: [] })
+    : [];
+  if (entries.length)
+    check(
+      await supabase.from('series_titles').upsert(
+        entries.map((e) => ({ series_id: seriesId, ...e })),
+        { onConflict: 'series_id,normalized', ignoreDuplicates: true },
+      ),
+    );
 }
 
 /** Finds library series whose names match a typed query, so search can say "already in your library". */
