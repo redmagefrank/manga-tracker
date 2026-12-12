@@ -1,6 +1,15 @@
 import { Image } from 'expo-image';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 
 import { T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
@@ -64,6 +73,7 @@ export function Typeahead({
   onFooter,
 }: Props) {
   const theme = useTheme();
+  const { height } = useWindowDimensions(); // on phones the list fits above the keyboard
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -178,11 +188,20 @@ export function Typeahead({
           accessibilityRole="list"
           style={[
             styles.dropdown,
+            // On phones the list sits in the page flow: Android only delivers touches inside a
+            // view's parent, so a list hanging below the search box couldn't be scrolled.
+            Platform.OS !== 'web' && styles.dropdownInFlow,
             { backgroundColor: theme.background, borderColor: theme.border },
             Platform.OS === 'web' ? ({ boxShadow: '0 8px 24px rgba(0,0,0,0.18)' } as object) : styles.nativeShadow,
           ]}
         >
-          <ScrollView style={styles.list} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+          <ScrollView
+            style={[styles.list, Platform.OS !== 'web' && { maxHeight: Math.round(height * 0.45) }]}
+            keyboardShouldPersistTaps="handled"
+            nestedScrollEnabled
+            showsVerticalScrollIndicator
+            persistentScrollbar
+          >
             {suggestions.map((s, i) => (
               <View key={s.key} ref={(r) => void rowRefs.current.set(i, r)}>
                 {sectionStarts.has(i) ? (
@@ -272,6 +291,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     overflow: 'hidden',
   },
+  dropdownInFlow: { position: 'relative', top: undefined },
   // Rows scroll; the "See all" footer stays pinned below them.
   list: { maxHeight: scale(420) },
   nativeShadow: {
