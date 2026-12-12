@@ -158,7 +158,8 @@ export default function Library() {
           label="Sign out"
           kind="secondary"
           small
-          onPress={() => signOutEverywhere(() => supabase.auth.signOut())}
+          // Only this device: you stay signed in on your other phone and on the web.
+          onPress={() => signOutEverywhere(() => supabase.auth.signOut({ scope: 'local' }))}
         />
         <AppVersion />
       </View>
