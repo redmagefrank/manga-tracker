@@ -1,15 +1,14 @@
-import { router } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, useWindowDimensions, View } from 'react-native';
 
-import { AppVersion } from '@/components/app-version';
+import { AppMenu } from '@/components/app-menu';
 import { SeriesCard, toVolumeInputs } from '@/components/series-card';
 import { Button, Chip, ErrorText, Field, Screen, T } from '@/components/ui';
 import { MaxContentWidth, scale, Spacing } from '@/constants/theme';
 import { seriesTotals, todayIso } from '@/lib/collection';
 import type { LibraryEntry } from '@/lib/data';
-import { signOutEverywhere, usePushNotifications } from '@/lib/push';
-import { supabase } from '@/lib/supabase';
+import { usePushNotifications } from '@/lib/push';
 import { normalizeTitle } from '@/lib/titles';
 import { useLibrary } from '@/lib/use-library';
 
@@ -96,6 +95,7 @@ export default function Library() {
 
   return (
     <Screen>
+      <Stack.Screen options={{ headerRight: () => <AppMenu push={push} /> }} />
       <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
         <View style={{ flexGrow: 1 }}>
           <Button label="Add a series" onPress={() => router.push('/search')} />
@@ -139,12 +139,6 @@ export default function Library() {
       </View>
 
       <View style={{ marginTop: 'auto', paddingTop: Spacing.four }}>
-        {push === 'on' ? <T secondary>Phone notifications are on for new volumes.</T> : null}
-        {push === 'off' ? (
-          <Pressable onPress={() => Linking.openSettings()} accessibilityRole="button">
-            <T secondary>Phone notifications are off. Tap to allow them in settings.</T>
-          </Pressable>
-        ) : null}
         {coverage ? (
           <T secondary size={13}>
             Covers saved for {coverage.total - coverage.missing.length} of {coverage.total} released volumes.
@@ -153,15 +147,6 @@ export default function Library() {
               : ''}
           </T>
         ) : null}
-        <View style={{ height: Spacing.two }} />
-        <Button
-          label="Sign out"
-          kind="secondary"
-          small
-          // Only this device: you stay signed in on your other phone and on the web.
-          onPress={() => signOutEverywhere(() => supabase.auth.signOut({ scope: 'local' }))}
-        />
-        <AppVersion />
       </View>
     </Screen>
   );
