@@ -9,7 +9,8 @@ Track the manga you read and the volumes on your shelf, on iPhone, Android and t
 - Omnibus editions (2-in-1, 3-in-1, ...) are tracked too. Owning one counts the volumes inside it as owned, and series published in English only as omnibuses are tracked by omnibus. The list refreshes weekly or on demand; volumes entered by hand are never overwritten.
 - Cover thumbnails for every series.
 - Volume covers are found automatically (Penguin Random House, Open Library, Amazon, Google Books), checked so "no cover" stand-ins are skipped, and saved to your Supabase storage by the alert job, so every device shows the same image. Run `scripts\cache-covers.ps1` after setting up alerts, and again whenever covers are missing: it re-reads every followed series, looks for every missing cover and lists what is still missing and why.
-- A volume with no cover shows "Why no cover?": tap it to see what was tried, then type the ISBN from the back of the book or paste an image link.
+- Covers look after themselves: the hourly alert job re-reads every followed series every few days (looking up any missing ISBN volume by volume), saves up to 40 covers an hour, re-checks old saved covers, skips grey "no image" pictures, and retries volumes with no cover every 3 days. The library screen shows how many released volumes have a saved cover and which are still missing.
+- A volume with no cover shows "Why no cover?", and a long press on any cover shows what it loaded: from there, type the ISBN from the back of the book or paste an image link.
 - Only English editions are listed. Japanese-only volumes that aren't licensed in English yet are left out.
 - A reading status per series (reading, completed, paused and so on).
 - A cover grid per series: click a cover to add it to or remove it from your collection, and use the Read button under it to mark it read. Upcoming volumes toggle Preordered. Volumes can be owned in any order.

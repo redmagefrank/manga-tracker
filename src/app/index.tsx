@@ -76,6 +76,24 @@ export default function Library() {
     return library.reduce((sum, e) => sum + seriesTotals(toVolumeInputs(e), today).missingCount, 0);
   }, [library]);
 
+  // How many released volumes have a cover saved by the server, and which don't yet.
+  const coverage = useMemo(() => {
+    if (!library) return null;
+    const today = todayIso();
+    let total = 0;
+    const missing: string[] = [];
+    for (const e of library) {
+      for (const v of e.volumes) {
+        if (v.cover_path === undefined) return null; // cover migration not run
+        if (!v.isbn && !(v.release_date && v.release_date <= today)) continue; // not out yet
+        total++;
+        if (!v.cover_path)
+          missing.push(`${e.series.title_display} ${v.edition === 'standard' ? 'vol.' : v.edition} ${v.number}`);
+      }
+    }
+    return total ? { total, missing } : null;
+  }, [library]);
+
   return (
     <Screen>
       <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
@@ -126,6 +144,14 @@ export default function Library() {
           <Pressable onPress={() => Linking.openSettings()} accessibilityRole="button">
             <T secondary>Phone notifications are off. Tap to allow them in settings.</T>
           </Pressable>
+        ) : null}
+        {coverage ? (
+          <T secondary size={13}>
+            Covers saved for {coverage.total - coverage.missing.length} of {coverage.total} released volumes.
+            {coverage.missing.length
+              ? ` Still looking for: ${coverage.missing.slice(0, 8).join(', ')}${coverage.missing.length > 8 ? `, and ${coverage.missing.length - 8} more` : ''}. They're retried automatically every few days; long-press one in its series to fix it by hand.`
+              : ''}
+          </T>
         ) : null}
         <View style={{ height: Spacing.two }} />
         <Button

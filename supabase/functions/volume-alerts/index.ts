@@ -48,16 +48,18 @@ function today(): string {
 async function refresh(db: Client, batch: number, dry: boolean, summary: Summary) {
   const { data: follows, error } = await db
     .from('user_series')
-    .select('user_id, series_id, alerts_enabled, alerts_baselined_at, series(*)')
-    .eq('alerts_enabled', true);
+    .select('user_id, series_id, alerts_enabled, alerts_baselined_at, series(*)');
   if (error) throw new Error(error.message);
   type Row = AlertFollow & { series: Record<string, unknown> & { id: string; volumes_synced_at: string | null } };
-  const rows = (follows ?? []) as unknown as Row[];
-  summary.followed = rows.length;
+  const allRows = (follows ?? []) as unknown as Row[];
+  // Every followed series is kept up to date (ISBNs and covers too); alerts only where they're on.
+  const rows = allRows.filter((r) => r.alerts_enabled);
+  summary.followed = allRows.length;
 
   // Refresh the series whose lists are oldest, a few per run.
+  const listed = new Map(allRows.map((r) => [r.series_id, r.series]));
   const series = new Map(rows.map((r) => [r.series_id, r.series]));
-  const due = [...series.values()]
+  const due = [...listed.values()]
     .filter((s) => !s.volumes_synced_at || Date.now() - Date.parse(s.volumes_synced_at) > REFRESH_AFTER_HOURS * 3600e3)
     .sort((a, b) => (a.volumes_synced_at ?? '').localeCompare(b.volumes_synced_at ?? ''))
     .slice(0, batch);
@@ -411,7 +413,10 @@ async function resync(db: Client, batch: number, before: string, after: string, 
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const SUSPECT_COVER_BYTES = 12000; // re-checked on a recheck run; real covers are usually 20 KB+
-const COVER_RETRY_DAYS = 14; // volumes with no cover anywhere yet (often upcoming ones) are retried
+const COVER_RETRY_DAYS = 3; // volumes with no cover anywhere yet (often upcoming ones) are retried
+// Covers saved before Dec 12 are named "<volume id>.jpg" (5 dash groups) and were saved without
+// the blank check: each is checked again, a few per run, and saved under a new name.
+const OLD_NAME = 'and(cover_path.not.is.null,cover_path.not.like.*-*-*-*-*-*)';
 
 /** What the server sees for one image: answer, type, size, dimensions and first bytes. */
 async function probeImage(url: string) {
@@ -463,8 +468,15 @@ async function inspect(db: Client, title: string, number: number, summary: Summa
 }
 
 /** Downloads the first real cover for a volume, or null if none of its sources has one. */
-async function findCover(v: { cover_url: string | null; isbn: string | null; source?: string }) {
-  for (const url of coverCandidates(v)) {
+async function findCover(v: {
+  cover_url: string | null;
+  isbn: string | null;
+  source?: string;
+  cover_path?: string | null;
+}) {
+  // The copy saved earlier comes last: kept (if it passes today's checks) when no source answers.
+  const saved = v.cover_path ? [`${env('SUPABASE_URL')}/storage/v1/object/public/covers/${v.cover_path}`] : [];
+  for (const url of [...coverCandidates(v), ...saved]) {
     try {
       const res = await fetch(url, { headers: { 'User-Agent': BROWSER_UA }, signal: AbortSignal.timeout(12000) });
       if (!res.ok) {
@@ -512,7 +524,7 @@ async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Sum
   const { data, error } = await db
     .from('volumes')
     .select('id, isbn, cover_url, source, number, edition, release_date, cover_path, series(title_display)')
-    .or(`cover_checked_at.is.null,and(cover_path.is.null,cover_checked_at.lt.${retryBefore})`)
+    .or(`cover_checked_at.is.null,and(cover_path.is.null,cover_checked_at.lt.${retryBefore}),${OLD_NAME}`)
     .order('cover_checked_at', { ascending: true, nullsFirst: true })
     .limit(limit);
   if (error) {
@@ -573,7 +585,10 @@ async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Sum
     }
   };
   await Promise.all(Array.from({ length: 6 }, worker));
-  const { count } = await db.from('volumes').select('id', { count: 'exact', head: true }).is('cover_checked_at', null);
+  const { count } = await db
+    .from('volumes')
+    .select('id', { count: 'exact', head: true })
+    .or(`cover_checked_at.is.null,${OLD_NAME}`);
   summary.covers = {
     saved,
     noCoverYet: none,
@@ -606,7 +621,7 @@ Deno.serve(async (req) => {
       );
     }
     if (mode === 'refresh' || mode === 'all') await refresh(db, batch, dry, summary);
-    if (mode === 'refresh' || mode === 'all') await cacheCovers(db, 20, dry, summary);
+    if (mode === 'refresh' || mode === 'all') await cacheCovers(db, 40, dry, summary);
     if (mode === 'inspect')
       await inspect(
         db,
