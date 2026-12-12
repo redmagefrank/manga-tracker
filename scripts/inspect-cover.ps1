@@ -29,21 +29,29 @@ if (Test-Path 'alerts-setup.local.sql') {
 }
 if (-not $secret) { Fail 'alerts-setup.local.sql is missing. Run scripts\setup-alerts.ps1 first.' }
 
-Write-Host 'Updating the alert job (it does the checking)...'
-& npx --yes supabase functions deploy volume-alerts --no-verify-jwt --use-api --project-ref $ref *> $null
-if ($LASTEXITCODE -ne 0) {
-  & npx --yes supabase functions deploy volume-alerts --no-verify-jwt --project-ref $ref
-  if ($LASTEXITCODE -ne 0) { Fail 'the upload failed. If it says you are not logged in, run: npx supabase login' }
+$body = @{ mode = 'inspect'; title = $Title; number = $Number } | ConvertTo-Json -Compress
+function Inspect {
+  try {
+    return Invoke-RestMethod -Method Post -Uri "https://$ref.supabase.co/functions/v1/volume-alerts" `
+      -ContentType 'application/json' -Headers @{ 'x-alerts-secret' = $secret } -Body $body -TimeoutSec 120
+  } catch {
+    $detail = $_.ErrorDetails.Message
+    if (-not $detail) { $detail = $_.Exception.Message }
+    Fail "the alert job answered with an error: $detail"
+  }
 }
 
-$body = @{ mode = 'inspect'; title = $Title; number = $Number } | ConvertTo-Json -Compress
-try {
-  $r = Invoke-RestMethod -Method Post -Uri "https://$ref.supabase.co/functions/v1/volume-alerts" `
-    -ContentType 'application/json' -Headers @{ 'x-alerts-secret' = $secret } -Body $body -TimeoutSec 120
-} catch {
-  $detail = $_.ErrorDetails.Message
-  if (-not $detail) { $detail = $_.Exception.Message }
-  Fail "the alert job answered with an error: $detail"
+$r = Inspect
+if ($null -eq $r.inspect) {
+  # The alert job on Supabase is older than this script: update it once, then ask again.
+  Write-Host 'Updating the alert job (it does the checking)...'
+  $ErrorActionPreference = 'Continue' # the Supabase tool prints warnings that aren't errors
+  & npx --yes supabase functions deploy volume-alerts --no-verify-jwt --use-api --project-ref $ref
+  if ($LASTEXITCODE -ne 0) { & npx --yes supabase functions deploy volume-alerts --no-verify-jwt --project-ref $ref }
+  $deployed = $LASTEXITCODE -eq 0
+  $ErrorActionPreference = 'Stop'
+  if (-not $deployed) { Fail 'the upload failed. If it says you are not logged in, run: npx supabase login' }
+  $r = Inspect
 }
 
 function Show($label, $p) {
