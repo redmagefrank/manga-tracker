@@ -8,7 +8,7 @@ import { Button, Card, ErrorText, Screen, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { displayTitle, searchManga, type AniListManga } from '@/lib/anilist';
-import { addSeriesFromAniList, libraryMatches, type LibraryEntry } from '@/lib/data';
+import { addSeriesByName, addSeriesFromAniList, libraryMatches, type LibraryEntry } from '@/lib/data';
 import { rankByQuery } from '@/lib/titles';
 import { useLibrary } from '@/lib/use-library';
 
@@ -154,6 +154,20 @@ export default function Search() {
     }
   }
 
+  const theme = useTheme();
+  const [addingByName, setAddingByName] = useState(false);
+  // For a series AniList doesn't have: its volumes are looked up by the typed name.
+  async function addByName() {
+    setAddingByName(true);
+    try {
+      const result = await addSeriesByName(query);
+      router.replace({ pathname: '/series/[id]', params: { id: result.seriesId } });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setAddingByName(false);
+    }
+  }
+
   const ranked = useMemo(() => rankByQuery(items, mangaNames, query).map((r) => r.item), [items, query]);
   const waiting = loading || (active && results?.query !== query.trim() && !error);
 
@@ -182,9 +196,16 @@ export default function Search() {
         }}
       />
       <T size={13} secondary>
-        Suggestions update as you type. Use the arrow keys and Enter, or click one. Only series published in English are
-        shown. Series data from AniList.
+        Suggestions update as you type. Use the arrow keys and Enter, or click one. Series published in English come
+        first. Series data from AniList.
       </T>
+      {query.trim().length >= 2 && !waiting ? (
+        <Pressable onPress={addByName} disabled={addingByName} accessibilityRole="button">
+          <T size={13} weight="600" color={theme.accent}>
+            {addingByName ? 'Adding…' : `Can't find it? Add "${query.trim()}" by its name`}
+          </T>
+        </Pressable>
+      ) : null}
       <ErrorText error={error} />
 
       {preview ? <ResultCard manga={preview} library={library} onError={setError} /> : null}

@@ -207,6 +207,41 @@ export async function addSeriesFromAniList(m: AniListManga): Promise<AddResult> 
   return { seriesId, matchedExisting, alreadyFollowed: Boolean(existingFollow) };
 }
 
+/**
+ * Adds a series by its name alone, for one AniList doesn't have (for example an
+ * American manga like Devil's Candy). Its volumes are then looked up by that name.
+ */
+export async function addSeriesByName(name: string): Promise<AddResult> {
+  const title = name.trim();
+  const entries = buildTitleEntries({ romaji: null, english: title, native: null, synonyms: [] });
+  const matches = check(
+    await supabase.rpc('find_series_by_titles', { candidates: entries.map((e) => e.normalized) }),
+  ) as Series[];
+  let seriesId = matches[0]?.id as string | undefined;
+  const matchedExisting: AddResult['matchedExisting'] = seriesId ? 'title' : null;
+  if (!seriesId) {
+    const created = check(
+      await supabase
+        .from('series')
+        .insert({ title_display: title, title_english: title, format: 'MANGA' })
+        .select('id')
+        .single(),
+    );
+    if (!created) throw new Error('Could not create the series');
+    seriesId = created.id as string;
+    if (entries.length)
+      await supabase.from('series_titles').upsert(
+        entries.map((e) => ({ series_id: seriesId, ...e })),
+        { onConflict: 'series_id,normalized', ignoreDuplicates: true },
+      );
+  }
+  const existingFollow = check(
+    await supabase.from('user_series').select('series_id').eq('series_id', seriesId).maybeSingle(),
+  );
+  if (!existingFollow) check(await supabase.from('user_series').insert({ series_id: seriesId }));
+  return { seriesId, matchedExisting, alreadyFollowed: Boolean(existingFollow) };
+}
+
 /** Finds library series whose names match a typed query, so search can say "already in your library". */
 export function libraryMatches(library: LibraryEntry[], m: AniListManga): LibraryEntry | undefined {
   const keys = new Set(

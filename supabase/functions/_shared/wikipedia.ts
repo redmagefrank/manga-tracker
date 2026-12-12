@@ -74,9 +74,15 @@ export async function wikipediaVolumes(names: string[]): Promise<WikiEditions> {
     const queries = searchNames(names, 3);
     const lists: string[] = [];
     const articles: string[] = [];
+    // Lists about a related work, which can hold this series in a section of its own
+    // (Godchild is in "List of Earl Cain chapters"): tried last, by section name only.
+    const related: string[] = [];
     for (const q of queries) {
       for (const t of await search(`List of ${q} chapters`)) {
-        if (!wikiTitleMatches(t, names)) continue;
+        if (!wikiTitleMatches(t, names)) {
+          if (/^List of .+ (chapters|volumes)$/i.test(t) && !related.includes(t)) related.push(t);
+          continue;
+        }
         if (/^List of /i.test(t)) {
           if (/(chapters|volumes)( \(.*\))?$/i.test(t) && !lists.includes(t)) lists.push(t);
         } else if (!articles.includes(t)) articles.push(t);
@@ -93,6 +99,10 @@ export async function wikipediaVolumes(names: string[]): Promise<WikiEditions> {
     }
     for (const article of articles.slice(0, 1)) {
       const eds = wikiEditions(await wikitext(article), names);
+      if (eds.volumes.length || eds.omnibuses.length) return eds;
+    }
+    for (const list of related.slice(0, 3)) {
+      const eds = wikiEditions(await wikitext(list), names, true);
       if (eds.volumes.length || eds.omnibuses.length) return eds;
     }
   } catch {

@@ -56,7 +56,8 @@ export function hasEnglishRelease(m: Pick<AniListManga, 'title' | 'externalLinks
 
 /**
  * Searches manga, manhwa and manhua by any title (English, romaji or Japanese).
- * Light novels and series never published in English are left out.
+ * Light novels are left out. Series AniList knows to be out in English come first; the rest
+ * follow, since AniList misses the English release of some older series.
  */
 export async function searchManga(search: string): Promise<AniListManga[]> {
   const data = await query<{ Page: { media: AniListManga[] } }>(
@@ -67,7 +68,8 @@ export async function searchManga(search: string): Promise<AniListManga[]> {
     }`,
     { search },
   );
-  return data.Page.media.filter(hasEnglishRelease);
+  const media = data.Page.media;
+  return [...media.filter(hasEnglishRelease), ...media.filter((m) => !hasEnglishRelease(m))];
 }
 
 export async function getManga(id: number): Promise<AniListManga> {

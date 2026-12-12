@@ -28,6 +28,8 @@ const MAX_PAGES = 4; // up to 160 listings; Wikipedia and Open Library cover the
 // Set once Google says the daily limit is used up: the rest of this run carries on without it.
 let googleOutUntil = 0;
 const googleOut = () => Date.now() < googleOutUntil;
+// Sources that turned requests away during the current lookup, reported to the person.
+let trouble = new Set<string>();
 const COLLECTED_QUERIES = ['omnibus', 'deluxe', '"in-1"'];
 const VARIANT_PAGES = 2; // other spellings of the name: enough to catch volumes listed only under that spelling
 
@@ -52,7 +54,10 @@ async function fetchListings(
 ): Promise<BookListing[]> {
   const out: BookListing[] = [];
   for (let page = 0; page < maxPages; page++) {
-    if (googleOut()) break;
+    if (googleOut()) {
+      trouble.add('Google Books has reached its daily limit (it resets at midnight Pacific time)');
+      break;
+    }
     const params = new URLSearchParams({
       q: `intitle:"${title.replace(/"/g, '')}"${extra ? ` ${extra}` : ''}`,
       printType: 'books',
@@ -70,6 +75,7 @@ async function fetchListings(
       if (res.status === 429) {
         // Daily limit used up: Google is an extra source, so carry on without it for an hour.
         googleOutUntil = Date.now() + 3600e3;
+        trouble.add('Google Books has reached its daily limit (it resets at midnight Pacific time)');
         break;
       }
       if (res.status === 400 || res.status === 403)
@@ -105,8 +111,14 @@ async function fetchOpenLibrary(field: 'title' | 'q', value: string): Promise<Bo
     fields: 'title,subtitle,publish_date,isbn,language,cover_i',
     limit: '200',
   });
-  const res = await fetch(`${OPEN_LIBRARY}?${params}`);
-  if (!res.ok) return [];
+  const res = await fetch(`${OPEN_LIBRARY}?${params}`).catch(() => null);
+  if (!res?.ok) {
+    trouble.add(
+      res?.status === 429 ? 'Open Library is limiting requests right now' : "Open Library couldn't be reached",
+    );
+    await res?.body?.cancel();
+    return [];
+  }
   const json = await res.json();
   return openLibraryListings(json.docs ?? []);
 }
@@ -122,6 +134,8 @@ export type EnglishEditions = {
   omnibuses: ParsedOmnibus[];
   /** Wikipedia, the most reliable source, couldn't be reached this time. */
   wikipediaFailed?: boolean;
+  /** Sources that were limited or unreachable, in words for the person. */
+  problems?: string[];
 };
 
 export type LookupOptions = {
@@ -138,6 +152,7 @@ export async function findEnglishVolumes(
   otherNames: string[] = [],
   options: LookupOptions = {},
 ): Promise<EnglishEditions> {
+  trouble = new Set();
   const googleKey = options.googleKey ?? '';
   const allNames = [series.title_english, series.title_display, series.title_romaji, ...otherNames].filter(
     Boolean,
@@ -153,8 +168,9 @@ export async function findEnglishVolumes(
         out.push(...(await fetchListings(googleKey, q, i === 0 ? (options.googlePages ?? MAX_PAGES) : VARIANT_PAGES)));
       // Collected editions are easily buried under the singles' many listings: ask for them directly.
       for (const kind of COLLECTED_QUERIES) out.push(...(await fetchListings(googleKey, queries[0], 1, kind)));
-    } catch {
+    } catch (e) {
       // Google is an extra source: Wikipedia and Open Library still give the list.
+      trouble.add(`Google Books didn't answer (${e instanceof Error ? e.message : e})`);
     }
     return out;
   })();
@@ -180,10 +196,12 @@ export async function findEnglishVolumes(
   const omnibuses = mergeOmnibuses(wiki.omnibuses, parseOmnibuses(listings, allNames));
   // Wikipedia shows the English release is omnibus-only: don't guess singles from stray listings.
   const omnibusOnly = wiki.omnibuses.length > 0 && wiki.volumes.length === 0;
+  if (wiki.failed) trouble.add("Wikipedia couldn't be reached, so the list may be incomplete");
   return {
     volumes: omnibusOnly ? [] : parseVolumes(listings, allNames, wiki.volumes),
     omnibuses,
     wikipediaFailed: wiki.failed,
+    problems: [...trouble],
   };
 }
 
@@ -194,6 +212,8 @@ export type SyncResult = {
   wikipediaFailed?: boolean;
   /** Missing ISBNs found by looking each volume up on its own. */
   isbnsFound?: number;
+  /** Sources that were limited or unreachable, in words for the person. */
+  problems?: string[];
 };
 
 type ExistingRow = {
@@ -371,7 +391,7 @@ export async function syncEnglishVolumes(
   otherNames: string[] = [],
   options: LookupOptions = {},
 ): Promise<SyncResult> {
-  const { volumes, omnibuses, wikipediaFailed } = await findEnglishVolumes(series, otherNames, options);
+  const { volumes, omnibuses, wikipediaFailed, problems } = await findEnglishVolumes(series, otherNames, options);
   const fillOnly = Boolean(wikipediaFailed);
   const a = await saveEdition(db, series.id, 'standard', volumes, fillOnly);
   let b = { added: 0, updated: 0 };
@@ -420,5 +440,12 @@ export async function syncEnglishVolumes(
       .eq('id', series.id);
   }
   if (omnibusError) throw omnibusError;
-  return { found, added: a.added + b.added, updated: a.updated + b.updated + isbnsFound, wikipediaFailed, isbnsFound };
+  return {
+    found,
+    added: a.added + b.added,
+    updated: a.updated + b.updated + isbnsFound,
+    wikipediaFailed,
+    isbnsFound,
+    problems: [...new Set([...(problems ?? []), ...trouble])],
+  };
 }

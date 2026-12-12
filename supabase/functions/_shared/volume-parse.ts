@@ -495,12 +495,13 @@ const plainHeading = (h: string) =>
  * skipped. When sections are named after works (spin-offs on the same page), only the one
  * named like the series counts; generic sections ("Volumes", "Volumes 1–20") all count.
  */
-export function wikiVolumes(wikitext: string, seriesTitles: string[]): ParsedVolume[] {
+export function wikiVolumes(wikitext: string, seriesTitles: string[], namedOnly = false): ParsedVolume[] {
   const wanted = wantedKeys(seriesTitles);
   const sections = wikiSections(wikitext).filter((s) => !s.path.some((h) => NOVEL_HEADING.test(h)));
   const named = (s: WikiSection) => s.path.some((h) => wanted.has(matchKey(plainHeading(h))));
   const isWorkTitle = (h: string) => /^''[^']/.test(h.trim()) || /^\[\[/.test(h.trim());
   let chosen = sections.filter(named);
+  if (!chosen.length && namedOnly) return [];
   if (!chosen.length) chosen = sections.filter((s) => !s.path.some(isWorkTitle));
   const byNumber = new Map<number, ParsedVolume>();
   for (const s of chosen) for (const v of s.volumes) if (!byNumber.has(v.number)) byNumber.set(v.number, v);
@@ -717,8 +718,10 @@ export function parseOmnibuses(listings: BookListing[], seriesTitles: string[]):
 export function wikiEditions(
   wikitext: string,
   seriesTitles: string[],
+  /** Only volumes in a section named after the series (for a list about a related work). */
+  namedOnly = false,
 ): { volumes: ParsedVolume[]; omnibuses: ParsedOmnibus[] } {
-  const all = wikiVolumes(wikitext, seriesTitles);
+  const all = wikiVolumes(wikitext, seriesTitles, namedOnly);
   const volumes: ParsedVolume[] = [];
   const omnibuses: ParsedOmnibus[] = [];
   for (let i = 0; i < all.length; ) {
