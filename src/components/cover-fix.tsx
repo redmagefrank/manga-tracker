@@ -50,7 +50,7 @@ export function CoverFix({
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable style={[styles.sheet, { backgroundColor: theme.background }]} onPress={() => {}}>
           <T size={18} weight="700">
-            {target?.title}: no cover found
+            {target?.title}: {target?.reasons[0]?.startsWith('Showing') ? 'cover details' : 'no cover found'}
           </T>
           <View style={{ gap: Spacing.one }}>
             {target?.reasons.length ? (

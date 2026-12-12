@@ -9,6 +9,9 @@ import { View } from 'react-native';
 import { Button, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 
+// Bumped with app changes worth confirming on the phone (shown in the version line).
+const CODE_VERSION = 'covers 5';
+
 function when(d: Date | null) {
   return d ? d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 }
@@ -42,7 +45,7 @@ export function AppVersion() {
   return (
     <View style={{ gap: Spacing.one, marginTop: Spacing.two }}>
       <T size={12} secondary>
-        App {version} · {running}
+        App {version} · {CODE_VERSION} · {running}
         {Updates.channel ? ` · ${Updates.channel}` : ''}
       </T>
       {Updates.isEnabled ? (

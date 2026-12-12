@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { T } from '@/components/ui';
@@ -56,7 +56,10 @@ function VolumeCover({
   color,
   dim,
   onWhy,
+  onStatus,
 }: {
+  /** Receives what the cover is doing (source, load result), shown on a long press. */
+  onStatus?: (lines: string[]) => void;
   /** Opens the fix sheet with the reasons each source was skipped. */
   onWhy?: (reasons: string[]) => void;
   sources: string[];
@@ -72,6 +75,7 @@ function VolumeCover({
   const [shown, setShown] = useState<string | null>(null);
   // Why each source was skipped, shown when you tap "Why no cover?" (helps track down gaps).
   const [skipped, setSkipped] = useState<string[]>([]);
+  const [loadedSize, setLoadedSize] = useState<string | null>(null);
   const src = sources[index];
   // Covers saved by the alert job were checked on the server: no size check needed.
   const verified = Boolean(src?.includes('/storage/v1/object/public/covers/'));
@@ -88,6 +92,15 @@ function VolumeCover({
     }, 10000);
     return () => clearTimeout(t);
   }, [src, shown]);
+  useEffect(() => {
+    onStatus?.([
+      src
+        ? `${shown === src ? 'Showing' : 'Loading'} ${index + 1} of ${sources.length}: ${src}`
+        : `None of the ${sources.length} sources had a cover`,
+      ...(shown === src && loadedSize ? [`Loaded picture: ${loadedSize}`] : []),
+      ...skipped,
+    ]);
+  }, [onStatus, src, shown, index, sources.length, loadedSize, skipped]);
   const numbered = (
     <View style={[StyleSheet.absoluteFill, styles.placeholder, { opacity: dim ? 0.6 : 1 }]}>
       <T size={12} weight="600" color={theme.textSecondary}>
@@ -113,6 +126,7 @@ function VolumeCover({
           recyclingKey={src}
           onError={(e) => next(e.error || 'failed to load')}
           onLoad={(e) => {
+            setLoadedSize(`${e.source.width}x${e.source.height}`);
             if (!verified && isPlaceholderCover(src, e.source.width, e.source.height)) {
               next(`"no cover" stand-in (${e.source.width}x${e.source.height})`);
             } else setShown(src);
@@ -143,6 +157,8 @@ export function VolumeGrid({
   onFixCover?: (v: GridVolume, reasons: string[]) => void;
 }) {
   const theme = useTheme();
+  // What each cover is doing, for the long-press details.
+  const status = useRef(new Map<string, string[]>());
 
   return (
     <View style={styles.grid}>
@@ -174,6 +190,8 @@ export function VolumeGrid({
                     : 'Adds it to your collection'
               }
               onPress={() => onPressCover(v)}
+              // Long press: show what this cover loaded and let you fix it.
+              onLongPress={onFixCover ? () => onFixCover(v, status.current.get(v.id) ?? []) : undefined}
               style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
                 opacity: pressed ? 0.7 : 1,
                 transform: [{ scale: hovered ? 1.03 : 1 }],
@@ -197,6 +215,7 @@ export function VolumeGrid({
                   color={theme.backgroundSelected}
                   dim={v.state !== 'owned'}
                   onWhy={onFixCover ? (reasons) => onFixCover(v, reasons) : undefined}
+                  onStatus={(lines) => status.current.set(v.id, lines)}
                 />
                 {/* Owned check, top left */}
                 {v.state === 'owned' ? (
