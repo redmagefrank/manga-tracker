@@ -73,7 +73,7 @@ jobs:
         run: node scripts/ci/apply-migrations.mjs
       - name: Alert job
         if: steps.changed.outputs.server == 'yes'
-        run: npx --yes supabase@latest functions deploy volume-alerts --no-verify-jwt --use-api --project-ref "$SUPABASE_REF"
+        run: npx --yes supabase@latest functions deploy volume-alerts --no-verify-jwt --use-api --project-ref "$SUPABASE_REF" --yes
       - name: Phone update
         if: steps.changed.outputs.app == 'yes'
         env:
