@@ -6,7 +6,7 @@ import { Spacing } from '@/constants/theme';
 import { useAuthHold } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 
-type Mode = 'sign-in' | 'forgot' | 'code';
+type Mode = 'sign-in' | 'forgot' | 'code' | 'confirm';
 
 function Link({ label, onPress }: { label: string; onPress: () => void }) {
   return (
@@ -45,8 +45,39 @@ export default function SignIn() {
     const { data, error } =
       action === 'in' ? await supabase.auth.signInWithPassword(creds) : await supabase.auth.signUp(creds);
     setBusy(null);
-    if (error) setError(error.message);
-    else if (action === 'up' && !data.session) setNotice('Check your email to confirm your account, then sign in.');
+    if (error) {
+      // Signed up but never confirmed: send a fresh code and ask for it.
+      if (action === 'in' && /not confirmed/i.test(error.message)) return void confirmAgain();
+      return setError(error.message);
+    }
+    if (action === 'up' && !data.session) askForCode();
+  }
+
+  function askForCode() {
+    setMode('confirm');
+    setCode('');
+    setError(null);
+    setNotice(`We emailed a code to ${email.trim()}. It can take a minute; check spam too.`);
+  }
+
+  async function confirmAgain() {
+    const { error } = await supabase.auth.resend({ type: 'signup', email: email.trim() });
+    if (error) return setError(error.message);
+    askForCode();
+  }
+
+  async function confirmAccount() {
+    setBusy('confirm');
+    setError(null);
+    const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'signup' });
+    setBusy(null);
+    if (error)
+      setError(
+        /expired|invalid/i.test(error.message)
+          ? 'That code is wrong or has expired. Check it, or send a new one.'
+          : error.message,
+      );
+    // Confirmed: the code signs you in and the app opens.
   }
 
   async function sendCode() {
@@ -94,9 +125,11 @@ export default function SignIn() {
             ? 'Track what you read and what is on your shelf.'
             : mode === 'forgot'
               ? "Forgot your password? We'll email you a code to set a new one."
-              : 'Enter the code from the email and choose a new password.'}
+              : mode === 'confirm'
+                ? 'Enter the code from the email to finish creating your account.'
+                : 'Enter the code from the email and choose a new password.'}
         </T>
-        {mode !== 'code' ? (
+        {mode === 'sign-in' || mode === 'forgot' ? (
           <Field
             label="Email"
             value={email}
@@ -106,7 +139,7 @@ export default function SignIn() {
             autoComplete="email"
           />
         ) : null}
-        {mode === 'code' && !verified ? (
+        {(mode === 'code' && !verified) || mode === 'confirm' ? (
           <Field
             label="Code from the email"
             value={code}
@@ -116,7 +149,7 @@ export default function SignIn() {
             maxLength={10}
           />
         ) : null}
-        {mode !== 'forgot' ? (
+        {mode === 'sign-in' || mode === 'code' ? (
           <Field
             label={mode === 'code' ? 'New password (at least 6 characters)' : 'Password'}
             value={password}
@@ -144,6 +177,18 @@ export default function SignIn() {
         {mode === 'forgot' ? (
           <>
             <Button label="Email me a code" onPress={sendCode} busy={busy === 'send'} disabled={!email.includes('@')} />
+            <Link label="Back to sign in" onPress={() => go('sign-in')} />
+          </>
+        ) : null}
+        {mode === 'confirm' ? (
+          <>
+            <Button
+              label="Confirm account"
+              onPress={confirmAccount}
+              busy={busy === 'confirm'}
+              disabled={code.length < 6}
+            />
+            <Link label="Send a new code" onPress={confirmAgain} />
             <Link label="Back to sign in" onPress={() => go('sign-in')} />
           </>
         ) : null}
