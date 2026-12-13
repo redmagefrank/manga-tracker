@@ -439,6 +439,22 @@ async function accounts(db: Client, summary: Summary) {
  * the next announced volume (or else the newest) of up to three followed series, as "out now"
  * or "announced" depending on its date. Nothing is recorded, and no one else gets anything.
  */
+/**
+ * The phones of one account (picked by email), with their Firebase tokens, for
+ * scripts/diagnose-push.mjs to send a test straight to Google and show its exact answer.
+ */
+async function devices(db: Client, email: string, summary: Summary) {
+  const user = (await allUsers(db)).find((u) => u.email?.toLowerCase() === email.trim().toLowerCase());
+  if (!email || !user) throw new Error(`No account signs in with ${maskEmail(email)}.`);
+  const { data, error } = await db
+    .from('push_tokens')
+    .select('token, platform, device_token, created_at, updated_at')
+    .eq('user_id', user.id);
+  if (error) throw new Error(error.message);
+  summary.account = maskEmail(user.email);
+  summary.devices = data ?? [];
+}
+
 async function test(db: Client, email: string, summary: Summary) {
   // Only the one account with this email gets the sample: never everyone.
   if (!email) throw new Error('Say whose account to test: pass "email".');
@@ -966,6 +982,7 @@ Deno.serve(async (req) => {
   try {
     if (mode === 'test') await test(db, String(url.searchParams.get('email') ?? body.email ?? ''), summary);
     if (mode === 'accounts') await accounts(db, summary);
+    if (mode === 'devices') await devices(db, String(url.searchParams.get('email') ?? body.email ?? ''), summary);
     if (mode === 'resync') {
       await resync(
         db,

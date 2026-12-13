@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"push check"**: no visible change. The app also saves each phone's Firebase notification
+  token, so `node scripts/diagnose-push.mjs` can send a test straight through Google and show
+  why phone notifications aren't arriving.
 - **"title suggestions"**: Add a series now suggests titles from their first few letters:
   "Naru" brings up Naruto. Titles that start with what you typed come first, then ones where
   a later word starts with it, then ones that contain it, and ties go to the more popular

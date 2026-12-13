@@ -43,7 +43,13 @@ async function register(askIfNeeded: boolean): Promise<PushStatus> {
   if (!projectId) return 'unavailable';
   const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
   currentToken = token;
-  const { error } = await supabase.rpc('register_push_token', { p_token: token, p_platform: Platform.OS });
+  // The phone's own Firebase token too, for testing notifications straight against Google.
+  const device = await Notifications.getDevicePushTokenAsync().catch(() => null);
+  const { error } = await supabase.rpc('register_push_token', {
+    p_token: token,
+    p_platform: Platform.OS,
+    p_device_token: typeof device?.data === 'string' ? device.data : null,
+  });
   if (error) console.warn('Could not save the notification token:', error.message);
   return 'on';
 }
