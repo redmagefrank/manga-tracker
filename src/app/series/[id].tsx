@@ -32,6 +32,7 @@ import {
   type SeriesDetail,
   type UserVolume,
 } from '@/lib/data';
+import { normalizeTitle } from '@/lib/titles';
 import { seriesCoverSources, volumeCoverSources } from '@/lib/covers';
 import { needsVolumeSync, syncEnglishVolumes } from '@/lib/volumes';
 
@@ -50,6 +51,14 @@ const STATUS_LABEL: Record<ReadingStatus, string> = {
   paused: 'Paused',
   completed: 'Completed',
   dropped: 'Dropped',
+};
+
+const PUBLICATION_STATUS: Record<string, string> = {
+  RELEASING: 'Ongoing',
+  FINISHED: 'Finished',
+  HIATUS: 'On hiatus',
+  NOT_YET_RELEASED: 'Not yet released',
+  CANCELLED: 'Cancelled',
 };
 
 export default function SeriesScreen() {
@@ -210,7 +219,11 @@ export default function SeriesScreen() {
 
   const { series } = detail;
   const totals = seriesTotals(toVolumeInputs(detail), today);
-  const otherNames = detail.titles.filter((t) => t !== series.title_display);
+  // Only the Japanese title in Latin letters (romaji), when it differs from the main name.
+  const romaji =
+    series.title_romaji && normalizeTitle(series.title_romaji) !== normalizeTitle(series.title_display)
+      ? series.title_romaji
+      : null;
 
   /**
    * One click flips a volume: Owned for released volumes, Preordered for upcoming ones,
@@ -263,14 +276,14 @@ export default function SeriesScreen() {
           <T size={20} weight="700">
             {series.title_display}
           </T>
-          {otherNames.slice(0, 4).map((n) => (
-            <T key={n} size={13} secondary>
-              {n}
+          {romaji ? (
+            <T size={14} secondary>
+              {romaji}
             </T>
-          ))}
+          ) : null}
           {series.status ? (
             <T size={12} secondary>
-              {series.status === 'RELEASING' ? 'Ongoing' : series.status.toLowerCase()}
+              {PUBLICATION_STATUS[series.status] ?? series.status.toLowerCase()}
             </T>
           ) : null}
         </View>
