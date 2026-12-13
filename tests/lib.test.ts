@@ -1305,7 +1305,7 @@ test('milestones: tiers reached and the next target', async () => {
     genreVariety: 15,
     longestRun: 27,
     shelfMetres: 2.2,
-    shelfMix: { complete: 1, caughtUp: 2, hiatus: 0, missing: 4 },
+    shelfMix: { complete: 1, caughtUp: 2, missing: 4 },
   } as unknown as import('../src/lib/stats.ts').CollectionStats;
   const list = milestones(stats);
   const collector = list.find((m) => m.key === 'volumes')!;

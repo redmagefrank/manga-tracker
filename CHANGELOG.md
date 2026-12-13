@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"hiatus count"**: Stats counted a series as on hiatus only when nothing was missing from it,
+  so it could show fewer than My Manga's On hiatus filter. "Where your series stand" now shows
+  Complete, Caught up and Missing, with a Publication line (Ongoing, Finished, On hiatus) that
+  counts every series, the same as the filter.
 - **"night market"**: a new look for the whole app. It's dark, with tall headings (Bebas
   Neue) and a new text font (Space Grotesk).
   - Tabs along the bottom: Library, Wishlist, Add (opens Add a series), Stats and More. More

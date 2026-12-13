@@ -14,7 +14,9 @@ export type StatsSeries = {
 };
 
 /** Where each series stands on the shelf; every series is in exactly one. */
-export type ShelfMix = { complete: number; caughtUp: number; hiatus: number; missing: number };
+export type ShelfMix = { complete: number; caughtUp: number; missing: number };
+/** Publication status of the series, counted like My Manga's status filter. */
+export type Publication = { ongoing: number; finished: number; hiatus: number };
 export type NameCount = { name: string; count: number };
 export type BigSeries = { id: string; title: string; owned: number; released: number };
 
@@ -38,6 +40,7 @@ export type CollectionStats = {
   released: number;
   completionPercent: number;
   shelfMix: ShelfMix;
+  publication: Publication;
   /** Read share of `readable`, 0–100, and series with every released volume read. */
   readPercent: number;
   read: number;
@@ -65,7 +68,8 @@ export function collectionStats(list: StatsSeries[], today: string, top = 5): Co
   let readable = 0;
   let released = 0;
   let fullyRead = 0;
-  const mix: ShelfMix = { complete: 0, caughtUp: 0, hiatus: 0, missing: 0 };
+  const mix: ShelfMix = { complete: 0, caughtUp: 0, missing: 0 };
+  const publication: Publication = { ongoing: 0, finished: 0, hiatus: 0 };
   const big: BigSeries[] = [];
   const incomplete: SeriesCount[] = [];
   const upcoming: Upcoming[] = [];
@@ -96,8 +100,11 @@ export function collectionStats(list: StatsSeries[], today: string, top = 5): Co
     const shelf = shelfBadge(s.status, t);
     if (t.missingCount > 0 || !shelf) mix.missing++;
     else if (shelf === 'complete') mix.complete++;
-    else if (s.status === 'HIATUS') mix.hiatus++;
     else mix.caughtUp++;
+    // Separate from the shelf: a series on hiatus can still be missing volumes.
+    if (s.status === 'RELEASING') publication.ongoing++;
+    else if (s.status === 'FINISHED') publication.finished++;
+    else if (s.status === 'HIATUS') publication.hiatus++;
     if (t.ownedCount) big.push({ id: s.id, title: s.title, owned: t.ownedCount, released: t.releasedCount });
     missing += t.missingCount;
     if (t.missingCount > 0) incomplete.push({ id: s.id, title: s.title, missing: t.missingCount });
@@ -122,6 +129,7 @@ export function collectionStats(list: StatsSeries[], today: string, top = 5): Co
     released,
     completionPercent: released ? Math.round((owned / released) * 100) : 0,
     shelfMix: mix,
+    publication,
     read,
     readPercent: readable ? Math.round((read / readable) * 100) : 0,
     fullyRead,

@@ -8,7 +8,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { shortDate } from '@/lib/collection';
 import { milestoneCount, milestones, type Milestone } from '@/lib/milestones';
 import { libraryStats } from '@/lib/library-stats';
-import { monthName, type NameCount, type SeriesCount } from '@/lib/stats';
+import { monthName, type NameCount, type Publication, type SeriesCount } from '@/lib/stats';
 import { useLibrary } from '@/lib/use-library';
 
 function Tile({ value, label, sub }: { value: string | number; label: string; sub?: string }) {
@@ -46,7 +46,13 @@ function Bar({ pct, color, height = 10 }: { pct: number; color: string; height?:
 }
 
 /** One bar split into the shelf states, with a legend underneath. */
-function ShelfMixCard({ mix }: { mix: { label: string; count: number; color: string }[] }) {
+function ShelfMixCard({
+  mix,
+  publication,
+}: {
+  mix: { label: string; count: number; color: string }[];
+  publication: Publication;
+}) {
   const theme = useTheme();
   const total = mix.reduce((n, m) => n + m.count, 0) || 1;
   return (
@@ -77,6 +83,24 @@ function ShelfMixCard({ mix }: { mix: { label: string; count: number; color: str
           </View>
         ))}
       </View>
+      <View style={{ height: 1, backgroundColor: theme.border, marginVertical: Spacing.one }} />
+      <T size={13} secondary>
+        Publication: <T size={13}>Ongoing</T>{' '}
+        <T size={13} weight="700">
+          {publication.ongoing}
+        </T>{' '}
+        · <T size={13}>Finished</T>{' '}
+        <T size={13} weight="700">
+          {publication.finished}
+        </T>{' '}
+        ·{' '}
+        <T size={13} color={theme.hiatus}>
+          On hiatus
+        </T>{' '}
+        <T size={13} weight="700">
+          {publication.hiatus}
+        </T>
+      </T>
     </Card>
   );
 }
@@ -240,9 +264,9 @@ export default function Stats() {
             mix={[
               { label: 'Complete', count: stats.shelfMix.complete, color: theme.complete },
               { label: 'Caught up', count: stats.shelfMix.caughtUp, color: theme.caughtUp },
-              { label: 'On hiatus', count: stats.shelfMix.hiatus, color: theme.hiatus },
-              { label: 'Missing volumes', count: stats.shelfMix.missing, color: theme.missing },
+              { label: 'Missing', count: stats.shelfMix.missing, color: theme.missing },
             ]}
+            publication={stats.publication}
           />
           <Card>
             <Label>Reading</Label>
