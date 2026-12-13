@@ -387,8 +387,8 @@ function ResultCard({
     }
     setAdding(false);
   }
-  const names = [...new Set([m.title.english, m.title.romaji, m.title.native].filter(Boolean) as string[])];
-  const [main, ...others] = names;
+  // English title on top, romaji underneath. Japanese and alternate names still match the search but aren't shown.
+  const [main, ...others] = [...new Set([m.title.english, m.title.romaji, m.title.native].filter(Boolean) as string[])].slice(0, 2);
 
   async function add(toWishlist = false) {
     setAdding(true);
@@ -426,11 +426,6 @@ function ResultCard({
             {n}
           </T>
         ))}
-        {m.synonyms.length ? (
-          <T size={12} secondary numberOfLines={2}>
-            Also known as: {m.synonyms.slice(0, 4).join(', ')}
-          </T>
-        ) : null}
         <T size={12} secondary>
           {metaLine(m, true)}
         </T>
