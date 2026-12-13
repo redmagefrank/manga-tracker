@@ -332,7 +332,7 @@ async function deliver(
       ),
     });
     const out = await res.json().catch(() => ({}));
-    type Ticket = { status: string; message?: string; details?: { error?: string } };
+    type Ticket = { status: string; id?: string; message?: string; details?: { error?: string } };
     const tickets: Ticket[] = Array.isArray(out?.data) ? out.data : [];
     if (!res.ok || !tickets.length)
       entry.pushError = `Push failed (${res.status}): ${JSON.stringify(out).slice(0, 300)}`;
@@ -344,12 +344,43 @@ async function deliver(
       else entry.pushError = `${t.details?.error ?? 'Push failed'}: ${t.message ?? ''}`.slice(0, 300);
     }
     entry.pushed = pushed;
+    // A test also waits for the receipts: Expo can accept a notification and then have Google
+    // turn it down (a wrong Firebase key, a phone that reinstalled the app, ...).
+    const ids = tickets.filter((t) => t.status === 'ok' && t.id).map((t) => t.id!);
+    if (test && ids.length) entry.receipts = await pushReceipts(ids);
   }
   entry.sent = Boolean(entry.emailed) || Boolean(entry.pushed);
   if (!dry && !entry.sent && !entry.error && !entry.pushError) {
     entry.skipped = 'nowhere to send: set up email (RESEND_API_KEY) or sign in on the phone app';
   }
   return entry;
+}
+
+/** What Google said about sent notifications: "delivered to Google" or the error, per phone. */
+async function pushReceipts(ids: string[]): Promise<string[]> {
+  const url = (env('EXPO_PUSH_URL') || 'https://exp.host/--/api/v2/push/send').replace(/send$/, 'getReceipts');
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await new Promise((r) => setTimeout(r, 4000));
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...(env('EXPO_ACCESS_TOKEN') ? { Authorization: `Bearer ${env('EXPO_ACCESS_TOKEN')}` } : {}),
+      },
+      body: JSON.stringify({ ids }),
+    }).catch(() => null);
+    const out = res?.ok ? await res.json().catch(() => ({})) : {};
+    const data = (out?.data ?? {}) as Record<string, { status: string; message?: string; details?: { error?: string } }>;
+    if (!Object.keys(data).length) continue; // not ready yet
+    return ids.map((id) => {
+      const r = data[id];
+      if (!r) return 'no receipt yet';
+      if (r.status === 'ok') return 'handed to Google for delivery';
+      return `${r.details?.error ?? 'error'}: ${r.message ?? ''}`.slice(0, 300);
+    });
+  }
+  return ['no receipt yet (Expo can take up to 15 minutes)'];
 }
 
 /** Every account, for picking one by email. A small app: one page of 1,000 is plenty. */

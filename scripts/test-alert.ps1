@@ -71,7 +71,13 @@ foreach ($e in $r.emails) {
   if ($e.emailed) { Write-Host "   Email sent to $($e.to): $($e.subject)" -ForegroundColor Green }
   elseif ($e.error) { Write-Host "   Email not sent: $($e.error)" -ForegroundColor Red }
   elseif ($e.emailSkipped) { Write-Host "   No email: $($e.emailSkipped)" -ForegroundColor Yellow }
-  if ($e.pushed) { Write-Host "   Phone notification sent to $($e.pushed) phone(s)" -ForegroundColor Green }
+  if ($e.pushed) {
+    Write-Host "   Phone notification sent to $($e.pushed) phone(s)" -ForegroundColor Green
+    foreach ($rc in $e.receipts) {
+      $color = if ($rc -like 'handed to Google*') { 'Green' } elseif ($rc -like 'no receipt*') { 'Yellow' } else { 'Red' }
+      Write-Host "   Receipt: $rc" -ForegroundColor $color
+    }
+  }
   elseif ($e.pushError) { Write-Host "   Phone notification failed: $($e.pushError)" -ForegroundColor Red }
   elseif (-not $e.phones) { Write-Host '   No phone yet: install the Android app and allow notifications to get these on your phone too.' }
 }
