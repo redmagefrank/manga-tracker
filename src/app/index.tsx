@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppMenu } from '@/components/app-menu';
 import { FilterButton } from '@/components/filter-sheet';
+import { AUDIENCES, GENRES, genreOptions, hasGenre, THEMES } from '@/lib/genres';
 import { SeriesCard, toVolumeInputs } from '@/components/series-card';
 import { Button, ErrorText, Field, T } from '@/components/ui';
 import { MaxContentWidth, scale, Spacing } from '@/constants/theme';
@@ -52,13 +53,11 @@ export default function Library() {
   const [status, setStatus] = useState<StatusFilter>('any');
   const [sort, setSort] = useState<Sort>('recent');
   const [genre, setGenre] = useState<string>('any');
+  // Tapping the chosen genre again clears it.
+  const pickGenre = (k: string) => setGenre((g) => (g === k ? 'any' : k));
   const [extras, setExtras] = useState<Extra[]>([]);
   const [query, setQuery] = useState('');
   const toggleExtra = (k: Extra) => setExtras((x) => (x.includes(k) ? x.filter((y) => y !== k) : [...x, k]));
-  const genres = useMemo(
-    () => [...new Set((library ?? []).flatMap((e) => e.series.genres ?? []))].sort((a, b) => a.localeCompare(b)),
-    [library],
-  );
   const activeFilters = Number(filter !== 'all') + Number(status !== 'any') + Number(genre !== 'any') + extras.length;
   const { width } = useWindowDimensions();
   const push = usePushNotifications(true);
@@ -88,7 +87,7 @@ export default function Library() {
         if (!names.some((n) => n && normalizeTitle(n).includes(q))) return false;
       }
       if (!matchesStatus(e.series.status, status)) return false;
-      if (genre !== 'any' && !(e.series.genres ?? []).includes(genre)) return false;
+      if (!hasGenre(e, genre)) return false;
       const mine = e.volumes.map(userVolume);
       if (extras.includes('preorders') && !mine.some((u) => u.preordered && !u.owned)) return false;
       if (extras.includes('unread') && !mine.some((u) => u.owned && !u.read)) return false;
@@ -250,16 +249,14 @@ export default function Library() {
                   selected: extras,
                   onPress: (k) => toggleExtra(k as Extra),
                 },
-                ...(genres.length
-                  ? [
-                      {
-                        title: 'Genre',
-                        options: [{ key: 'any', label: 'Any' }, ...genres.map((g) => ({ key: g, label: g }))],
-                        selected: [genre],
-                        onPress: setGenre,
-                      },
-                    ]
-                  : []),
+                {
+                  title: 'Audience',
+                  options: [{ key: 'any', label: 'Any' }, ...genreOptions(library ?? [], AUDIENCES)],
+                  selected: [genre],
+                  onPress: pickGenre,
+                },
+                { title: 'Genre', options: genreOptions(library ?? [], GENRES), selected: [genre], onPress: pickGenre },
+                { title: 'Theme', options: genreOptions(library ?? [], THEMES), selected: [genre], onPress: pickGenre },
                 {
                   title: 'Sort by',
                   options: SORTS,

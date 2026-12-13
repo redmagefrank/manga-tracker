@@ -28,6 +28,8 @@ export type Series = {
   publisher_en?: string | null;
   /** AniList genres, for the genre filter (filled in by the server for older series). */
   genres?: string[] | null;
+  /** AniList's main tags for it: audience (Shounen, ...) and themes (Isekai, ...). */
+  tags?: string[] | null;
   /** What the weekly health check couldn't fix ("No book found for vol. 3"); [] when fine. */
   health_problems?: string[] | null;
   health_requested_at?: string | null;

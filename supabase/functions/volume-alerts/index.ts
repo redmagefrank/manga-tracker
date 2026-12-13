@@ -882,15 +882,24 @@ async function refreshStatuses(db: Client, dry: boolean, summary: Summary) {
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({
       query:
-        'query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: MANGA) { id status(version: 2) genres } } }',
+        'query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: MANGA) { id status(version: 2) genres tags { name rank isMediaSpoiler } } } }',
       variables: { ids: rows.map((r) => r.anilist_id) },
     }),
   }).catch(() => null);
   if (!res?.ok) return void (summary.statuses = `AniList unavailable (${res?.status ?? 'no answer'})`);
   const json = await res.json();
-  const media = (json.data?.Page?.media ?? []) as { id: number; status: string | null; genres?: string[] }[];
+  const media = (json.data?.Page?.media ?? []) as {
+    id: number;
+    status: string | null;
+    genres?: string[];
+    tags?: { name: string; rank: number; isMediaSpoiler: boolean }[];
+  }[];
   const statusOf = new Map(media.map((m) => [m.id, m.status]));
   const genresOf = new Map(media.map((m) => [m.id, m.genres ?? null]));
+  // The tags that describe a series well (Shounen, Isekai, ...), leaving out spoilers.
+  const tagsOf = new Map(
+    media.map((m) => [m.id, (m.tags ?? []).filter((t) => t.rank >= 60 && !t.isMediaSpoiler).map((t) => t.name)]),
+  );
   const now = new Date().toISOString();
   const changed: Record<string, string> = {};
   for (const r of rows) {
@@ -900,7 +909,12 @@ async function refreshStatuses(db: Client, dry: boolean, summary: Summary) {
     if (!dry)
       await db
         .from('series')
-        .update({ status, status_checked_at: now, ...(genres ? { genres } : {}) })
+        .update({
+          status,
+          status_checked_at: now,
+          ...(genres ? { genres } : {}),
+          ...(statusOf.has(r.anilist_id) ? { tags: tagsOf.get(r.anilist_id) ?? [] } : {}),
+        })
         .eq('id', r.id);
   }
   summary.statuses = { checked: rows.length, changed: Object.keys(changed).length };

@@ -1162,3 +1162,18 @@ test('typed text becomes a safe ilike pattern piece', () => {
   assert.equal(likeFragment("  Frieren: Beyond Journey's "), 'frieren_ beyond journey_s');
   assert.equal(likeFragment('a,b(c)%'), 'a_b_c__');
 });
+
+test('genre filter options: counts, matched by genre or tag, used ones first', async () => {
+  const { genreOptions, hasGenre } = await import('../src/lib/genres.ts');
+  const lib = [
+    { series: { genres: ['Action'], tags: ['Shounen', 'Isekai'] } },
+    { series: { genres: ['Romance'], tags: ['Shoujo'] } },
+    { series: { genres: null, tags: null } },
+  ];
+  assert.equal(hasGenre(lib[0], 'Isekai'), true);
+  assert.equal(hasGenre(lib[2], 'any'), true);
+  assert.deepEqual(
+    genreOptions(lib, ['Seinen', 'Shounen', 'Shoujo']).map((o) => o.label),
+    ['Shounen (1)', 'Shoujo (1)', 'Seinen'],
+  );
+});

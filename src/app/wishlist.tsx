@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, View } from 'react-native';
 import { SeriesCover } from '@/components/series-cover';
 import { toVolumeInputs } from '@/components/series-card';
 import { FilterButton } from '@/components/filter-sheet';
+import { AUDIENCES, GENRES, genreOptions, hasGenre, THEMES } from '@/lib/genres';
 import { Button, Card, ErrorText, Field, Screen, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -40,11 +41,9 @@ export default function Wishlist() {
   const [status, setStatus] = useState<StatusFilter>('any');
   const [sort, setSort] = useState<Sort>('recent');
   const [genre, setGenre] = useState('any');
+  // Tapping the chosen genre again clears it.
+  const pickGenre = (k: string) => setGenre((g) => (g === k ? 'any' : k));
   const [soon, setSoon] = useState(false);
-  const genres = useMemo(
-    () => [...new Set((items ?? []).flatMap((e) => e.series.genres ?? []))].sort((a, b) => a.localeCompare(b)),
-    [items],
-  );
 
   const reload = useCallback(async () => {
     try {
@@ -64,7 +63,7 @@ export default function Wishlist() {
     const today = todayIso();
     const list = (items ?? [])
       .filter((e) => matchesStatus(e.series.status, status))
-      .filter((e) => genre === 'any' || (e.series.genres ?? []).includes(genre))
+      .filter((e) => hasGenre(e, genre))
       .map((e) => ({ e, t: seriesTotals(toVolumeInputs(e), today) }))
       .filter(({ t }) => !soon || (t.nextVolume?.releaseDate ?? '9999') <= in30Days());
     if (sort === 'title') list.sort((a, b) => a.e.series.title_display.localeCompare(b.e.series.title_display));
@@ -116,16 +115,14 @@ export default function Wishlist() {
                 selected: soon ? ['soon'] : [],
                 onPress: () => setSoon((x) => !x),
               },
-              ...(genres.length
-                ? [
-                    {
-                      title: 'Genre',
-                      options: [{ key: 'any', label: 'Any' }, ...genres.map((g) => ({ key: g, label: g }))],
-                      selected: [genre],
-                      onPress: setGenre,
-                    },
-                  ]
-                : []),
+              {
+                title: 'Audience',
+                options: [{ key: 'any', label: 'Any' }, ...genreOptions(items ?? [], AUDIENCES)],
+                selected: [genre],
+                onPress: pickGenre,
+              },
+              { title: 'Genre', options: genreOptions(items ?? [], GENRES), selected: [genre], onPress: pickGenre },
+              { title: 'Theme', options: genreOptions(items ?? [], THEMES), selected: [genre], onPress: pickGenre },
               { title: 'Sort by', options: SORTS, selected: [sort], onPress: (k) => setSort(k as Sort) },
             ]}
           />
