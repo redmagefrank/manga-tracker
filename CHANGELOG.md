@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"english series covers"**: a series' picture always tries its English volume 1 cover first
+  (saved copy, then the publisher pictures) even before the server has saved it, and falls
+  back to AniList's (usually Japanese) picture only when none of those loads.
 - **"cover zoom"**: press and hold a volume's cover to see it large, at its own shape (never
   stretched or cropped), with Fix this cover underneath. A volume with no cover still opens the
   fix sheet.

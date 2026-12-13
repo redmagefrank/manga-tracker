@@ -46,12 +46,12 @@ export function seriesCoverSources(
     .filter((v) => v.isbn || v.cover_url || v.cover_path)
     .sort((a, b) => Number(a.edition !== 'standard') - Number(b.edition !== 'standard') || a.number - b.number)
     .slice(0, 3);
-  // The English first volume's cover comes first, once the server has checked and saved it,
-  // or straight away when its ISBN was set by hand: AniList's picture is usually the
-  // Japanese cover, which doesn't match the shelf.
+  // The English first volume's cover always comes first: its saved copy, then the publisher
+  // pictures (Penguin Random House, Amazon, Google Books). AniList's picture, usually the
+  // Japanese cover, is only a fallback when none of those loads. Open Library is left out
+  // here, since its covers are sometimes readers' photos.
   const lead = first[0];
-  const english =
-    lead && (lead.cover_path || (lead.source === 'manual' && lead.isbn)) ? volumeCoverSources(lead).slice(0, 1) : [];
+  const english = lead ? volumeCoverSources(lead).filter((u) => !u.includes('openlibrary.org')) : [];
   return [
     ...new Set([...english, ...(series.cover_url ? [series.cover_url] : []), ...first.flatMap(volumeCoverSources)]),
   ];
