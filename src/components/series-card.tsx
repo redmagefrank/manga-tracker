@@ -137,13 +137,12 @@ export const SeriesCard = memo(function SeriesCard({
                   : 'No upcoming volume known'
               : totalsLine(totals, shelf === 'complete')}
           </T>
-          {reading ? (
-            <T size={12} numberOfLines={1} color={finished ? theme.complete : theme.textSecondary}>
-              {allRead
-                ? 'All read ✓'
-                : totals.nextToRead != null && totals.ownedReadCount > 0
-                  ? `${reading} · next ${totals.nextToRead}`
-                  : reading}
+          {/* Once everything owned is read, the lit 📖 says so: no "All read" line. */}
+          {reading && !allRead ? (
+            <T size={12} numberOfLines={1} color={theme.textSecondary}>
+              {totals.nextToRead != null && totals.ownedReadCount > 0
+                ? `${reading} · next ${totals.nextToRead}`
+                : reading}
             </T>
           ) : null}
         </Pressable>

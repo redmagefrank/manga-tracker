@@ -8,7 +8,7 @@ version line (☰ menu) shows once that change has reached your phone.
 - **"omnibus tracking"**: owning an omnibus now shows the volumes it collects greyed out with
   a grey ✓ and "In Omnibus 1". They count as owned, and marking the omnibus read counts them as
   read too ("✓ Read in omnibus"): in the series' reading line, the reading bar, Read everything
-  owned and your stats.
+  owned and your stats. Cards no longer say "All read": the lit 📖 shows it.
 - **"a to z default"**: My Manga is sorted by title (A to Z) by default, and Reset in Filter &
   sort goes back to it. Recently changed is still one tap away.
 - **"tips and pinned search"**: More gains Tips & symbols, a legend for every mark on the covers
