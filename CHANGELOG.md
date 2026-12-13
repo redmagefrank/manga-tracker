@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"clean header"**: the series page shows only the romaji title under the English name
+  (no Japanese characters or other alternate names). Status and stats labels start with a
+  capital letter (Finished, Ongoing, Series, Volumes owned).
 - **"collection stats"**: a Collection stats button on My Manga opens a page with totals
   (series, owned, missing, pre-ordered), your unread backlog, the series closest to complete
   and with the biggest gaps, and upcoming releases by month. My Manga has a new Next release

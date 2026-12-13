@@ -283,7 +283,7 @@ export default function SeriesScreen() {
           ) : null}
           {series.status ? (
             <T size={12} secondary>
-              {PUBLICATION_STATUS[series.status] ?? series.status.toLowerCase()}
+              {PUBLICATION_STATUS[series.status] ?? series.status.charAt(0) + series.status.slice(1).toLowerCase()}
             </T>
           ) : null}
         </View>

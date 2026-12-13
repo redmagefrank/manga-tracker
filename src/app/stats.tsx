@@ -71,10 +71,10 @@ export default function Stats() {
       {stats ? (
         <>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
-            <Tile value={stats.series} label="series" />
-            <Tile value={stats.owned} label="volumes owned" />
-            <Tile value={stats.missing} label="missing" />
-            <Tile value={stats.preordered} label="pre-ordered" />
+            <Tile value={stats.series} label="Series" />
+            <Tile value={stats.owned} label="Volumes owned" />
+            <Tile value={stats.missing} label="Missing" />
+            <Tile value={stats.preordered} label="Pre-ordered" />
           </View>
           <Card>
             <T weight="600">Reading backlog</T>
