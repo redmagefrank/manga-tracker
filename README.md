@@ -174,6 +174,9 @@ You need two free accounts: **Expo** (builds the app in the cloud and delivers n
 3. On the project page, click the **Android** icon (or **Add app**, then Android). For **Android package name** type exactly `com.redmagefrank.mangatracker`. Leave the rest empty and click **Register app**.
 4. Click **Download google-services.json**. Move that file into `C:\Users\Frank\manga-tracker` (next to `package.json`). Click **Next**, **Next**, then **Continue to console**.
 5. Click the gear icon next to **Project Overview**, then **Project settings**, then the **Service accounts** tab. Click **Generate new private key**, then **Generate key**. A file with `firebase-adminsdk` in its name downloads. Leave it in Downloads; the build script asks for it. It's a private key, so don't share it.
+6. Give that key permission to send notifications: go to [console.cloud.google.com/iam-admin/iam](https://console.cloud.google.com/iam-admin/iam), pick the same project at the top, click the pencil next to the account starting with `firebase-adminsdk-`, then **Add another role**, choose **Firebase Cloud Messaging API Admin** and **Save**. Without it, Google refuses every phone notification (Expo reports `DeveloperError`).
+
+If phone notifications ever stop arriving, run `node scripts/diagnose-push.mjs`: it sends a test straight through Google and prints Google's exact answer.
 
 **3. Run the build script.** In PowerShell:
 ```powershell
