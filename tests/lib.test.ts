@@ -920,3 +920,23 @@ test('the health check names what is wrong in words', async () => {
     ],
   );
 });
+
+test('a series shows Complete only when every released volume is owned', async () => {
+  const { seriesTotals } = await import('../src/lib/collection.ts');
+  const vol = (number: number, owned: boolean, releaseDate = '2020-01-01') => ({
+    number,
+    edition: 'standard',
+    releaseDate,
+    coversFrom: null,
+    coversTo: null,
+    owned,
+    read: false,
+    wishlist: false,
+    preordered: false,
+  });
+  const done = seriesTotals([vol(1, true), vol(2, true), vol(3, false, '2099-01-01')], '2026-12-13');
+  assert.equal(done.missingCount, 0);
+  assert.equal(done.ownedCount, done.releasedCount);
+  const notYet = seriesTotals([vol(1, true), vol(2, false)], '2026-12-13');
+  assert.notEqual(notYet.ownedCount, notYet.releasedCount);
+});

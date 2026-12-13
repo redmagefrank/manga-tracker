@@ -10,7 +10,7 @@ import { Button, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 
 // Bumped with app changes worth confirming on the phone (shown in the version line).
-const CODE_VERSION = 'counts fix';
+const CODE_VERSION = 'complete badge';
 
 function when(d: Date | null) {
   return d ? d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';

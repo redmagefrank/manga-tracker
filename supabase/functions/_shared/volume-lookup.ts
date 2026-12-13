@@ -435,6 +435,9 @@ export async function fillMissingIsbns(
       const pick = (listings: BookListing[]) =>
         parseVolumes(listings, names).find((v) => v.number === r.number && v.isbn && !used.has(v.isbn));
       let hit = pick(await fetchOpenLibrary('q', `${name} ${r.number}`, publisher).catch(() => [] as BookListing[]));
+      // Some publishers number "Tokyo Aliens 09", which a search for "9" doesn't find.
+      if (!hit && r.number < 10)
+        hit = pick(await fetchOpenLibrary('q', `${name} 0${r.number}`, publisher).catch(() => [] as BookListing[]));
       if (!hit && useGoogle)
         hit = pick(
           await fetchListings(

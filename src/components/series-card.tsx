@@ -58,6 +58,13 @@ export function SeriesCard({ entry, width }: { entry: LibraryEntry; width: numbe
                   {totals.missingCount} missing
                 </T>
               </View>
+            ) : totals.ownedCount > 0 && totals.ownedCount === totals.releasedCount ? (
+              // Every released volume is on the shelf.
+              <View style={[styles.badge, { backgroundColor: '#15803D' }]}>
+                <T size={12} weight="700" color="#fff">
+                  ✓ Complete
+                </T>
+              </View>
             ) : null}
           </View>
           <T size={14} weight="600" numberOfLines={2} style={{ marginTop: 6 }}>

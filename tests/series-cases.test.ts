@@ -199,3 +199,14 @@ test('Tokyo Revengers: printed two volumes to a book, shown as 2-in-1s with the 
     ],
   );
 });
+
+test('Rosen Maiden (misspelt): the search finds Rozen Maiden', async () => {
+  const { closestName, suggestSpelling } = await import('../supabase/functions/_shared/spelling.ts');
+  // What Wikipedia's search answered for "Rosen Maiden manga".
+  const titles = ['Rozen Maiden', 'List of Tokyopop publications', 'Maria-sama ga Miteru', 'Varney the Vampire'];
+  assert.equal(closestName('Rosen Maiden', titles), 'Rozen Maiden');
+  assert.equal(closestName('Rozen Maiden', titles), null); // already right
+  assert.equal(closestName('Model', ['Modal', 'Mode']), null); // too short to guess
+  fakeWeb({ 'en.wikipedia.org': () => ({ query: { search: titles.map((title) => ({ title })) } }) });
+  assert.equal(await suggestSpelling('rosen maiden'), 'Rozen Maiden');
+});

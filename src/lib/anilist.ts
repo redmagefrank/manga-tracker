@@ -1,6 +1,8 @@
 // AniList GraphQL client: series search and details.
 // Docs: https://anilist.gitbook.io/anilist-apiv2-docs
 
+import { suggestSpelling } from '@shared/spelling.ts';
+
 const ENDPOINT = 'https://graphql.anilist.co';
 
 export type AniListManga = {
@@ -60,6 +62,14 @@ export function hasEnglishRelease(m: Pick<AniListManga, 'title' | 'externalLinks
  * follow, since AniList misses the English release of some older series.
  */
 export async function searchManga(search: string): Promise<AniListManga[]> {
+  const media = await searchAniList(search);
+  if (media.length || search.trim().length < 4) return media;
+  // Nothing at all: perhaps a misspelling ("Rosen Maiden"). Search the name Wikipedia suggests.
+  const fixed = await suggestSpelling(search);
+  return fixed ? searchAniList(fixed) : media;
+}
+
+async function searchAniList(search: string): Promise<AniListManga[]> {
   const data = await query<{ Page: { media: AniListManga[] } }>(
     `query ($search: String) {
       Page(perPage: 50) {
