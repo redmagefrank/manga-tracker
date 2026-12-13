@@ -98,6 +98,35 @@ export async function mangaByIds(ids: number[]): Promise<AniListManga[]> {
   return data.Page.media;
 }
 
+/**
+ * Genres and main tags (rank 60+, no spoilers) for these AniList ids, 50 per request, for
+ * the genre filter. The same rule the server uses.
+ */
+export async function genresAndTags(ids: number[]): Promise<Map<number, { genres: string[]; tags: string[] }>> {
+  const out = new Map<number, { genres: string[]; tags: string[] }>();
+  for (let i = 0; i < ids.length; i += 50) {
+    const data = await query<{
+      Page: {
+        media: {
+          id: number;
+          genres: string[] | null;
+          tags: { name: string; rank: number; isMediaSpoiler: boolean }[] | null;
+        }[];
+      };
+    }>(
+      `query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: MANGA) { id genres tags { name rank isMediaSpoiler } } } }`,
+      { ids: ids.slice(i, i + 50) },
+    );
+    for (const m of data.Page.media) {
+      out.set(m.id, {
+        genres: m.genres ?? [],
+        tags: (m.tags ?? []).filter((t) => t.rank >= 60 && !t.isMediaSpoiler).map((t) => t.name),
+      });
+    }
+  }
+  return out;
+}
+
 export async function getManga(id: number): Promise<AniListManga> {
   const data = await query<{ Media: AniListManga }>(`query ($id: Int) { Media(id: $id, type: MANGA) { ${FIELDS} } }`, {
     id,

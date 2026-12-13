@@ -2,7 +2,7 @@
 // so per-person rows are scoped to the signed-in user by the database.
 
 import type { AniListManga } from './anilist';
-import { displayTitle } from './anilist';
+import { displayTitle, genresAndTags } from './anilist';
 import { buildTitleEntries, likeFragment, titleKeys } from './titles';
 import { withCombinedBooks } from './combined-books';
 import { supabase } from './supabase';
@@ -424,6 +424,7 @@ async function loadFollows(wishlist: boolean): Promise<LibraryEntry[]> {
   ) as unknown as (UserSeries & { series: Series })[];
 
   if (!follows.length) return [];
+  await fillGenres(follows.map((f) => f.series));
   // Supabase sends at most 1,000 rows per request, and a library easily has more volumes than
   // that: read them a page at a time, or the last series lose volumes (and their counts go wrong).
   const ids = follows.map((f) => f.series_id);
@@ -452,6 +453,27 @@ async function loadFollows(wishlist: boolean): Promise<LibraryEntry[]> {
     );
     return { ...f, series: withCurrentProblems(f.series, own), volumes: own };
   });
+}
+
+/**
+ * Series added before genres and tags were saved get them from AniList here, the first time
+ * they're shown, so the genre filter works at once (the server also fills them in, slowly).
+ * Saved for everyone, and changed in place so this load already has them.
+ */
+async function fillGenres(series: Series[]) {
+  const missing = series.filter((s) => s.anilist_id && s.tags == null);
+  if (!missing.length) return;
+  const found = await genresAndTags([...new Set(missing.map((s) => s.anilist_id!))]).catch(() => null);
+  if (!found) return;
+  await Promise.all(
+    missing.map(async (s) => {
+      const g = found.get(s.anilist_id!);
+      if (!g) return;
+      s.genres = g.genres;
+      s.tags = g.tags;
+      await supabase.from('series').update({ genres: g.genres, tags: g.tags }).eq('id', s.id);
+    }),
+  );
 }
 
 /**

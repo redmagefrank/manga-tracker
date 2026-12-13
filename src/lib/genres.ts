@@ -59,6 +59,17 @@ export function hasGenre(e: Tagged, key: string): boolean {
   return key === 'any' || (e.series.genres ?? []).includes(key) || (e.series.tags ?? []).includes(key);
 }
 
+/**
+ * The genre filter: with audiences picked, the series must have one of them; with genres or
+ * themes picked, it must have at least one of those. "Seinen" + "Action" + "Isekai" means a
+ * Seinen series that's Action or Isekai (or both).
+ */
+export function matchesGenres(e: Tagged, audiences: string[], topics: string[]): boolean {
+  if (audiences.length && !audiences.some((a) => hasGenre(e, a))) return false;
+  if (topics.length && !topics.some((t) => hasGenre(e, t))) return false;
+  return true;
+}
+
 /** Options for one group, "Action (12)", the ones with series first. */
 export function genreOptions(entries: Tagged[], names: string[]): { key: string; label: string }[] {
   const count = (n: string) => entries.filter((e) => hasGenre(e, n)).length;

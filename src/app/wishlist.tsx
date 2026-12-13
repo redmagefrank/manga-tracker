@@ -5,7 +5,7 @@ import { ActivityIndicator, Pressable, View } from 'react-native';
 import { SeriesCover } from '@/components/series-cover';
 import { toVolumeInputs } from '@/components/series-card';
 import { FilterButton } from '@/components/filter-sheet';
-import { AUDIENCES, GENRES, genreOptions, hasGenre, THEMES } from '@/lib/genres';
+import { AUDIENCES, GENRES, genreOptions, matchesGenres, THEMES } from '@/lib/genres';
 import { Button, Card, ErrorText, Field, Screen, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -40,9 +40,11 @@ export default function Wishlist() {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<StatusFilter>('any');
   const [sort, setSort] = useState<Sort>('recent');
-  const [genre, setGenre] = useState('any');
-  // Tapping the chosen genre again clears it.
-  const pickGenre = (k: string) => setGenre((g) => (g === k ? 'any' : k));
+  // Audiences picked, and genres or themes picked: a series shows if it has any of the
+  // audiences (when some are picked) and any of the genres or themes (when some are picked).
+  const [audiences, setAudiences] = useState<string[]>([]);
+  const [topics, setTopics] = useState<string[]>([]);
+  const flip = (k: string) => (list: string[]) => (list.includes(k) ? list.filter((x) => x !== k) : [...list, k]);
   const [soon, setSoon] = useState(false);
 
   const reload = useCallback(async () => {
@@ -63,7 +65,7 @@ export default function Wishlist() {
     const today = todayIso();
     const list = (items ?? [])
       .filter((e) => matchesStatus(e.series.status, status))
-      .filter((e) => hasGenre(e, genre))
+      .filter((e) => matchesGenres(e, audiences, topics))
       .map((e) => ({ e, t: seriesTotals(toVolumeInputs(e), today) }))
       .filter(({ t }) => !soon || (t.nextVolume?.releaseDate ?? '9999') <= in30Days());
     if (sort === 'title') list.sort((a, b) => a.e.series.title_display.localeCompare(b.e.series.title_display));
@@ -75,7 +77,7 @@ export default function Wishlist() {
       );
     }
     return list;
-  }, [items, status, sort, genre, soon]);
+  }, [items, status, sort, audiences, topics, soon]);
 
   return (
     <Screen>
@@ -94,11 +96,12 @@ export default function Wishlist() {
             stats until you start collecting.
           </T>
           <FilterButton
-            activeCount={Number(status !== 'any') + Number(genre !== 'any') + Number(soon)}
+            activeCount={Number(status !== 'any') + audiences.length + topics.length + Number(soon)}
             summary={`Sorted by ${SORTS.find((x) => x.key === sort)?.label.toLowerCase()}`}
             onReset={() => {
               setStatus('any');
-              setGenre('any');
+              setAudiences([]);
+              setTopics([]);
               setSoon(false);
               setSort('recent');
             }}
@@ -119,23 +122,23 @@ export default function Wishlist() {
               {
                 title: 'Audience',
                 collapsible: true,
-                options: [{ key: 'any', label: 'Any' }, ...genreOptions(items ?? [], AUDIENCES)],
-                selected: [genre],
-                onPress: pickGenre,
+                options: genreOptions(items ?? [], AUDIENCES),
+                selected: audiences,
+                onPress: (k) => setAudiences(flip(k)),
               },
               {
                 title: 'Genre',
                 collapsible: true,
                 options: genreOptions(items ?? [], GENRES),
-                selected: [genre],
-                onPress: pickGenre,
+                selected: topics,
+                onPress: (k) => setTopics(flip(k)),
               },
               {
                 title: 'Theme',
                 collapsible: true,
                 options: genreOptions(items ?? [], THEMES),
-                selected: [genre],
-                onPress: pickGenre,
+                selected: topics,
+                onPress: (k) => setTopics(flip(k)),
               },
             ]}
           />

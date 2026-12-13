@@ -146,7 +146,7 @@ function Section({ section: s }: { section: SheetSection }) {
           style={{ flex: 1, textAlign: 'right' }}
         >
           {picked.length
-            ? picked.map((o) => o.label.replace(/ \(\d+\)$/, '')).join(', ')
+            ? `${picked[0].label.replace(/ \(\d+\)$/, '')}${picked.length > 1 ? ` +${picked.length - 1}` : ''}`
             : `${s.options.filter((o) => o.key !== 'any').length} choices`}
         </T>
       </Pressable>

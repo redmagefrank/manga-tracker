@@ -1177,3 +1177,14 @@ test('genre filter options: counts, matched by genre or tag, used ones first', a
     ['Shounen (1)', 'Shoujo (1)', 'Seinen'],
   );
 });
+
+test('genre filter: any of the audiences, and any of the genres or themes', async () => {
+  const { matchesGenres } = await import('../src/lib/genres.ts');
+  const seinenAction = { series: { genres: ['Action'], tags: ['Seinen'] } };
+  const shounenIsekai = { series: { genres: ['Fantasy'], tags: ['Shounen', 'Isekai'] } };
+  assert.equal(matchesGenres(seinenAction, [], ['Horror', 'Action']), true);
+  assert.equal(matchesGenres(shounenIsekai, [], ['Horror', 'Action']), false);
+  assert.equal(matchesGenres(shounenIsekai, ['Seinen'], ['Isekai']), false);
+  assert.equal(matchesGenres(shounenIsekai, ['Seinen', 'Shounen'], ['Isekai']), true);
+  assert.equal(matchesGenres(seinenAction, [], []), true);
+});

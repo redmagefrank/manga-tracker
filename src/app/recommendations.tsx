@@ -47,7 +47,8 @@ export default function Recommendations() {
   const [lastWished, setLastWished] = useState<{ id: number; seriesId: string; title: string } | null>(null);
   const [english, setEnglish] = useState<Map<number, number>>(new Map());
   const [status, setStatus] = useState<StatusFilter>('any');
-  const [genre, setGenre] = useState('any');
+  // Genres picked: a recommendation shows if it has any of them.
+  const [picked, setPicked] = useState<string[]>([]);
   const [sort, setSort] = useState<'best' | 'volumes' | 'title'>('best');
   const recGenres = [...new Set((recs ?? []).flatMap((r) => r.media.genres ?? []))].sort((a, b) => a.localeCompare(b));
   const volumesOf = (r: Recommendation) => r.media.volumes ?? english.get(r.media.id) ?? 0;
@@ -55,7 +56,7 @@ export default function Recommendations() {
     recs
       ?.filter((r) => !wished.has(r.media.id))
       .filter((r) => matchesStatus(r.media.status, status))
-      .filter((r) => genre === 'any' || (r.media.genres ?? []).includes(genre))
+      .filter((r) => !picked.length || picked.some((g) => (r.media.genres ?? []).includes(g)))
       .sort((a, b) =>
         sort === 'volumes'
           ? volumesOf(b) - volumesOf(a)
@@ -167,11 +168,11 @@ export default function Recommendations() {
       ) : null}
       {recs?.length ? (
         <FilterButton
-          activeCount={Number(status !== 'any') + Number(genre !== 'any')}
+          activeCount={Number(status !== 'any') + picked.length}
           summary={`Sorted by ${sort === 'best' ? 'best match' : sort === 'volumes' ? 'most volumes' : 'title (A to Z)'}`}
           onReset={() => {
             setStatus('any');
-            setGenre('any');
+            setPicked([]);
             setSort('best');
           }}
           sections={[
@@ -194,9 +195,9 @@ export default function Recommendations() {
             {
               title: 'Genre',
               collapsible: true,
-              options: [{ key: 'any', label: 'Any' }, ...recGenres.map((g) => ({ key: g, label: g }))],
-              selected: [genre],
-              onPress: setGenre,
+              options: recGenres.map((g) => ({ key: g, label: g })),
+              selected: picked,
+              onPress: (k) => setPicked((l) => (l.includes(k) ? l.filter((x) => x !== k) : [...l, k])),
             },
           ]}
         />

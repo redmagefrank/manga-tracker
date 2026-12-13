@@ -5,6 +5,11 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"genre picks"**: genres and tags now fill in from AniList the first time My Manga or
+  the Wishlist opens (they were waiting on the server's slow backfill, so the genre filter
+  found nothing). Several audiences, genres and themes can be picked at once: a series shows
+  if it has any of the picked genres or themes, and (when audiences are picked) any of those.
+  A folded group shows "Action +2" for several picks.
 - **"filter and sort"**: the filter and sort chips on My Manga, the Wishlist and
   Recommendations moved into one **⚙ Filter & sort** button (blue with a count when filters
   are on) that opens a sheet: Show, Publication status, "Only series that" (has pre-orders,

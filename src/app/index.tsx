@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppMenu } from '@/components/app-menu';
 import { FilterButton } from '@/components/filter-sheet';
-import { AUDIENCES, GENRES, genreOptions, hasGenre, THEMES } from '@/lib/genres';
+import { AUDIENCES, GENRES, genreOptions, matchesGenres, THEMES } from '@/lib/genres';
 import { SeriesCard, toVolumeInputs } from '@/components/series-card';
 import { Button, ErrorText, Field, T } from '@/components/ui';
 import { MaxContentWidth, scale, Spacing } from '@/constants/theme';
@@ -52,13 +52,16 @@ export default function Library() {
   const [filter, setFilter] = useState<Filter>('all');
   const [status, setStatus] = useState<StatusFilter>('any');
   const [sort, setSort] = useState<Sort>('recent');
-  const [genre, setGenre] = useState<string>('any');
-  // Tapping the chosen genre again clears it.
-  const pickGenre = (k: string) => setGenre((g) => (g === k ? 'any' : k));
+  // Audiences picked, and genres or themes picked: a series shows if it has any of the
+  // audiences (when some are picked) and any of the genres or themes (when some are picked).
+  const [audiences, setAudiences] = useState<string[]>([]);
+  const [topics, setTopics] = useState<string[]>([]);
+  const flip = (k: string) => (list: string[]) => (list.includes(k) ? list.filter((x) => x !== k) : [...list, k]);
   const [extras, setExtras] = useState<Extra[]>([]);
   const [query, setQuery] = useState('');
   const toggleExtra = (k: Extra) => setExtras((x) => (x.includes(k) ? x.filter((y) => y !== k) : [...x, k]));
-  const activeFilters = Number(filter !== 'all') + Number(status !== 'any') + Number(genre !== 'any') + extras.length;
+  const activeFilters =
+    Number(filter !== 'all') + Number(status !== 'any') + audiences.length + topics.length + extras.length;
   const { width } = useWindowDimensions();
   const push = usePushNotifications(true);
   const [wishCount, setWishCount] = useState(0);
@@ -87,7 +90,7 @@ export default function Library() {
         if (!names.some((n) => n && normalizeTitle(n).includes(q))) return false;
       }
       if (!matchesStatus(e.series.status, status)) return false;
-      if (!hasGenre(e, genre)) return false;
+      if (!matchesGenres(e, audiences, topics)) return false;
       const mine = e.volumes.map(userVolume);
       if (extras.includes('preorders') && !mine.some((u) => u.preordered && !u.owned)) return false;
       if (extras.includes('unread') && !mine.some((u) => u.owned && !u.read)) return false;
@@ -122,7 +125,7 @@ export default function Library() {
       );
     }
     return list.map((x) => x.e);
-  }, [library, filter, status, sort, query, genre, extras]);
+  }, [library, filter, status, sort, query, audiences, topics, extras]);
 
   const totalMissing = useMemo(() => {
     if (!library) return 0;
@@ -226,7 +229,8 @@ export default function Library() {
               onReset={() => {
                 setFilter('all');
                 setStatus('any');
-                setGenre('any');
+                setAudiences([]);
+                setTopics([]);
                 setExtras([]);
                 setSort('recent');
               }}
@@ -258,23 +262,23 @@ export default function Library() {
                 {
                   title: 'Audience',
                   collapsible: true,
-                  options: [{ key: 'any', label: 'Any' }, ...genreOptions(library ?? [], AUDIENCES)],
-                  selected: [genre],
-                  onPress: pickGenre,
+                  options: genreOptions(library ?? [], AUDIENCES),
+                  selected: audiences,
+                  onPress: (k) => setAudiences(flip(k)),
                 },
                 {
                   title: 'Genre',
                   collapsible: true,
                   options: genreOptions(library ?? [], GENRES),
-                  selected: [genre],
-                  onPress: pickGenre,
+                  selected: topics,
+                  onPress: (k) => setTopics(flip(k)),
                 },
                 {
                   title: 'Theme',
                   collapsible: true,
                   options: genreOptions(library ?? [], THEMES),
-                  selected: [genre],
-                  onPress: pickGenre,
+                  selected: topics,
+                  onPress: (k) => setTopics(flip(k)),
                 },
               ]}
             />
