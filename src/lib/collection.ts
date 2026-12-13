@@ -31,6 +31,10 @@ export type VolumeView = VolumeInput & {
   unit: boolean;
   /** Owned because an owned omnibus collects it. */
   viaOmnibus: boolean;
+  /** The owned omnibus that collects it ("Omnibus 1"), when viaOmnibus. */
+  omnibusLabel?: string;
+  /** Read because the owned omnibus that collects it is marked read. */
+  readViaOmnibus: boolean;
 };
 
 export type SeriesTotals = {
@@ -40,11 +44,14 @@ export type SeriesTotals = {
   gapCount: number;
   readCount: number;
   /**
-   * Main-shelf volumes owned as themselves, not through a separate omnibus or other collected
-   * edition (Hunter x Hunter, Berserk): what reading progress counts.
+   * Released main-shelf volumes you own, as themselves or inside an omnibus or other collected
+   * edition: what reading progress counts.
    */
   readingOwnedCount: number;
-  /** Of those, the ones marked read (the reading bar: ownedReadCount of readingOwnedCount). */
+  /**
+   * Of those, the ones read (marked read themselves, or inside an omnibus marked read): the
+   * reading bar is ownedReadCount of readingOwnedCount.
+   */
   ownedReadCount: number;
   /** Every released main-shelf volume is marked read. */
   allRead: boolean;
@@ -114,11 +121,13 @@ function unitOf(volumes: VolumeInput[]): (v: VolumeInput) => boolean {
 
 export function classifyVolumes(volumes: VolumeInput[], today: string): VolumeView[] {
   const isUnit = unitOf(volumes);
-  // Singles collected in an owned omnibus count as owned.
-  const covered = new Set<number>();
+  // Singles collected in an owned omnibus count as owned, and as read once it's read.
+  const covered = new Map<number, { label: string; read: boolean }>();
   for (const o of volumes) {
     if (isOmnibus(o) && o.owned && o.coversFrom != null && o.coversTo != null) {
-      for (let n = o.coversFrom; n <= o.coversTo; n++) covered.add(n);
+      const label = `${EDITION_LABEL[o.edition!] ?? 'Omnibus'} ${o.number}`;
+      for (let n = o.coversFrom; n <= o.coversTo; n++)
+        if (!covered.get(n)?.read) covered.set(n, { label, read: o.read });
     }
   }
   const ownedUnit = (v: VolumeInput) => v.owned || (isStandard(v) && covered.has(v.number));
@@ -130,14 +139,24 @@ export function classifyVolumes(volumes: VolumeInput[], today: string): VolumeVi
     .map((v) => {
       const released = isReleased(v.releaseDate, today);
       const unit = isUnit(v);
-      const viaOmnibus = !v.owned && isStandard(v) && covered.has(v.number);
+      const via = isStandard(v) ? covered.get(v.number) : undefined;
+      const viaOmnibus = !v.owned && Boolean(via);
+      const readViaOmnibus = !v.read && Boolean(via?.read);
       let state: VolumeState;
       if (v.owned || viaOmnibus) state = 'owned';
       else if (!released) state = 'upcoming';
       else if (!unit) state = 'optional';
       else if (v.number < highestOwned) state = 'missing-gap';
       else state = 'missing';
-      return { ...v, released, state, unit, viaOmnibus };
+      return {
+        ...v,
+        released,
+        state,
+        unit,
+        viaOmnibus,
+        readViaOmnibus,
+        ...(viaOmnibus ? { omnibusLabel: via!.label } : {}),
+      };
     });
 }
 
@@ -154,6 +173,9 @@ export function readingLine(t: SeriesTotals): string | null {
   return `Read ${t.ownedReadCount} of ${t.readingOwnedCount}`;
 }
 
+/** Read itself, or inside an owned omnibus that's marked read. */
+const isRead = (v: VolumeView) => v.read || v.readViaOmnibus;
+
 export function seriesTotals(volumes: VolumeInput[], today: string): SeriesTotals {
   const views = classifyVolumes(volumes, today).filter((v) => v.unit);
   const released = views.filter((v) => v.released);
@@ -167,11 +189,11 @@ export function seriesTotals(volumes: VolumeInput[], today: string): SeriesTotal
     ownedCount: released.filter((v) => v.state === 'owned').length,
     missingCount: views.filter((v) => v.state === 'missing' || v.state === 'missing-gap').length,
     gapCount: views.filter((v) => v.state === 'missing-gap').length,
-    readCount: views.filter((v) => v.read).length,
-    readingOwnedCount: released.filter((v) => v.owned).length,
-    ownedReadCount: released.filter((v) => v.owned && v.read).length,
-    allRead: released.length > 0 && released.every((v) => v.read),
-    nextToRead: nextToRead(released),
+    readCount: views.filter(isRead).length,
+    readingOwnedCount: released.filter((v) => v.state === 'owned').length,
+    ownedReadCount: released.filter((v) => v.state === 'owned' && isRead(v)).length,
+    allRead: released.length > 0 && released.every(isRead),
+    nextToRead: nextToRead(released.map((v) => ({ number: v.number, read: isRead(v) }))),
     latestReleased: released.length ? released[released.length - 1].number : null,
     nextVolume: next ? { number: next.number, releaseDate: next.releaseDate ?? null } : null,
     // A main omnibus line that is the shelf unit is numbered like volumes ("Vol. 2").

@@ -1350,19 +1350,32 @@ test('wishlist share text: ranges, notes and missing volumes', () => {
   );
 });
 
-test('reading progress counts only volumes owned as themselves, not via a separate omnibus', () => {
+test('volumes inside an owned omnibus count as owned, and as read once it is read (Tokyo Mew Mew)', () => {
   const vols: VolumeInput[] = [
-    { number: 1, edition: 'standard', releaseDate: '2020-01-01', owned: true, read: true },
+    { number: 1, edition: 'standard', releaseDate: '2020-01-01', owned: false, read: false },
     { number: 2, edition: 'standard', releaseDate: '2020-02-01', owned: false, read: false },
-    { number: 3, edition: 'standard', releaseDate: '2020-03-01', owned: true, read: false },
-    { number: 1, edition: 'omnibus', releaseDate: '2021-01-01', coversFrom: 1, coversTo: 3, owned: true, read: false },
+    { number: 3, edition: 'standard', releaseDate: '2020-03-01', owned: false, read: false },
+    { number: 4, edition: 'standard', releaseDate: '2020-04-01', owned: false, read: false },
+    { number: 5, edition: 'standard', releaseDate: '2020-05-01', owned: true, read: true },
+    { number: 1, edition: 'omnibus', releaseDate: '2021-01-01', coversFrom: 1, coversTo: 4, owned: true, read: false },
   ];
-  const t = seriesTotals(vols, '2026-12-13');
-  assert.equal(t.ownedCount, 3); // the omnibus fills the shelf
-  assert.equal(t.readingOwnedCount, 2); // but reading counts vols 1 and 3 only
+  const views = classifyVolumes(vols, '2026-12-13');
+  const v2 = views.find((v) => v.edition === 'standard' && v.number === 2)!;
+  assert.equal(v2.state, 'owned');
+  assert.equal(v2.viaOmnibus, true);
+  assert.equal(v2.omnibusLabel, 'Omnibus 1');
+  assert.equal(v2.readViaOmnibus, false);
+  let t = seriesTotals(vols, '2026-12-13');
+  assert.equal(t.ownedCount, 5);
+  assert.equal(t.readingOwnedCount, 5); // vols 1-4 through the omnibus, and vol 5
   assert.equal(t.ownedReadCount, 1);
-  assert.equal(t.allRead, false);
-  assert.equal(t.nextToRead, 2);
+  // Mark the omnibus read: vols 1-4 are read too.
+  vols[5] = { ...vols[5], read: true };
+  t = seriesTotals(vols, '2026-12-13');
+  assert.equal(t.ownedReadCount, 5);
+  assert.equal(t.allRead, true);
+  assert.equal(t.nextToRead, null);
+  assert.equal(classifyVolumes(vols, '2026-12-13').find((v) => v.number === 3)!.readViaOmnibus, true);
 });
 
 test('milestones: tiers reached and the next target', async () => {

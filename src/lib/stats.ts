@@ -79,9 +79,9 @@ export function collectionStats(list: StatsSeries[], today: string, top = 5): Co
     for (const v of units) {
       if (v.state === 'owned') {
         owned++;
-        // Reading counts volumes owned as themselves, not through a separate omnibus.
-        if (v.owned) readable++;
-        if (v.owned && !v.read) unread++;
+        // Volumes inside an owned omnibus count too, read once the omnibus is read.
+        readable++;
+        if (!v.read && !v.readViaOmnibus) unread++;
       }
       if (v.state === 'upcoming') {
         if (v.preordered) preordered++;

@@ -19,7 +19,11 @@ export type GridVolume = {
   state: VolumeState;
   /** Owned because an owned omnibus collects it. */
   viaOmnibus?: boolean;
+  /** The omnibus that collects it ("Omnibus 1"), when viaOmnibus. */
+  omnibusLabel?: string;
   read: boolean;
+  /** Read because the omnibus that collects it is marked read. */
+  readViaOmnibus?: boolean;
   wishlist: boolean;
   preordered: boolean;
   /** Word on the numbered stand-in tile; defaults to "Vol." or the edition's name. */
@@ -166,15 +170,21 @@ export function VolumeGrid({
   return (
     <View style={styles.grid}>
       {volumes.map((v) => {
-        const tone =
-          v.state === 'owned'
+        // A volume you own inside an omnibus is shown greyed: on your shelf, but not as itself.
+        const tone = v.viaOmnibus
+          ? theme.textSecondary
+          : v.state === 'owned'
             ? theme.owned
             : v.state === 'missing' || v.state === 'missing-gap'
               ? theme.missing
               : theme.textSecondary;
         const extra = v.preordered ? 'Preordered' : v.wishlist ? 'Wishlist' : null;
         const label =
-          v.state === 'upcoming' && v.dateLabel ? v.dateLabel : v.viaOmnibus ? 'In omnibus' : STATE_LABEL[v.state];
+          v.state === 'upcoming' && v.dateLabel
+            ? v.dateLabel
+            : v.viaOmnibus
+              ? `In ${v.omnibusLabel ?? 'omnibus'}`
+              : STATE_LABEL[v.state];
         return (
           <View key={v.id} style={styles.tile}>
             <Pressable
@@ -182,7 +192,7 @@ export function VolumeGrid({
               accessibilityState={{
                 checked: v.state === 'upcoming' ? v.preordered : v.state === 'owned',
               }}
-              accessibilityLabel={`${isCollected(v.edition) ? `${EDITION_LABEL[v.edition]} ${v.number}` : `Volume ${v.number}`}, ${v.viaOmnibus ? 'Owned in omnibus' : STATE_LABEL[v.state]}${v.dateLabel ? ` ${v.dateLabel}` : ''}${v.preordered ? ', preordered' : ''}`}
+              accessibilityLabel={`${isCollected(v.edition) ? `${EDITION_LABEL[v.edition]} ${v.number}` : `Volume ${v.number}`}, ${v.viaOmnibus ? `Owned in ${v.omnibusLabel ?? 'omnibus'}` : STATE_LABEL[v.state]}${v.dateLabel ? ` ${v.dateLabel}` : ''}${v.preordered ? ', preordered' : ''}`}
               accessibilityHint={
                 v.state === 'upcoming'
                   ? 'Toggles preordered'
@@ -206,10 +216,10 @@ export function VolumeGrid({
                 style={[
                   styles.frame,
                   {
-                    borderColor: v.state === 'owned' ? 'transparent' : tone,
-                    borderWidth: v.state === 'owned' ? 0 : 1.5,
+                    borderColor: v.state === 'owned' && !v.viaOmnibus ? 'transparent' : tone,
+                    borderWidth: v.state === 'owned' && !v.viaOmnibus ? 0 : 1.5,
                     borderStyle: v.state === 'upcoming' ? 'dashed' : 'solid',
-                    margin: v.state === 'owned' ? 3 : 1.5,
+                    margin: v.state === 'owned' && !v.viaOmnibus ? 3 : 1.5,
                   },
                 ]}
               >
@@ -218,14 +228,20 @@ export function VolumeGrid({
                   number={v.number}
                   kind={v.coverKind ?? (isCollected(v.edition) ? (EDITION_LABEL[v.edition] ?? 'Edition') : 'Vol.')}
                   color={theme.backgroundSelected}
-                  dim={v.state !== 'owned'}
+                  dim={v.state !== 'owned' || Boolean(v.viaOmnibus)}
                   onWhy={onFixCover ? (reasons) => onFixCover(v, reasons) : undefined}
                   onStatus={(lines) => status.current.set(v.id, lines)}
                   onShown={(src) => showing.current.set(v.id, src)}
                 />
                 {/* Owned check, top left */}
                 {v.state === 'owned' ? (
-                  <View style={[styles.check, styles.topLeft, { backgroundColor: theme.owned }]}>
+                  <View
+                    style={[
+                      styles.check,
+                      styles.topLeft,
+                      { backgroundColor: v.viaOmnibus ? 'rgba(120,120,135,0.9)' : theme.owned },
+                    ]}
+                  >
                     <T size={12} weight="700" color="#fff">
                       ✓
                     </T>
@@ -260,14 +276,18 @@ export function VolumeGrid({
                 style={({ pressed }) => [
                   styles.readButton,
                   {
-                    backgroundColor: v.read ? theme.accent : 'transparent',
+                    backgroundColor: v.read
+                      ? theme.accent
+                      : v.readViaOmnibus
+                        ? theme.backgroundSelected
+                        : 'transparent',
                     borderColor: v.read ? theme.accent : theme.border,
                     opacity: pressed ? 0.7 : 1,
                   },
                 ]}
               >
                 <T size={11} weight="600" color={v.read ? theme.accentText : theme.textSecondary}>
-                  {v.read ? '✓ Read' : 'Mark read'}
+                  {v.read ? '✓ Read' : v.readViaOmnibus ? '✓ Read in omnibus' : 'Mark read'}
                 </T>
               </Pressable>
             ) : null}
@@ -368,6 +388,7 @@ export function GridLegend() {
       {item('Owned', theme.owned)}
       {item('Missing', theme.missing)}
       {item('Upcoming', theme.textSecondary, true)}
+      {item('In an omnibus you own', 'rgba(120,120,135,0.9)')}
     </View>
   );
 }
