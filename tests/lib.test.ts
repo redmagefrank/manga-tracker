@@ -1260,3 +1260,53 @@ test('milestones: tiers reached and the next target', async () => {
   assert.deepEqual([collector.level, collector.next, collector.goal], [3, 250, 'Own 250 volumes']);
   assert.deepEqual(milestoneCount(list), { earned: 13, total: 37 });
 });
+
+test('a volume from another book with the same name is dropped (Perfect World, Roses and Champagne)', async () => {
+  const { parseVolumes, strayIsbns } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const kodansha = (n: number) => ({
+    title: `Perfect World ${n}`,
+    isbn13: `97816465100${String(n).padStart(2, '0')}`,
+    publishedDate: `2021-0${Math.min(n, 9)}-01`,
+    thumbnail: `k${n}`,
+  });
+  const listings = [
+    { title: 'Perfect World, Vol. 1', isbn13: '9781642121902', publishedDate: '2018-01-01', thumbnail: 'wrong' },
+    kodansha(2),
+    kodansha(3),
+    kodansha(4),
+  ];
+  const vols = parseVolumes(listings, ['Perfect World']);
+  const one = vols.find((v) => v.number === 1)!;
+  assert.deepEqual([one.isbn, one.coverUrl, one.inferred], [null, null, true]);
+  assert.equal(vols.find((v) => v.number === 2)!.isbn, '9781646510002');
+  // Two publishers each with several volumes (a series that moved) are both kept.
+  assert.deepEqual(
+    [
+      ...strayIsbns([
+        { number: 1, isbn: '9781111111001' },
+        { number: 2, isbn: '9781111111002' },
+        { number: 3, isbn: '9782222222003' },
+        { number: 4, isbn: '9782222222004' },
+        { number: 5, isbn: '9782222222005' },
+      ]),
+    ],
+    [],
+  );
+});
+
+test('a spin-off does not take the volumes of the series it comes from (Death Note Short Stories)', async () => {
+  const { wikiTitleMatches, singleVolume } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const names = ['Death Note Short Stories', 'DEATH NOTE Tanpenshuu', 'Death Note: Short Stories'];
+  assert.equal(wikiTitleMatches('List of Death Note chapters', names), false);
+  // A subtitle that isn't a spin-off still finds the main list.
+  assert.equal(wikiTitleMatches('List of Frieren chapters', ["Frieren: Beyond Journey's End"]), true);
+  const one = singleVolume(
+    [
+      { title: 'Death Note', isbn13: '9781421501680', publishedDate: '2005-10-10' },
+      { title: 'Death Note Short Stories', isbn13: '9781974730735', publishedDate: '2022-10-04' },
+    ],
+    names,
+    true,
+  );
+  assert.equal(one?.isbn, '9781974730735');
+});

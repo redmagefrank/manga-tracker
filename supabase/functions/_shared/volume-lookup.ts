@@ -15,6 +15,7 @@ import {
   parseVolumes,
   searchNames,
   singleVolume,
+  strayIsbns,
   titleCase,
   type BookListing,
   type ParsedOmnibus,
@@ -243,13 +244,17 @@ export async function findEnglishVolumes(
     return out;
   })();
 
-  const [g, o, wiki] = await Promise.all([
+  const [g, o, wikiFound] = await Promise.all([
     google,
     openLibrary,
     publisher
       ? Promise.resolve({ volumes: [], omnibuses: [] } as Awaited<ReturnType<typeof wikipediaVolumes>>)
       : wikipediaVolumes(allNames),
   ]);
+  // A one-book series never has a numbered Wikipedia list of its own: a list with several
+  // volumes is the series it spun off from (Death Note for Death Note Short Stories).
+  const wiki =
+    options.oneVolume && wikiFound.volumes.length > 1 ? { ...wikiFound, volumes: [], omnibuses: [] } : wikiFound;
   const listings = [...g, ...o];
   const omnibuses = mergeOmnibuses(wiki.omnibuses, parseOmnibuses(listings, allNames));
   // Wikipedia shows the English release is omnibus-only: don't guess singles from stray listings.
@@ -373,6 +378,36 @@ async function saveEdition(
   return { added: inserts.length, updated };
 }
 
+async function dropStrayIsbns(db: Db, seriesId: string) {
+  const { data } = await db
+    .from('volumes')
+    .select('id, number, isbn, source, release_date')
+    .eq('series_id', seriesId)
+    .eq('edition', 'standard');
+  const rows = (data ?? []) as {
+    id: string;
+    number: number;
+    isbn: string | null;
+    source: string;
+    release_date: string | null;
+  }[];
+  const stray = strayIsbns(rows.map((r) => ({ number: r.number, isbn: r.isbn, releaseDate: r.release_date })));
+  const ids = rows.filter((r) => stray.has(r.number) && r.source !== 'manual').map((r) => r.id);
+  if (!ids.length) return;
+  await db
+    .from('volumes')
+    .update({
+      isbn: null,
+      cover_url: null,
+      cover_path: null,
+      cover_checked_at: null,
+      release_date: null,
+      date_approximate: false,
+      source: 'inferred',
+    })
+    .in('id', ids);
+}
+
 const MAX_ISBN_SEARCHES = 15; // per series per sync: keeps a sync quick and within Google's daily limit
 
 /**
@@ -423,6 +458,14 @@ export async function fillMissingIsbns(
         r.edition !== 'standard' && r.covers_from != null && r.covers_from <= n && (r.covers_to ?? r.covers_from) >= n,
     );
   const used = new Set(rows.map((r) => r.isbn).filter(Boolean));
+  // A hit that looks like another book with the same name (see strayIsbns) is skipped.
+  const stray = (hit: { number: number; isbn: string | null; releaseDate: string | null }) =>
+    strayIsbns([
+      ...singles
+        .filter((s) => s.number !== hit.number)
+        .map((s) => ({ number: s.number, isbn: s.isbn, releaseDate: s.release_date })),
+      hit,
+    ]).has(hit.number);
   const todo = singles.filter((r) => !r.isbn && r.number <= lastOut && !covered(r.number)).slice(0, MAX_ISBN_SEARCHES);
   if (!todo.length) return 0;
   const name = searchNames(names)[0];
@@ -434,7 +477,7 @@ export async function fillMissingIsbns(
     for (let r = queue.shift(); r; r = queue.shift()) {
       // Open Library first; Google only when it has nothing, to save Google's daily limit.
       const pick = (listings: BookListing[]) =>
-        parseVolumes(listings, names).find((v) => v.number === r.number && v.isbn && !used.has(v.isbn));
+        parseVolumes(listings, names).find((v) => v.number === r.number && v.isbn && !used.has(v.isbn) && !stray(v));
       let hit = pick(await fetchOpenLibrary('q', `${name} ${r.number}`, publisher).catch(() => [] as BookListing[]));
       // Some publishers number "Tokyo Aliens 09", which a search for "9" doesn't find.
       if (!hit && r.number < 10)
@@ -553,6 +596,9 @@ export async function syncEnglishVolumes(
       .neq('source', 'manual')
       .not('isbn', 'is', null);
   }
+  // ISBNs saved earlier that belong to another book with the same name: cleared, so the
+  // volume is looked up again below (and its wrong cover fetched afresh).
+  await dropStrayIsbns(db, series.id);
   // Volumes the series-wide search didn't turn up: look each one up on its own.
   const isbnsFound = await fillMissingIsbns(
     db,

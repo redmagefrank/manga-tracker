@@ -5,6 +5,13 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"right first volumes"**: Perfect World 1 and Roses and Champagne 1 showed another book's
+  cover, because a book with the same name had been taken for volume 1. Both now have the
+  right ISBNs. Lookups now skip a volume whose ISBN comes from a publisher no other volume
+  uses and whose date doesn't fit the run, and every series is checked again on next open.
+  Death Note Short Stories no longer takes the main Death Note volumes: a spin-off subtitle
+  ("Short Stories", "Side Story", "Gaiden"...) doesn't match the series it comes from, and a
+  one-book series ignores a Wikipedia list with several volumes.
 - **"usage notes"**: the app quietly notes when it's opened (at most once per half hour), when
   a series is added to a collection and when volumes are marked owned. The owner sees one row
   per person in Supabase: Table Editor, schema "admin", view usage_summary. Nothing changes

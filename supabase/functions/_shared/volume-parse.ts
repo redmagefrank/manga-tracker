@@ -47,12 +47,14 @@ function norm(s: string): string {
 
 /** Normalized series-name key used for matching listings, ignoring "The" and "(Manga)". */
 export function nameKey(s: string): string {
-  return norm(s.replace(NAME_NOISE, ' '))
-    .replace(/\bmanga$/, '')
-    .replace(/^the /, '')
-    // Brand names publishers put in front ("Disney Twisted-Wonderland", "Marvel's ...").
-    .replace(/^(?:disneys?|marvels?) (?=\S)/, '')
-    .trim();
+  return (
+    norm(s.replace(NAME_NOISE, ' '))
+      .replace(/\bmanga$/, '')
+      .replace(/^the /, '')
+      // Brand names publishers put in front ("Disney Twisted-Wonderland", "Marvel's ...").
+      .replace(/^(?:disneys?|marvels?) (?=\S)/, '')
+      .trim()
+  );
 }
 
 /**
@@ -176,6 +178,40 @@ export function isbnPublisher(isbn: string): string {
 }
 
 /**
+ * Volumes whose ISBN looks like another book with the same name. Generic names such as
+ * "Perfect World" or "Roses and Champagne" also belong to unrelated books, and a catalogue's
+ * "Volume 1" of one of those can be taken for the manga's. Such a volume:
+ * - has a publisher part used by no other volume, while one publisher has at least two;
+ * - has a main-publisher volume after it (a publisher change for the newest volumes, such as
+ *   a new 979 ISBN range, is real);
+ * - and its date doesn't fit: none, after the next volume's, or over two years before it
+ *   (older series do mix publisher parts, but their first volumes came out on schedule).
+ */
+export function strayIsbns(
+  volumes: { number: number; isbn: string | null; releaseDate?: string | null }[],
+): Set<number> {
+  const count = new Map<string, number>();
+  for (const v of volumes) if (v.isbn) count.set(isbnPublisher(v.isbn), (count.get(isbnPublisher(v.isbn)) ?? 0) + 1);
+  const top = Math.max(0, ...count.values());
+  const out = new Set<number>();
+  if (top < 2) return out;
+  const main = [...count].filter(([, n]) => n === top).map(([p]) => p);
+  const lastMain = Math.max(
+    ...volumes.filter((v) => v.isbn && main.includes(isbnPublisher(v.isbn))).map((v) => v.number),
+  );
+  const sorted = [...volumes].sort((x, y) => x.number - y.number);
+  for (const v of sorted) {
+    if (!v.isbn || count.get(isbnPublisher(v.isbn)) !== 1 || v.number >= lastMain) continue;
+    const next = sorted.find((n) => n.number > v.number && n.releaseDate)?.releaseDate;
+    const date = v.releaseDate;
+    const fits =
+      date && next && date <= next && Date.parse(next.slice(0, 7)) - Date.parse(date.slice(0, 7)) <= 2 * 366 * 864e5;
+    if (!fits) out.add(v.number);
+  }
+  return out;
+}
+
+/**
  * Keys for the series-name part of a listing title. A trailing bracket is tried without it
  * too: catalogues file some books as "Model (Model), Vol. 1 (Model)".
  */
@@ -199,8 +235,10 @@ export function singleVolume(listings: BookListing[], seriesTitles: string[], sh
   if (shortTitle)
     for (const t of seriesTitles) {
       const head = t.split(/\s*[:\u2013\u2014]\s+|\s+-\s+|:\s*/)[0];
-      // At least two words, so a bare "Dr." or "One" can't stand in for the series.
-      if (head && head !== t && head.trim().split(/\s+/).length >= 2) wanted.add(matchKey(head));
+      // At least two words, so a bare "Dr." or "One" can't stand in for the series; and not
+      // the series a spin-off comes from ("Death Note" for "Death Note: Short Stories").
+      if (head && head !== t && head.trim().split(/\s+/).length >= 2 && !SPIN_OFF_SUBTITLE.test(t.slice(head.length)))
+        wanted.add(matchKey(head));
     }
   const notVolume = editionFilter(NOT_A_VOLUME, seriesTitles);
   const special = editionFilter(SPECIAL_EDITION, seriesTitles);
@@ -325,6 +363,13 @@ export function parseVolumes(
       v.isbn = best.isbn;
       v.coverUrl = best.cover;
     }
+  }
+
+  // Another book with the same name taken for one volume: forget its ISBN, cover and date.
+  const stray = strayIsbns([...byNumber.values()].filter((v) => !fromReference.has(v.number)));
+  for (const n of stray) {
+    const v = byNumber.get(n)!;
+    Object.assign(v, { isbn: null, coverUrl: null, releaseDate: null, approximateDate: false, inferred: true });
   }
 
   const highestKnown = Math.max(0, ...byNumber.keys());
@@ -643,12 +688,21 @@ export function wikiTitleMatches(pageTitle: string, seriesTitles: string[]): boo
   return key.length >= 5 && nameHeads(seriesTitles).has(key);
 }
 
+/**
+ * A subtitle that marks a spin-off of another series ("Death Note: Short Stories"): the
+ * name before it is the other series, not this one.
+ */
+export const SPIN_OFF_SUBTITLE =
+  /\b(short stor(y|ies)|side stor(y|ies)|gaiden|spin-?off|one-?shots?|anthology|tanpen(shuu?)?|bangai(hen)?|special|extras?|prequel|sequel|another|academy|gakuen|official|guide(book)?|fan ?book|novel|picture book|chibi)\b/i;
+
 /** Keys for each name's part before a subtitle: "Frieren: Beyond Journey's End" -> "frieren". */
 function nameHeads(seriesTitles: string[]): Set<string> {
   const out = new Set<string>();
   for (const t of seriesTitles.filter(Boolean)) {
-    const head = t.split(/\s*[:\u2013\u2014]\s*|\s+-\s+|\s*\(/)[0];
-    if (head && head.trim() !== t.trim()) out.add(matchKey(head));
+    const [head] = t.split(/\s*[:\u2013\u2014]\s*|\s+-\s+|\s*\(/);
+    if (!head || head.trim() === t.trim()) continue;
+    if (SPIN_OFF_SUBTITLE.test(t.slice(head.length))) continue;
+    out.add(matchKey(head));
   }
   return out;
 }
