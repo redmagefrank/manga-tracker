@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"share wishlist"**: Share my wishlist on the Wishlist page sends a text list through the
+  phone's share menu: the series you want to start (with notes) and the volumes missing from
+  series you collect.
 - **"reading progress"**: a Reading card on each series page shows how many owned volumes
   you've read, with a one-tap "Finished Vol. N" and "Read up to…" (tap the last volume you've
   read to mark everything before it). Series cards on My Manga get a thin reading bar and a
