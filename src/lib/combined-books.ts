@@ -9,6 +9,30 @@ export const COMBINED_BOOKS: Record<number, CombinedBook[]> = {
   30074: [{ from: 15, to: 17 }],
 };
 
+/**
+ * Turns each such book into an ordinary single numbered by its first volume (it keeps its
+ * covers_from/to, so it can be labelled "Vol. 15–17"), and drops the empty singles it holds.
+ */
+export function withCombinedBooks<
+  V extends {
+    edition: string;
+    number: number;
+    covers_from: number | null;
+    covers_to: number | null;
+    source: string | null;
+  },
+>(anilistId: number | null | undefined, volumes: V[]): V[] {
+  let out = volumes;
+  for (const { from, to } of combinedBooks(anilistId)) {
+    const book = out.find((v) => v.edition !== 'standard' && v.covers_from === from && v.covers_to === to);
+    if (!book) continue;
+    out = out
+      .filter((v) => !(v.edition === 'standard' && v.number >= from && v.number <= to && v.source !== 'manual'))
+      .map((v) => (v === book ? { ...v, edition: 'standard', number: from } : v));
+  }
+  return out;
+}
+
 export function combinedBooks(anilistId: number | null | undefined): CombinedBook[] {
   return anilistId != null ? (COMBINED_BOOKS[anilistId] ?? []) : [];
 }

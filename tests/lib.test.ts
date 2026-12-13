@@ -1004,3 +1004,25 @@ test('the spreadsheet export has one row per volume with what you own', async ()
   assert.equal(lines[3], '"Zeta, ""the"" series",Ongoing,Standard,2,,2020-02-01,Missing (gap),,');
   assert.equal(lines[5], '"Zeta, ""the"" series",Ongoing,Standard,4,,2099-01-01,Not out yet,,');
 });
+
+test('Air Gear 15/16/17: one book among the singles, in place of vols. 15-17', async () => {
+  const { withCombinedBooks } = await import('../src/lib/combined-books.ts');
+  const v = (number: number, edition = 'standard', from: number | null = null, to: number | null = null) => ({
+    number,
+    edition,
+    covers_from: from,
+    covers_to: to,
+    source: 'imported',
+  });
+  const out = withCombinedBooks(30074, [v(14), v(15), v(16), v(17), v(18), v(1, 'omnibus', 15, 17)]);
+  assert.deepEqual(
+    out.map((x) => [x.edition, x.number, x.covers_from]),
+    [
+      ['standard', 14, null],
+      ['standard', 18, null],
+      ['standard', 15, 15],
+    ],
+  );
+  // Any other series is left alone.
+  assert.equal(withCombinedBooks(1, [v(15), v(1, 'omnibus', 15, 17)]).length, 2);
+});

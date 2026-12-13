@@ -4,6 +4,7 @@
 import type { AniListManga } from './anilist';
 import { displayTitle } from './anilist';
 import { buildTitleEntries, titleKeys } from './titles';
+import { withCombinedBooks } from './combined-books';
 import { supabase } from './supabase';
 import { titleCase } from '@shared/volume-parse.ts';
 
@@ -386,7 +387,10 @@ export async function loadLibrary(): Promise<LibraryEntry[]> {
 
   return follows.map((f) => ({
     ...f,
-    volumes: withoutHollowSingles(volumes.filter((v) => v.series_id === f.series_id)),
+    volumes: withCombinedBooks(
+      f.series.anilist_id,
+      withoutHollowSingles(volumes.filter((v) => v.series_id === f.series_id)),
+    ),
   }));
 }
 
@@ -408,7 +412,10 @@ export async function loadSeries(seriesId: string): Promise<SeriesDetail> {
   return {
     series: check(series) as Series,
     follow: check(follow) as UserSeries | null,
-    volumes: withoutHollowSingles(check(volumes) as unknown as Volume[]),
+    volumes: withCombinedBooks(
+      (check(series) as Series).anilist_id,
+      withoutHollowSingles(check(volumes) as unknown as Volume[]),
+    ),
     titles: [...new Set((check(titles) as { title: string }[]).map((t) => t.title))],
   };
 }
