@@ -1,12 +1,13 @@
 import { Link } from 'expo-router';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 
 import { toVolumeInputs } from '@/components/series-card';
-import { Card, ErrorText, Screen, T } from '@/components/ui';
+import { Card, ErrorText, Field, Screen, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { classifyVolumes, EDITION_LABEL, isCollected, todayIso, type VolumeView } from '@/lib/collection';
+import { normalizeTitle } from '@/lib/titles';
 import { useLibrary } from '@/lib/use-library';
 
 /**
@@ -23,6 +24,7 @@ function listLabel(vols: VolumeView[]): string {
 export default function Missing() {
   const theme = useTheme();
   const { library, error } = useLibrary();
+  const [query, setQuery] = useState('');
 
   const rows = useMemo(() => {
     if (!library) return [];
@@ -39,13 +41,20 @@ export default function Missing() {
         };
       })
       .filter((r) => r.gaps.length + r.newer.length > 0)
-      .sort(
-        (a, b) =>
-          b.gaps.length - a.gaps.length || a.entry.series.title_display.localeCompare(b.entry.series.title_display),
-      );
+      .sort((a, b) => a.entry.series.title_display.localeCompare(b.entry.series.title_display));
   }, [library]);
 
   const total = rows.reduce((s, r) => s + r.gaps.length + r.newer.length, 0);
+
+  const shown = useMemo(() => {
+    const q = normalizeTitle(query);
+    if (!q) return rows;
+    return rows.filter(({ entry: { series: s } }) =>
+      [s.title_display, s.title_romaji, s.title_english, s.title_native].some(
+        (n) => n && normalizeTitle(n).includes(q),
+      ),
+    );
+  }, [rows, query]);
 
   return (
     <Screen>
@@ -58,7 +67,11 @@ export default function Missing() {
             : `${total} volumes missing across ${rows.length} series.`}
         </T>
       ) : null}
-      {rows.map(({ entry, gaps, newer }) => (
+      {rows.length ? (
+        <Field placeholder="Search titles: English, romaji or Japanese" value={query} onChangeText={setQuery} />
+      ) : null}
+      {query && rows.length && !shown.length ? <T secondary>No missing volumes in series matching that.</T> : null}
+      {shown.map(({ entry, gaps, newer }) => (
         <Link key={entry.series_id} href={{ pathname: '/series/[id]', params: { id: entry.series_id } }} asChild>
           <Pressable>
             <Card>
