@@ -34,10 +34,11 @@ changes that ship over the air.
      to search by hand.
   5. Preview screenshots first, then ship, then rebuild and install, then try on a few books.
 
-## UI visual overhaul (after the features are done)
-Make the whole app more visually appealing once the functionality is settled: a consistent
-look across My Manga, series pages, stats and the menus. Also revisit how new volumes and
-updates are shown, and any screens that feel clunky in day-to-day use.
+## UI visual overhaul: next steps
+Night Market (dark theme, Bebas Neue and Space Grotesk, bottom tabs, More tab, NEW badges) is
+built. Later: restyle the remaining pages in the same look (Missing volumes, Recommendations,
+Needs attention, Account settings, Report a bug, sign-in), an optional light mode, and
+fixes and tweaks from day-to-day use.
 
 ## Feature ideas
 - Release calendar with preorder reminders
@@ -46,7 +47,7 @@ updates are shown, and any screens that feel clunky in day-to-day use.
 - Special edition tracking
 
 ## More collection stats
-Collection stats v1 is built (totals, unread backlog, closest to complete, biggest gaps,
+Collection stats v1 is built (totals, unread backlog, closest to complete, most missing,
 upcoming by month). Later:
 - Top series and a split by publisher
 - A year-in-review card

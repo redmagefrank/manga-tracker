@@ -5,6 +5,16 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"night market"**: a new look for the whole app. It's dark, with tall headings (Bebas
+  Neue) and a new text font (Space Grotesk).
+  - Tabs along the bottom: Library, Wishlist, Add (opens Add a series), Stats and More. More
+    holds Missing volumes, Recommendations and Needs attention, and the buttons stacked on My
+    Manga are gone. ☰ keeps Account settings, Report a bug, the version and Sign out.
+  - My Manga: ⌕ opens the title filter.
+  - Stats, Wishlist, Add a series and the series page use the new cards, colours and pills.
+  - "Missing" everywhere: no separate "gap in shelf" wording or colour.
+  - A gold NEW badge on a series whose newest volume came out in the last 14 days and isn't
+    owned yet. There's a filter for these, and the Next release sort lists them first.
 - **"wallflower 22-24"**: The Wallflower's vols. 22–24, printed in English as one book, show
   as a single "Vol. 22–24" between 21 and 25, like Air Gear 15–17; owning or reading it covers
   all three.
