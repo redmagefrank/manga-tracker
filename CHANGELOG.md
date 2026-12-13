@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"cover zoom"**: press and hold a volume's cover to see it large, at its own shape (never
+  stretched or cropped), with Fix this cover underneath. A volume with no cover still opens the
+  fix sheet.
 - **"official covers"**: some volumes lost their saved cover today and picked up an Open
   Library photo instead (sometimes a reader's snapshot with a sticker on it). A refresh that
   filled in a missing cover link was throwing the saved cover away; now only an ISBN change or

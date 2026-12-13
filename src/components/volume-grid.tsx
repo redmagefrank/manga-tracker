@@ -1,8 +1,8 @@
 import { Image } from 'expo-image';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
-import { T } from '@/components/ui';
+import { Button, T } from '@/components/ui';
 import { coverSource, isPlaceholderCover, needsFullSizeDecode } from '@/lib/covers';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -51,7 +51,10 @@ function VolumeCover({
   dim,
   onWhy,
   onStatus,
+  onShown,
 }: {
+  /** Receives the picture now showing (null while none is). */
+  onShown?: (src: string | null) => void;
   /** Receives what the cover is doing (source, load result), shown on a long press. */
   onStatus?: (lines: string[]) => void;
   /** Opens the fix sheet with the reasons each source was skipped. */
@@ -86,6 +89,9 @@ function VolumeCover({
     }, 10000);
     return () => clearTimeout(t);
   }, [src, shown]);
+  useEffect(() => {
+    onShown?.(shown && shown === src ? shown : null);
+  }, [onShown, shown, src]);
   useEffect(() => {
     onStatus?.([
       src
@@ -151,8 +157,11 @@ export function VolumeGrid({
   onFixCover?: (v: GridVolume, reasons: string[]) => void;
 }) {
   const theme = useTheme();
-  // What each cover is doing, for the long-press details.
+  // What each cover is doing, for the fix sheet's details.
   const status = useRef(new Map<string, string[]>());
+  // The picture each cover is showing, for the larger view on a long press.
+  const showing = useRef(new Map<string, string | null>());
+  const [viewing, setViewing] = useState<{ volume: GridVolume; src: string } | null>(null);
 
   return (
     <View style={styles.grid}>
@@ -182,8 +191,12 @@ export function VolumeGrid({
                     : 'Adds it to your collection'
               }
               onPress={() => onPressCover(v)}
-              // Long press: show what this cover loaded and let you fix it.
-              onLongPress={onFixCover ? () => onFixCover(v, status.current.get(v.id) ?? []) : undefined}
+              // Long press: the cover larger (with a way to fix it), or the fix sheet when there's none.
+              onLongPress={() => {
+                const src = showing.current.get(v.id);
+                if (src) setViewing({ volume: v, src });
+                else onFixCover?.(v, status.current.get(v.id) ?? []);
+              }}
               style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
                 opacity: pressed ? 0.7 : 1,
                 transform: [{ scale: hovered ? 1.03 : 1 }],
@@ -208,6 +221,7 @@ export function VolumeGrid({
                   dim={v.state !== 'owned'}
                   onWhy={onFixCover ? (reasons) => onFixCover(v, reasons) : undefined}
                   onStatus={(lines) => status.current.set(v.id, lines)}
+                  onShown={(src) => showing.current.set(v.id, src)}
                 />
                 {/* Owned check, top left */}
                 {v.state === 'owned' ? (
@@ -260,7 +274,72 @@ export function VolumeGrid({
           </View>
         );
       })}
+      <CoverViewer
+        viewing={viewing}
+        onClose={() => setViewing(null)}
+        onFix={
+          onFixCover && viewing
+            ? () => {
+                const v = viewing.volume;
+                setViewing(null);
+                onFixCover(v, status.current.get(v.id) ?? []);
+              }
+            : undefined
+        }
+      />
     </View>
+  );
+}
+
+/**
+ * A volume's cover shown large over the page. The picture keeps its own shape ("contain"),
+ * so it's never stretched or cropped, whatever its size.
+ */
+function CoverViewer({
+  viewing,
+  onClose,
+  onFix,
+}: {
+  viewing: { volume: GridVolume; src: string } | null;
+  onClose: () => void;
+  onFix?: () => void;
+}) {
+  const { width, height } = useWindowDimensions();
+  const boxWidth = Math.min(width * 0.86, scale(440));
+  const boxHeight = Math.min(height * 0.68, boxWidth * 1.5);
+  return (
+    <Modal visible={Boolean(viewing)} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable
+        onPress={onClose}
+        accessibilityLabel="Close"
+        style={{
+          flex: 1,
+          backgroundColor: 'rgba(5,5,8,0.97)',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: scale(Spacing.three),
+        }}
+      >
+        {viewing ? (
+          <>
+            <Image
+              source={coverSource(viewing.src)}
+              style={{ width: boxWidth, height: boxHeight }}
+              contentFit="contain"
+              transition={150}
+              accessibilityLabel={`${viewing.volume.label} cover`}
+            />
+            <T display size={28} color="#fff">
+              {viewing.volume.label}
+            </T>
+            <View style={{ flexDirection: 'row', gap: scale(Spacing.two) }}>
+              {onFix ? <Button small kind="secondary" label="Fix this cover" onPress={onFix} /> : null}
+              <Button small label="Close" onPress={onClose} />
+            </View>
+          </>
+        ) : null}
+      </Pressable>
+    </Modal>
   );
 }
 

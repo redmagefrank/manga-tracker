@@ -445,7 +445,8 @@ export default function SeriesScreen() {
               {grid.length ? (
                 <>
                   <T size={13} secondary>
-                    Click a cover to add it to or remove it from your collection. Upcoming volumes toggle Preordered.
+                    Tap a cover to add it to or remove it from your collection (upcoming ones toggle Preordered). Press
+                    and hold to see it larger.
                   </T>
                   <VolumeGrid
                     volumes={grid}
