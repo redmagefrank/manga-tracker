@@ -4,18 +4,20 @@ import { ActivityIndicator, FlatList, Platform, Pressable, useWindowDimensions, 
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppMenu } from '@/components/app-menu';
+import { FilterButton } from '@/components/filter-sheet';
 import { SeriesCard, toVolumeInputs } from '@/components/series-card';
-import { Button, Chip, ErrorText, Field, T } from '@/components/ui';
+import { Button, ErrorText, Field, T } from '@/components/ui';
 import { MaxContentWidth, scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { matchesStatus, seriesTotals, shelfBadge, STATUS_FILTERS, todayIso, type StatusFilter } from '@/lib/collection';
-import { wishlistCount, type LibraryEntry } from '@/lib/data';
+import { userVolume, wishlistCount, type LibraryEntry } from '@/lib/data';
 import { usePushNotifications } from '@/lib/push';
 import { normalizeTitle } from '@/lib/titles';
 import { useLibrary } from '@/lib/use-library';
 
 type Filter = 'all' | 'missing' | 'caught-up' | 'complete';
-type Sort = 'recent' | 'title' | 'missing' | 'next';
+type Sort = 'recent' | 'added' | 'title' | 'missing' | 'fewest' | 'next' | 'volumes';
+type Extra = 'preorders' | 'unread' | 'soon';
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: 'all', label: 'All' },
@@ -25,11 +27,23 @@ const FILTERS: { key: Filter; label: string }[] = [
 ];
 
 const SORTS: { key: Sort; label: string }[] = [
-  { key: 'recent', label: 'Recent' },
-  { key: 'title', label: 'Title' },
+  { key: 'recent', label: 'Recently changed' },
+  { key: 'added', label: 'Recently added' },
+  { key: 'title', label: 'Title (A to Z)' },
   { key: 'missing', label: 'Most missing' },
+  { key: 'fewest', label: 'Fewest missing' },
   { key: 'next', label: 'Next release' },
+  { key: 'volumes', label: 'Most volumes' },
 ];
+
+const EXTRAS: { key: Extra; label: string }[] = [
+  { key: 'preorders', label: 'Has pre-orders' },
+  { key: 'unread', label: 'Has unread volumes' },
+  { key: 'soon', label: 'Next volume within 30 days' },
+];
+
+/** Today plus 30 days, as YYYY-MM-DD. */
+const in30Days = () => new Date(Date.now() + 30 * 86400e3).toISOString().slice(0, 10);
 
 export default function Library() {
   const theme = useTheme();
@@ -37,7 +51,15 @@ export default function Library() {
   const [filter, setFilter] = useState<Filter>('all');
   const [status, setStatus] = useState<StatusFilter>('any');
   const [sort, setSort] = useState<Sort>('recent');
+  const [genre, setGenre] = useState<string>('any');
+  const [extras, setExtras] = useState<Extra[]>([]);
   const [query, setQuery] = useState('');
+  const toggleExtra = (k: Extra) => setExtras((x) => (x.includes(k) ? x.filter((y) => y !== k) : [...x, k]));
+  const genres = useMemo(
+    () => [...new Set((library ?? []).flatMap((e) => e.series.genres ?? []))].sort((a, b) => a.localeCompare(b)),
+    [library],
+  );
+  const activeFilters = Number(filter !== 'all') + Number(status !== 'any') + Number(genre !== 'any') + extras.length;
   const { width } = useWindowDimensions();
   const push = usePushNotifications(true);
   const [wishCount, setWishCount] = useState(0);
@@ -66,6 +88,14 @@ export default function Library() {
         if (!names.some((n) => n && normalizeTitle(n).includes(q))) return false;
       }
       if (!matchesStatus(e.series.status, status)) return false;
+      if (genre !== 'any' && !(e.series.genres ?? []).includes(genre)) return false;
+      const mine = e.volumes.map(userVolume);
+      if (extras.includes('preorders') && !mine.some((u) => u.preordered && !u.owned)) return false;
+      if (extras.includes('unread') && !mine.some((u) => u.owned && !u.read)) return false;
+      if (extras.includes('soon')) {
+        const d = t.nextVolume?.releaseDate;
+        if (!d || d > in30Days()) return false;
+      }
       switch (filter) {
         case 'missing':
           return t.missingCount > 0;
@@ -79,7 +109,12 @@ export default function Library() {
     };
     const list = withTotals.filter(matches);
     if (sort === 'title') list.sort((a, b) => a.e.series.title_display.localeCompare(b.e.series.title_display));
+    const byTitle = (a: (typeof list)[number], b: (typeof list)[number]) =>
+      a.e.series.title_display.localeCompare(b.e.series.title_display);
     if (sort === 'missing') list.sort((a, b) => b.t.missingCount - a.t.missingCount || b.t.gapCount - a.t.gapCount);
+    if (sort === 'fewest') list.sort((a, b) => a.t.missingCount - b.t.missingCount || byTitle(a, b));
+    if (sort === 'volumes') list.sort((a, b) => b.t.releasedCount - a.t.releasedCount || byTitle(a, b));
+    if (sort === 'added') list.sort((a, b) => (b.e.added_at ?? '').localeCompare(a.e.added_at ?? ''));
     // Soonest dated next volume first; series with nothing dated coming last, by title.
     if (sort === 'next') {
       const next = (x: (typeof list)[number]) => x.t.nextVolume?.releaseDate ?? '9999';
@@ -88,7 +123,7 @@ export default function Library() {
       );
     }
     return list.map((x) => x.e);
-  }, [library, filter, status, sort, query]);
+  }, [library, filter, status, sort, query, genre, extras]);
 
   const totalMissing = useMemo(() => {
     if (!library) return 0;
@@ -184,27 +219,55 @@ export default function Library() {
               onChangeText={setQuery}
             />
 
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
-              {FILTERS.map((f) => (
-                <Chip key={f.key} label={f.label} selected={filter === f.key} onPress={() => setFilter(f.key)} />
-              ))}
-            </View>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, alignItems: 'center' }}>
-              <T size={13} secondary>
-                Status
-              </T>
-              {STATUS_FILTERS.map((f) => (
-                <Chip key={f.key} label={f.label} selected={status === f.key} onPress={() => setStatus(f.key)} />
-              ))}
-            </View>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, alignItems: 'center' }}>
-              <T size={13} secondary>
-                Sort
-              </T>
-              {SORTS.map((s) => (
-                <Chip key={s.key} label={s.label} selected={sort === s.key} onPress={() => setSort(s.key)} />
-              ))}
-            </View>
+            <FilterButton
+              activeCount={activeFilters}
+              summary={`Sorted by ${SORTS.find((x) => x.key === sort)?.label.toLowerCase()}${
+                library ? ` · ${shown.length} of ${library.length} series` : ''
+              }`}
+              onReset={() => {
+                setFilter('all');
+                setStatus('any');
+                setGenre('any');
+                setExtras([]);
+                setSort('recent');
+              }}
+              sections={[
+                {
+                  title: 'Show',
+                  options: FILTERS,
+                  selected: [filter],
+                  onPress: (k) => setFilter(k as Filter),
+                },
+                {
+                  title: 'Publication status',
+                  options: STATUS_FILTERS,
+                  selected: [status],
+                  onPress: (k) => setStatus(k as StatusFilter),
+                },
+                {
+                  title: 'Only series that',
+                  options: EXTRAS,
+                  selected: extras,
+                  onPress: (k) => toggleExtra(k as Extra),
+                },
+                ...(genres.length
+                  ? [
+                      {
+                        title: 'Genre',
+                        options: [{ key: 'any', label: 'Any' }, ...genres.map((g) => ({ key: g, label: g }))],
+                        selected: [genre],
+                        onPress: setGenre,
+                      },
+                    ]
+                  : []),
+                {
+                  title: 'Sort by',
+                  options: SORTS,
+                  selected: [sort],
+                  onPress: (k) => setSort(k as Sort),
+                },
+              ]}
+            />
 
             <ErrorText error={error} />
             {!library && !error ? <ActivityIndicator /> : null}

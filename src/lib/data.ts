@@ -26,6 +26,8 @@ export type Series = {
   format: string | null;
   country: string | null;
   publisher_en?: string | null;
+  /** AniList genres, for the genre filter (filled in by the server for older series). */
+  genres?: string[] | null;
   /** What the weekly health check couldn't fix ("No book found for vol. 3"); [] when fine. */
   health_problems?: string[] | null;
   health_requested_at?: string | null;
@@ -55,6 +57,7 @@ export type UserSeries = {
   notes: string | null;
   /** On the wishlist: wanted, not collected yet. Kept out of My Manga, Missing volumes and stats. */
   wishlist: boolean;
+  added_at?: string;
 };
 
 export type UserVolume = { owned: boolean; read: boolean; wishlist: boolean; preordered: boolean };
@@ -195,6 +198,7 @@ export async function addSeriesFromAniList(
           status: m.status,
           format: m.format,
           country: m.countryOfOrigin,
+          genres: m.genres ?? null,
         })
         .select('id')
         .single(),
@@ -387,7 +391,7 @@ export function libraryMatches(library: LibraryEntry[], m: AniListManga): Librar
 const VOLUME_PAGE = 1000;
 
 const FOLLOW_COLUMNS =
-  'series_id, reading_status, read_source, read_url, current_chapter, collects_physical, alerts_enabled, notes, wishlist';
+  'series_id, reading_status, read_source, read_url, current_chapter, collects_physical, alerts_enabled, notes, wishlist, added_at';
 
 /** The series being collected (My Manga). */
 export function loadLibrary(): Promise<LibraryEntry[]> {

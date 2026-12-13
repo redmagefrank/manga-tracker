@@ -881,21 +881,27 @@ async function refreshStatuses(db: Client, dry: boolean, summary: Summary) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({
-      query: 'query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: MANGA) { id status(version: 2) } } }',
+      query:
+        'query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: MANGA) { id status(version: 2) genres } } }',
       variables: { ids: rows.map((r) => r.anilist_id) },
     }),
   }).catch(() => null);
   if (!res?.ok) return void (summary.statuses = `AniList unavailable (${res?.status ?? 'no answer'})`);
   const json = await res.json();
-  const statusOf = new Map(
-    ((json.data?.Page?.media ?? []) as { id: number; status: string | null }[]).map((m) => [m.id, m.status]),
-  );
+  const media = (json.data?.Page?.media ?? []) as { id: number; status: string | null; genres?: string[] }[];
+  const statusOf = new Map(media.map((m) => [m.id, m.status]));
+  const genresOf = new Map(media.map((m) => [m.id, m.genres ?? null]));
   const now = new Date().toISOString();
   const changed: Record<string, string> = {};
   for (const r of rows) {
     const status = statusOf.get(r.anilist_id) ?? r.status;
     if (status !== r.status) changed[r.id] = `${r.status} → ${status}`;
-    if (!dry) await db.from('series').update({ status, status_checked_at: now }).eq('id', r.id);
+    const genres = genresOf.get(r.anilist_id);
+    if (!dry)
+      await db
+        .from('series')
+        .update({ status, status_checked_at: now, ...(genres ? { genres } : {}) })
+        .eq('id', r.id);
   }
   summary.statuses = { checked: rows.length, changed: Object.keys(changed).length };
 }

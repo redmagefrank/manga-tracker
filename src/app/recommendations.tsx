@@ -3,7 +3,8 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 
-import { Button, Card, Chip, ErrorText, Screen, T } from '@/components/ui';
+import { FilterButton } from '@/components/filter-sheet';
+import { Button, Card, ErrorText, Screen, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { displayTitle, recommendationsFor } from '@/lib/anilist';
@@ -45,7 +46,21 @@ export default function Recommendations() {
   const [wished, setWished] = useState<Set<number>>(new Set());
   const [english, setEnglish] = useState<Map<number, number>>(new Map());
   const [status, setStatus] = useState<StatusFilter>('any');
-  const shown = recs?.filter((r) => matchesStatus(r.media.status, status)) ?? null;
+  const [genre, setGenre] = useState('any');
+  const [sort, setSort] = useState<'best' | 'volumes' | 'title'>('best');
+  const recGenres = [...new Set((recs ?? []).flatMap((r) => r.media.genres ?? []))].sort((a, b) => a.localeCompare(b));
+  const volumesOf = (r: Recommendation) => r.media.volumes ?? english.get(r.media.id) ?? 0;
+  const shown =
+    recs
+      ?.filter((r) => matchesStatus(r.media.status, status))
+      .filter((r) => genre === 'any' || (r.media.genres ?? []).includes(genre))
+      .sort((a, b) =>
+        sort === 'volumes'
+          ? volumesOf(b) - volumesOf(a)
+          : sort === 'title'
+            ? displayTitle(a.media).localeCompare(displayTitle(b.media))
+            : 0,
+      ) ?? null;
 
   useEffect(() => {
     let cancelled = false;
@@ -119,19 +134,44 @@ export default function Recommendations() {
         </Card>
       ) : null}
       {recs?.length ? (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, alignItems: 'center' }}>
-          <T size={13} secondary>
-            Status
-          </T>
-          {STATUS_FILTERS.map((f) => (
-            <Chip key={f.key} label={f.label} selected={status === f.key} onPress={() => setStatus(f.key)} />
-          ))}
-        </View>
+        <FilterButton
+          activeCount={Number(status !== 'any') + Number(genre !== 'any')}
+          summary={`Sorted by ${sort === 'best' ? 'best match' : sort === 'volumes' ? 'most volumes' : 'title (A to Z)'}`}
+          onReset={() => {
+            setStatus('any');
+            setGenre('any');
+            setSort('best');
+          }}
+          sections={[
+            {
+              title: 'Publication status',
+              options: STATUS_FILTERS,
+              selected: [status],
+              onPress: (k) => setStatus(k as StatusFilter),
+            },
+            {
+              title: 'Genre',
+              options: [{ key: 'any', label: 'Any' }, ...recGenres.map((g) => ({ key: g, label: g }))],
+              selected: [genre],
+              onPress: setGenre,
+            },
+            {
+              title: 'Sort by',
+              options: [
+                { key: 'best', label: 'Best match' },
+                { key: 'volumes', label: 'Most volumes' },
+                { key: 'title', label: 'Title (A to Z)' },
+              ],
+              selected: [sort],
+              onPress: (k) => setSort(k as 'best' | 'volumes' | 'title'),
+            },
+          ]}
+        />
       ) : null}
       {recs && !recs.length ? (
         <T secondary>No recommendations yet. Add a few series you collect and check back.</T>
       ) : null}
-      {recs?.length && shown && !shown.length ? <T secondary>None with that status.</T> : null}
+      {recs?.length && shown && !shown.length ? <T secondary>None match these filters.</T> : null}
       {shown?.map((r) => (
         <Card key={r.media.id} style={{ flexDirection: 'row', gap: Spacing.three }}>
           <View

@@ -19,6 +19,7 @@ export type AniListManga = {
   externalLinks?: { language: string | null }[] | null;
   isAdult?: boolean | null;
   popularity?: number | null;
+  genres?: string[] | null;
 };
 
 const FIELDS = `
@@ -35,6 +36,7 @@ const FIELDS = `
   externalLinks { language }
   isAdult
   popularity
+  genres
 `;
 
 async function query<T>(q: string, variables: Record<string, unknown>): Promise<T> {
@@ -111,9 +113,7 @@ export function displayTitle(m: Pick<AniListManga, 'title'>): string {
  * For the series with these AniList ids: their genres and the series AniList readers
  * recommend for them (top 10 each). Asked 50 at a time.
  */
-export async function recommendationsFor(
-  ids: number[],
-): Promise<
+export async function recommendationsFor(ids: number[]): Promise<
   {
     id: number;
     genres: string[];

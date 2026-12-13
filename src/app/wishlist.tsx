@@ -4,7 +4,8 @@ import { ActivityIndicator, Pressable, View } from 'react-native';
 
 import { SeriesCover } from '@/components/series-cover';
 import { toVolumeInputs } from '@/components/series-card';
-import { Button, Card, Chip, ErrorText, Field, Screen, T } from '@/components/ui';
+import { FilterButton } from '@/components/filter-sheet';
+import { Button, Card, ErrorText, Field, Screen, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
@@ -19,12 +20,16 @@ import {
 import { seriesCoverSources } from '@/lib/covers';
 import { loadWishlist, removeFromLibrary, startCollecting, updateFollow, type LibraryEntry } from '@/lib/data';
 
-type Sort = 'recent' | 'title' | 'next';
+type Sort = 'recent' | 'title' | 'next' | 'volumes';
 const SORTS: { key: Sort; label: string }[] = [
-  { key: 'recent', label: 'Recent' },
-  { key: 'title', label: 'Title' },
+  { key: 'recent', label: 'Recently added' },
+  { key: 'title', label: 'Title (A to Z)' },
   { key: 'next', label: 'Next release' },
+  { key: 'volumes', label: 'Most volumes' },
 ];
+
+/** Today plus 30 days, as YYYY-MM-DD. */
+const in30Days = () => new Date(Date.now() + 30 * 86400e3).toISOString().slice(0, 10);
 
 const STATUS_COLOR: Record<string, string> = { FINISHED: '#15803D', RELEASING: '#2563EB', HIATUS: '#B45309' };
 
@@ -34,6 +39,12 @@ export default function Wishlist() {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<StatusFilter>('any');
   const [sort, setSort] = useState<Sort>('recent');
+  const [genre, setGenre] = useState('any');
+  const [soon, setSoon] = useState(false);
+  const genres = useMemo(
+    () => [...new Set((items ?? []).flatMap((e) => e.series.genres ?? []))].sort((a, b) => a.localeCompare(b)),
+    [items],
+  );
 
   const reload = useCallback(async () => {
     try {
@@ -53,8 +64,11 @@ export default function Wishlist() {
     const today = todayIso();
     const list = (items ?? [])
       .filter((e) => matchesStatus(e.series.status, status))
-      .map((e) => ({ e, t: seriesTotals(toVolumeInputs(e), today) }));
+      .filter((e) => genre === 'any' || (e.series.genres ?? []).includes(genre))
+      .map((e) => ({ e, t: seriesTotals(toVolumeInputs(e), today) }))
+      .filter(({ t }) => !soon || (t.nextVolume?.releaseDate ?? '9999') <= in30Days());
     if (sort === 'title') list.sort((a, b) => a.e.series.title_display.localeCompare(b.e.series.title_display));
+    if (sort === 'volumes') list.sort((a, b) => b.t.releasedCount - a.t.releasedCount);
     if (sort === 'next') {
       const next = (x: (typeof list)[number]) => x.t.nextVolume?.releaseDate ?? '9999';
       list.sort(
@@ -62,7 +76,7 @@ export default function Wishlist() {
       );
     }
     return list;
-  }, [items, status, sort]);
+  }, [items, status, sort, genre, soon]);
 
   return (
     <Screen>
@@ -80,22 +94,41 @@ export default function Wishlist() {
             Series you want but haven&apos;t started. They don&apos;t count toward My Manga, Missing volumes or your
             stats until you start collecting.
           </T>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, alignItems: 'center' }}>
-            <T size={13} secondary>
-              Status
-            </T>
-            {STATUS_FILTERS.map((f) => (
-              <Chip key={f.key} label={f.label} selected={status === f.key} onPress={() => setStatus(f.key)} />
-            ))}
-          </View>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, alignItems: 'center' }}>
-            <T size={13} secondary>
-              Sort
-            </T>
-            {SORTS.map((s) => (
-              <Chip key={s.key} label={s.label} selected={sort === s.key} onPress={() => setSort(s.key)} />
-            ))}
-          </View>
+          <FilterButton
+            activeCount={Number(status !== 'any') + Number(genre !== 'any') + Number(soon)}
+            summary={`Sorted by ${SORTS.find((x) => x.key === sort)?.label.toLowerCase()}`}
+            onReset={() => {
+              setStatus('any');
+              setGenre('any');
+              setSoon(false);
+              setSort('recent');
+            }}
+            sections={[
+              {
+                title: 'Publication status',
+                options: STATUS_FILTERS,
+                selected: [status],
+                onPress: (k) => setStatus(k as StatusFilter),
+              },
+              {
+                title: 'Only series that',
+                options: [{ key: 'soon', label: 'Next volume within 30 days' }],
+                selected: soon ? ['soon'] : [],
+                onPress: () => setSoon((x) => !x),
+              },
+              ...(genres.length
+                ? [
+                    {
+                      title: 'Genre',
+                      options: [{ key: 'any', label: 'Any' }, ...genres.map((g) => ({ key: g, label: g }))],
+                      selected: [genre],
+                      onPress: setGenre,
+                    },
+                  ]
+                : []),
+              { title: 'Sort by', options: SORTS, selected: [sort], onPress: (k) => setSort(k as Sort) },
+            ]}
+          />
           {!shown.length ? <T secondary>None with that status.</T> : null}
         </>
       ) : null}
