@@ -783,6 +783,71 @@ async function refreshStatuses(db: Client, dry: boolean, summary: Summary) {
   summary.statuses = { checked: rows.length, changed: Object.keys(changed).length };
 }
 
+const TITLE_PAGES = 200; // 50 titles a page: the 10,000 most popular manga
+const TITLE_PAGES_PER_RUN = 20;
+const TITLE_PASS_DAYS = 7;
+
+/**
+ * Fills the title index used by the search's suggestions: AniList's most popular manga,
+ * a few pages per hourly run, starting a fresh pass once a week so new series join it.
+ */
+async function refreshTitleIndex(db: Client, dry: boolean, summary: Summary, pages = TITLE_PAGES_PER_RUN) {
+  const { data: state, error } = await db.from('title_index_state').select('next_page, pass_started_at').eq('id', 1).maybeSingle();
+  // Before the migration that adds the index: skip quietly.
+  if (error || !state) return void (summary.titles = `skipped: ${error?.message ?? 'no state row'}`);
+  let page = state.next_page as number;
+  let passStarted = state.pass_started_at as string;
+  if (page > TITLE_PAGES) {
+    if (Date.now() - Date.parse(passStarted) < TITLE_PASS_DAYS * 86400e3) return void (summary.titles = { pages: 0 });
+    page = 1;
+    passStarted = new Date().toISOString();
+  }
+  let saved = 0;
+  let fetched = 0;
+  while (fetched < pages && page <= TITLE_PAGES) {
+    const res = await fetch('https://graphql.anilist.co', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        query: `query ($page: Int) { Page(page: $page, perPage: 50) { pageInfo { hasNextPage }
+          media(type: MANGA, format_in: [MANGA, ONE_SHOT], sort: POPULARITY_DESC) {
+            id popularity isAdult title { english romaji } } } }`,
+        variables: { page },
+      }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      summary.titles_error = `AniList unavailable (${res?.status ?? 'no answer'})`;
+      break;
+    }
+    const json = await res.json();
+    const media = (json.data?.Page?.media ?? []) as {
+      id: number;
+      popularity: number | null;
+      isAdult: boolean | null;
+      title: { english: string | null; romaji: string | null };
+    }[];
+    const now = new Date().toISOString();
+    const rows = media.map((m) => ({
+      anilist_id: m.id,
+      title_english: m.title.english,
+      title_romaji: m.title.romaji,
+      popularity: m.popularity ?? 0,
+      is_adult: Boolean(m.isAdult),
+      updated_at: now,
+    }));
+    if (!dry && rows.length) {
+      const { error: e } = await db.from('title_index').upsert(rows);
+      if (e) throw new Error(`title index: ${e.message}`);
+    }
+    saved += rows.length;
+    fetched++;
+    page = json.data?.Page?.pageInfo?.hasNextPage ? page + 1 : TITLE_PAGES + 1;
+    await new Promise((r) => setTimeout(r, 800)); // stay well under AniList's rate limit
+  }
+  if (!dry) await db.from('title_index_state').update({ next_page: page, pass_started_at: passStarted }).eq('id', 1);
+  summary.titles = { pages: fetched, saved, next_page: page };
+}
+
 Deno.serve(async (req) => {
   if (!env('ALERTS_SECRET') || req.headers.get('x-alerts-secret') !== env('ALERTS_SECRET')) {
     return new Response('Forbidden', { status: 403 });
@@ -808,6 +873,9 @@ Deno.serve(async (req) => {
     if (mode === 'refresh' || mode === 'all') await refresh(db, batch, dry, summary);
     if (mode === 'refresh' || mode === 'all' || mode === 'statuses') await refreshStatuses(db, dry, summary);
     if (mode === 'refresh' || mode === 'all' || mode === 'health') await health(db, dry, summary);
+    if (mode === 'refresh' || mode === 'all') await refreshTitleIndex(db, dry, summary);
+    if (mode === 'titles')
+      await refreshTitleIndex(db, dry, summary, Number(url.searchParams.get('batch') ?? body.batch ?? TITLE_PAGES_PER_RUN));
     if (mode === 'refresh' || mode === 'all') await cacheCovers(db, 40, dry, summary);
     if (mode === 'inspect')
       await inspect(

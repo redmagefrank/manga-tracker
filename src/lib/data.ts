@@ -3,7 +3,7 @@
 
 import type { AniListManga } from './anilist';
 import { displayTitle } from './anilist';
-import { buildTitleEntries, titleKeys } from './titles';
+import { buildTitleEntries, likeFragment, titleKeys } from './titles';
 import { withCombinedBooks } from './combined-books';
 import { supabase } from './supabase';
 import { stillProblems } from '@shared/health.ts';
@@ -579,6 +579,41 @@ export async function knownEnglishVolumes(anilistIds: number[]): Promise<Map<num
     if (v.release_date && v.release_date > today) continue;
     const id = anilistOf.get(v.series_id)!;
     out.set(id, (out.get(id) ?? 0) + 1);
+  }
+  return out;
+}
+
+export type TitleIndexEntry = {
+  anilist_id: number;
+  title_english: string | null;
+  title_romaji: string | null;
+  popularity: number;
+  is_adult: boolean;
+};
+
+/**
+ * Popular manga whose English or romaji title starts with the typed text, then ones that
+ * contain it anywhere, most popular first. Lets "Naru" suggest Naruto before the word is
+ * finished, which AniList's own search doesn't. Empty until the server has built the list.
+ */
+export async function titleIndexMatches(query: string): Promise<TitleIndexEntry[]> {
+  const q = likeFragment(query);
+  if (q.length < 2) return [];
+  const cols = 'anilist_id, title_english, title_romaji, popularity, is_adult';
+  const pick = (pattern: string, limit: number) =>
+    supabase
+      .from('title_index')
+      .select(cols)
+      .or(`title_english.ilike."${pattern}",title_romaji.ilike."${pattern}"`)
+      .order('popularity', { ascending: false })
+      .limit(limit);
+  const [starts, contains] = await Promise.all([pick(`${q}%`, 20), pick(`%${q}%`, 30)]);
+  const seen = new Set<number>();
+  const out: TitleIndexEntry[] = [];
+  for (const r of [...(starts.data ?? []), ...(contains.data ?? [])] as TitleIndexEntry[]) {
+    if (seen.has(r.anilist_id)) continue;
+    seen.add(r.anilist_id);
+    out.push(r);
   }
   return out;
 }

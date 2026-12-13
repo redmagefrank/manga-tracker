@@ -18,6 +18,7 @@ export type AniListManga = {
   startDate: { year: number | null } | null;
   externalLinks?: { language: string | null }[] | null;
   isAdult?: boolean | null;
+  popularity?: number | null;
 };
 
 const FIELDS = `
@@ -33,6 +34,7 @@ const FIELDS = `
   startDate { year }
   externalLinks { language }
   isAdult
+  popularity
 `;
 
 async function query<T>(q: string, variables: Record<string, unknown>): Promise<T> {
@@ -82,6 +84,16 @@ async function searchAniList(search: string): Promise<AniListManga[]> {
   );
   const media = data.Page.media;
   return [...media.filter(hasEnglishRelease), ...media.filter((m) => !hasEnglishRelease(m))];
+}
+
+/** Full details for these AniList ids, in one request (at most 50). */
+export async function mangaByIds(ids: number[]): Promise<AniListManga[]> {
+  if (!ids.length) return [];
+  const data = await query<{ Page: { media: AniListManga[] } }>(
+    `query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: MANGA) { ${FIELDS} } } }`,
+    { ids: ids.slice(0, 50) },
+  );
+  return data.Page.media;
 }
 
 export async function getManga(id: number): Promise<AniListManga> {

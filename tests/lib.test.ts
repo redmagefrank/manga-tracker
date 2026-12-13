@@ -8,7 +8,7 @@ import {
   totalsLine,
   type VolumeInput,
 } from '../src/lib/collection.ts';
-import { buildTitleEntries, kanaToRomaji, normalizeTitle, rankByQuery, titleKeys } from '../src/lib/titles.ts';
+import { buildTitleEntries, kanaToRomaji, normalizeTitle, likeFragment, rankByQuery, titleKeys } from '../src/lib/titles.ts';
 
 test('kana romanizes with Hepburn, sokuon and long vowel marks', () => {
   assert.equal(kanaToRomaji('ちょっと'), 'chotto');
@@ -1139,4 +1139,26 @@ test('recommendations: agreed on by more of your series first, owned and untrans
   );
   assert.deepEqual(topGenres(sources, 2), ['Action', 'Comedy']);
   assert.equal(becauseLine(['A', 'B', 'C', 'D']), 'Because you have A, B and 2 more');
+});
+
+test('typeahead: titles starting with the typed text come before ones containing it', () => {
+  // Incoming order is most popular first.
+  const items = [
+    { id: 'bloom', titles: ['Bloom Into You', 'Yagate Kimi ni Naru'], aliases: [] },
+    { id: 'naruto', titles: ['Naruto', 'NARUTO'], aliases: [] },
+    { id: 'kiss', titles: ['Nar Kiss'], aliases: ['Naru Kissu'] },
+    { id: 'narutaru', titles: ['Narutaru'], aliases: [] },
+  ];
+  const ids = rankByQuery(
+    items,
+    (i) => i.titles,
+    'Naru',
+    (i) => i.aliases,
+  ).map((r) => r.item.id);
+  assert.deepEqual(ids, ['naruto', 'narutaru', 'bloom', 'kiss']);
+});
+
+test('typed text becomes a safe ilike pattern piece', () => {
+  assert.equal(likeFragment("  Frieren: Beyond Journey's "), 'frieren_ beyond journey_s');
+  assert.equal(likeFragment('a,b(c)%'), 'a_b_c__');
 });

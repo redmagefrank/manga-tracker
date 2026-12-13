@@ -7,9 +7,16 @@ import { Typeahead, type Suggestion } from '@/components/typeahead';
 import { Button, Card, ErrorText, Screen, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { displayTitle, searchManga, type AniListManga } from '@/lib/anilist';
+import { displayTitle, mangaByIds, searchManga, type AniListManga } from '@/lib/anilist';
 import { knownEditions, searchCatalog, type CatalogSeries, type KnownEdition } from '@/lib/catalog-search';
-import { addKnownEdition, addSeriesByName, addSeriesFromAniList, libraryMatches, type LibraryEntry } from '@/lib/data';
+import {
+  addKnownEdition,
+  addSeriesByName,
+  addSeriesFromAniList,
+  libraryMatches,
+  titleIndexMatches,
+  type LibraryEntry,
+} from '@/lib/data';
 import { rankByQuery, titleKeys } from '@/lib/titles';
 import { publicationStatus } from '@/lib/collection';
 import { loadSettings } from '@/lib/settings';
@@ -20,7 +27,31 @@ const COUNTRY_LABEL: Record<string, string> = { JP: 'Japan', KR: 'Korea', CN: 'C
 const MAX_LIBRARY_SUGGESTIONS = 5;
 const MAX_ANILIST_SUGGESTIONS = 30; // the dropdown scrolls
 
-const mangaNames = (m: AniListManga) => [m.title.english, m.title.romaji, m.title.native, ...m.synonyms];
+const mangaTitles = (m: AniListManga) => [m.title.english, m.title.romaji, m.title.native];
+const mangaSynonyms = (m: AniListManga) => m.synonyms;
+const mangaNames = (m: AniListManga) => [...mangaTitles(m), ...mangaSynonyms(m)];
+const MAX_INDEX_LOOKUPS = 20;
+
+/**
+ * AniList's search only matches whole words ("Naru" doesn't find Naruto), so the typed text
+ * is also matched against the start of popular titles. The best of those are fetched in full
+ * and added to AniList's results, most popular first.
+ */
+async function findSeries(q: string): Promise<AniListManga[]> {
+  const [found, indexed] = await Promise.all([searchManga(q), titleIndexMatches(q).catch(() => [])]);
+  const have = new Set(found.map((m) => m.id));
+  const extraIds = rankByQuery(
+    indexed.filter((e) => !have.has(e.anilist_id)),
+    (e) => [e.title_english, e.title_romaji],
+    q,
+  )
+    .filter((r) => r.score > 0)
+    .slice(0, MAX_INDEX_LOOKUPS)
+    .map((r) => r.item.anilist_id);
+  const extra = await mangaByIds(extraIds).catch(() => [] as AniListManga[]);
+  // Equal matches show the most popular first.
+  return [...found, ...extra].sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
+}
 const entryNames = (e: LibraryEntry) => [
   e.series.title_display,
   e.series.title_english,
@@ -96,7 +127,7 @@ export default function Search() {
         }
         setLoading(true);
         try {
-          const found = await searchManga(q);
+          const found = await findSeries(q);
           cache.current.set(key, found);
           if (!cancelled) {
             setResults({ query: q, items: found });
@@ -136,7 +167,7 @@ export default function Search() {
       .slice(0, MAX_LIBRARY_SUGGESTIONS);
     const libraryIds = new Set(fromLibrary.map((r) => r.item.series_id));
 
-    const fromAniList = rankByQuery(items, mangaNames, query)
+    const fromAniList = rankByQuery(items, mangaTitles, query, mangaSynonyms)
       .map((r) => ({ ...r, inLibrary: library ? libraryMatches(library, r.item) : undefined }))
       .filter((r) => !(r.inLibrary && libraryIds.has(r.inLibrary.series_id)))
       .slice(0, MAX_ANILIST_SUGGESTIONS);
@@ -264,7 +295,7 @@ export default function Search() {
     }
   }
 
-  const ranked = useMemo(() => rankByQuery(items, mangaNames, query).map((r) => r.item), [items, query]);
+  const ranked = useMemo(() => rankByQuery(items, mangaTitles, query, mangaSynonyms).map((r) => r.item), [items, query]);
   const waiting = loading || (active && results?.query !== query.trim() && !error);
 
   return (

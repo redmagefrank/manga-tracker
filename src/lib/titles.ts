@@ -288,27 +288,47 @@ export type Ranked<T> = { item: T; score: number; matchedName: string | null };
 /**
  * Orders items by their best-matching name. Items with equal scores keep their
  * incoming order (the search service's own relevance), and items with no direct
- * text match (found through an alias the service knows) come last.
+ * text match (found through an alias the service knows) come last. Names from
+ * `secondary` (such as alternative titles) count for less than the main titles, so a
+ * series whose title starts with the query stays ahead of one whose alias does.
  */
 export function rankByQuery<T>(
   items: T[],
   names: (item: T) => (string | null | undefined)[],
   query: string,
+  secondary?: (item: T) => (string | null | undefined)[],
 ): Ranked<T>[] {
   return items
     .map((item, index) => {
       let score = 0;
       let matchedName: string | null = null;
-      for (const n of names(item)) {
-        if (!n) continue;
-        const s = matchScore(n, query);
+      const consider = (n: string | null | undefined, penalty: number) => {
+        if (!n) return;
+        const raw = matchScore(n, query);
+        const s = raw ? Math.max(1, raw - penalty) : 0;
         if (s > score) {
           score = s;
           matchedName = n;
         }
-      }
+      };
+      for (const n of names(item)) consider(n, 0);
+      for (const n of secondary?.(item) ?? []) consider(n, SECONDARY_PENALTY);
       return { item, score, matchedName, index };
     })
     .sort((a, b) => b.score - a.score || a.index - b.index)
     .map(({ item, score, matchedName }) => ({ item, score, matchedName }));
+}
+
+/** How much less an alternative title's match counts: "starts with" drops below "a later word starts with". */
+const SECONDARY_PENALTY = 25;
+
+/**
+ * Turns typed text into a SQL "ilike" pattern piece: letters, digits and spaces stay, and
+ * anything else (apostrophes, punctuation) becomes "_", which matches any one character.
+ */
+export function likeFragment(query: string): string {
+  return query
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N} ]/gu, '_');
 }
