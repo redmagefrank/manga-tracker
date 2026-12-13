@@ -5,6 +5,8 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"last refreshed"**: series pages show just "Last refreshed <date>" above Refresh volumes,
+  without the list of sources or notes about sources that couldn't be reached.
 - **"hiatus count"**: Stats counted a series as on hiatus only when nothing was missing from it,
   so it could show fewer than My Manga's On hiatus filter. "Where your series stand" now shows
   Complete, Caught up and Missing, with a Publication line (Ongoing, Finished, On hiatus) that

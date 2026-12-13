@@ -116,9 +116,7 @@ export default function SeriesScreen() {
             : r.added || r.updated
               ? `Volume list updated: ${r.added} added, ${r.updated} changed.`
               : 'Volume list is up to date.';
-        // Say when a source was limited or down, so a short list isn't a mystery.
-        const trouble = r.problems?.length ? `Note: ${r.problems.join('; ')}.` : null;
-        setSyncMessage([result, trouble].filter(Boolean).join(' ') || null);
+        setSyncMessage(result);
         await reload();
       } catch (e) {
         setSyncMessage(e instanceof Error ? e.message : String(e));
@@ -394,12 +392,12 @@ export default function SeriesScreen() {
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flexWrap: 'wrap' }}>
                 <T size={12} secondary style={{ flexShrink: 1 }}>
                   {busy === 'sync'
-                    ? 'Looking up English volumes on Wikipedia, Google Books and Open Library…'
+                    ? 'Refreshing…'
                     : series.volumes_sync_note
                       ? series.volumes_sync_note
                       : series.volumes_synced_at
-                        ? `English volumes from Wikipedia, Google Books and Open Library, checked ${formatDate(series.volumes_synced_at.slice(0, 10))}.`
-                        : 'English volumes have not been looked up yet.'}
+                        ? `Last refreshed ${formatDate(series.volumes_synced_at.slice(0, 10))}`
+                        : 'Not refreshed yet'}
                 </T>
                 <Button
                   small
