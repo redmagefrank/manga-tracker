@@ -25,14 +25,16 @@ export function coverCandidates(v: { cover_url: string | null; isbn: string | nu
   // Penguin Random House's cover service has most English manga (it distributes Kodansha,
   // Seven Seas and others, and carries VIZ and Yen Press covers too) at a good size.
   if (isbn) out.push(`https://images.penguinrandomhouse.com/cover/${isbn}`);
-  // Open Library serves covers by ISBN; default=false returns 404 instead of a blank image.
-  if (isbn) out.push(`https://covers.openlibrary.org/b/isbn/${isbn}-M.jpg?default=false`);
   // Amazon's image service by ISBN-10 (only 978 ISBNs have one); unknown ones give a 1x1 image.
+  // Its pictures come from the publishers.
   const isbn10 = isbn && isbn.startsWith('978') ? toIsbn10(isbn) : null;
   if (isbn10) out.push(`https://m.media-amazon.com/images/P/${isbn10}.01._SCLZZZZZZZ_.jpg`);
   if (v.cover_url) out.push(v.cover_url.includes('books.google') ? cleanGoogleCover(v.cover_url) : v.cover_url);
-  // Google Books by ISBN, without an API key.
+  // Google Books by ISBN, without an API key: publisher pictures too, if small.
   if (isbn) out.push(`https://books.google.com/books/content?vid=ISBN${isbn}&printsec=frontcover&img=1&zoom=1`);
+  // Open Library last: anyone can upload its covers, and some are photos of a reader's own
+  // copy (stickers, glare). default=false returns 404 instead of a blank image.
+  if (isbn) out.push(`https://covers.openlibrary.org/b/isbn/${isbn}-M.jpg?default=false`);
   return [...new Set(out)];
 }
 

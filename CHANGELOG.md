@@ -5,6 +5,12 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"official covers"**: some volumes lost their saved cover today and picked up an Open
+  Library photo instead (sometimes a reader's snapshot with a sticker on it). A refresh that
+  filled in a missing cover link was throwing the saved cover away; now only an ISBN change or
+  a cover link you set by hand does. The covers saved before today are put back, and covers
+  are now searched publisher pictures first (Penguin Random House, Amazon, Google Books), with
+  Open Library last.
 - Guru Guru Pon-chan: vol. 5 has Del Rey's ISBN (now confirmed) and vol. 9, missing from the
   list, is back. Server only: no app update.
 - **"rebind covers"**: volumes no longer take the ISBN of a library-binding reprint (Turtleback,
