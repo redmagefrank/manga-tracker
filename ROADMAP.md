@@ -41,20 +41,20 @@ updates are shown, and any screens that feel clunky in day-to-day use.
 
 ## Feature ideas
 - Release calendar with preorder reminders
-- Wishlist share link for friends (read-only, for gift ideas)
-- Social: share shelves, friends, lending
+- Wishlist share link for friends (read-only, for gift ideas): the share-menu text list is built; a live link is a later option
 - Reading progress and ratings, with recommendations
 - Special edition tracking
 
 ## More collection stats
 Collection stats v1 is built (totals, unread backlog, closest to complete, biggest gaps,
 upcoming by month). Later:
-- Volumes added per month (needs a "date added" saved with each volume first)
 - Top series and a split by publisher
-- Compare collections with friends
 - A year-in-review card
 
-Not wanted: tracking money spent.
+Not wanted: tracking money spent, volumes added per month, a pre-ordered total.
+
+## Friends (low priority)
+- Friends' shelves: see and compare collections with friends, lending
 
 ## Monetization (very low priority)
 The app is mainly for personal and friend use; these are only worth revisiting if that changes.
