@@ -11,7 +11,15 @@ import { SeriesCard, toVolumeInputs } from '@/components/series-card';
 import { ErrorText, Field, T } from '@/components/ui';
 import { MaxContentWidth, scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { matchesStatus, seriesTotals, shelfBadge, STATUS_FILTERS, todayIso, type StatusFilter } from '@/lib/collection';
+import {
+  matchesStatus,
+  NEW_RELEASE_DAYS,
+  seriesTotals,
+  shelfBadge,
+  STATUS_FILTERS,
+  todayIso,
+  type StatusFilter,
+} from '@/lib/collection';
 import { userVolume, type LibraryEntry } from '@/lib/data';
 import { usePushNotifications } from '@/lib/push';
 import { normalizeTitle } from '@/lib/titles';
@@ -20,7 +28,7 @@ import { MilestoneBanner } from '@/components/milestone-banner';
 
 type Filter = 'all' | 'missing' | 'caught-up' | 'complete';
 type Sort = 'recent' | 'added' | 'title' | 'missing' | 'fewest' | 'next' | 'volumes';
-type Extra = 'preorders' | 'unread' | 'soon';
+type Extra = 'new' | 'preorders' | 'unread' | 'soon';
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: 'all', label: 'All' },
@@ -40,6 +48,7 @@ const SORTS: { key: Sort; label: string }[] = [
 ];
 
 const EXTRAS: { key: Extra; label: string }[] = [
+  { key: 'new', label: `New volume out in the last ${NEW_RELEASE_DAYS} days` },
   { key: 'preorders', label: 'Has pre-orders' },
   { key: 'unread', label: 'Has unread volumes' },
   { key: 'soon', label: 'Next volume within 30 days' },
@@ -88,6 +97,7 @@ export default function Library() {
       if (!matchesStatus(e.series.status, status)) return false;
       if (!matchesGenres(e, audiences, topics)) return false;
       const mine = e.volumes.map(userVolume);
+      if (extras.includes('new') && !t.newRelease) return false;
       if (extras.includes('preorders') && !mine.some((u) => u.preordered && !u.owned)) return false;
       if (extras.includes('unread') && t.ownedReadCount >= t.readingOwnedCount) return false;
       if (extras.includes('soon')) {
@@ -114,8 +124,10 @@ export default function Library() {
     if (sort === 'volumes') list.sort((a, b) => b.t.releasedCount - a.t.releasedCount || byTitle(a, b));
     if (sort === 'added') list.sort((a, b) => (b.e.added_at ?? '').localeCompare(a.e.added_at ?? ''));
     // Soonest dated next volume first; series with nothing dated coming last, by title.
+    // Just-released volumes you haven't bought come first, then the soonest dated next volume.
     if (sort === 'next') {
-      const next = (x: (typeof list)[number]) => x.t.nextVolume?.releaseDate ?? '9999';
+      const next = (x: (typeof list)[number]) =>
+        x.t.newRelease ? `0${x.t.newRelease.releaseDate}` : (x.t.nextVolume?.releaseDate ?? '9999');
       list.sort(
         (a, b) => next(a).localeCompare(next(b)) || a.e.series.title_display.localeCompare(b.e.series.title_display),
       );

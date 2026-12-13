@@ -1362,3 +1362,27 @@ test('a spin-off does not take the volumes of the series it comes from (Death No
   );
   assert.equal(one?.isbn, '9781974730735');
 });
+
+test('a volume out in the last 14 days and not owned is flagged as new', async () => {
+  const { seriesTotals } = await import('../src/lib/collection.ts');
+  const v = (number: number, releaseDate: string, owned = false) => ({
+    number,
+    edition: 'standard',
+    releaseDate,
+    owned,
+    read: false,
+    wishlist: false,
+    preordered: false,
+  });
+  const today = '2026-12-13';
+  const base = [v(1, '2026-01-01', true), v(2, '2026-06-01', true)];
+  assert.deepEqual(seriesTotals([...base, v(3, '2026-12-09')], today).newRelease, {
+    number: 3,
+    releaseDate: '2026-12-09',
+  });
+  // Bought: no longer new.
+  assert.equal(seriesTotals([...base, v(3, '2026-12-09', true)], today).newRelease, null);
+  // Out more than 14 days ago, or not out yet: not new.
+  assert.equal(seriesTotals([...base, v(3, '2026-11-20')], today).newRelease, null);
+  assert.equal(seriesTotals([...base, v(3, '2026-12-20')], today).newRelease, null);
+});

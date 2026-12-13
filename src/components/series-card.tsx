@@ -61,6 +61,16 @@ export const SeriesCard = memo(function SeriesCard({
                 </T>
               }
             />
+            {totals.newRelease ? (
+              <View
+                accessibilityLabel={`New: ${totals.unitLabel} ${totals.newRelease.number} out ${formatDate(totals.newRelease.releaseDate)}`}
+                style={[styles.newBadge, { backgroundColor: theme.gold }]}
+              >
+                <T size={11} weight="700" color="#17171F">
+                  NEW
+                </T>
+              </View>
+            ) : null}
             {totals.missingCount > 0 ? (
               <View
                 style={[
@@ -99,11 +109,18 @@ export const SeriesCard = memo(function SeriesCard({
           <T size={14} weight="700" numberOfLines={2} style={{ marginTop: 8 }}>
             {entry.series.title_display}
           </T>
+          {totals.newRelease && !showNext ? (
+            <T size={12} weight="600" color={theme.gold} numberOfLines={1}>
+              New: {totals.unitLabel} {totals.newRelease.number} · out {shortDay(totals.newRelease.releaseDate)}
+            </T>
+          ) : null}
           <T size={12} secondary numberOfLines={2}>
             {showNext
-              ? totals.nextVolume
-                ? `Next: ${totals.unitLabel} ${totals.nextVolume.number}${totals.nextVolume.releaseDate ? ` · ${formatDate(totals.nextVolume.releaseDate)}` : ''}`
-                : 'No upcoming volume known'
+              ? totals.newRelease
+                ? `New: ${totals.unitLabel} ${totals.newRelease.number} · out ${formatDate(totals.newRelease.releaseDate)}`
+                : totals.nextVolume
+                  ? `Next: ${totals.unitLabel} ${totals.nextVolume.number}${totals.nextVolume.releaseDate ? ` · ${formatDate(totals.nextVolume.releaseDate)}` : ''}`
+                  : 'No upcoming volume known'
               : totalsLine(totals, shelf === 'complete')}
           </T>
           {reading ? (
@@ -121,6 +138,9 @@ export const SeriesCard = memo(function SeriesCard({
   );
 });
 
+/** "Dec 9" */
+const shortDay = (iso: string) => formatDate(iso).replace(/, \d{4}$/, '');
+
 /** In-progress reading bar; green once complete and all read. */
 export const READING_ORANGE = Colors.dark.reading;
 
@@ -132,6 +152,14 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   readTrack: { position: 'absolute', left: 0, right: 0, bottom: 0, height: scale(9) },
+  newBadge: {
+    position: 'absolute',
+    top: scale(6),
+    left: scale(6),
+    borderRadius: 999,
+    paddingHorizontal: scale(7),
+    paddingVertical: scale(2),
+  },
   badge: {
     position: 'absolute',
     top: scale(6),

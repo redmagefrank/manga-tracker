@@ -54,7 +54,20 @@ export type SeriesTotals = {
   nextVolume: { number: number; releaseDate: string | null } | null;
   /** "vol." or "omnibus": what the numbers in the totals count. */
   unitLabel: 'vol.' | 'omnibus';
+  /**
+   * The newest volume out in the last NEW_RELEASE_DAYS days that isn't owned yet: shown as a
+   * "New" badge on the series until it's bought or the days pass.
+   */
+  newRelease: { number: number; releaseDate: string } | null;
 };
+
+/** How long a newly released volume is flagged as new. */
+export const NEW_RELEASE_DAYS = 14;
+
+/** The date `days` before `today` (both YYYY-MM-DD). */
+export function daysBefore(today: string, days: number): string {
+  return new Date(Date.parse(`${today}T00:00:00Z`) - days * 86400e3).toISOString().slice(0, 10);
+}
 
 export function isReleased(releaseDate: string | null | undefined, today: string): boolean {
   return !releaseDate || releaseDate <= today;
@@ -147,6 +160,8 @@ export function seriesTotals(volumes: VolumeInput[], today: string): SeriesTotal
   const upcoming = views.filter((v) => !v.released);
   const next = upcoming[0];
   const omnibusUnits = views.length > 0 && isCollected(views[0].edition);
+  const newSince = daysBefore(today, NEW_RELEASE_DAYS);
+  const fresh = released.filter((v) => v.releaseDate && v.releaseDate > newSince && v.state !== 'owned').pop();
   return {
     releasedCount: released.length,
     ownedCount: released.filter((v) => v.state === 'owned').length,
@@ -161,6 +176,7 @@ export function seriesTotals(volumes: VolumeInput[], today: string): SeriesTotal
     nextVolume: next ? { number: next.number, releaseDate: next.releaseDate ?? null } : null,
     // A main omnibus line that is the shelf unit is numbered like volumes ("Vol. 2").
     unitLabel: omnibusUnits && views[0].edition !== 'omnibus' ? 'omnibus' : 'vol.',
+    newRelease: fresh?.releaseDate ? { number: fresh.number, releaseDate: fresh.releaseDate } : null,
   };
 }
 
