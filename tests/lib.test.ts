@@ -1090,3 +1090,53 @@ test('collection stats: totals, backlog, closest to complete and upcoming by mon
     [['2027-03', [['Beta', 3, true]]]],
   );
 });
+
+test('recommendations: agreed on by more of your series first, owned and untranslated left out', async () => {
+  const { recommend, topGenres, becauseLine } = await import('../src/lib/recommend.ts');
+  const m = (id: number, english: string | null, extra: Record<string, unknown> = {}) => ({
+    id,
+    title: { english, romaji: english ?? `Romaji ${id}`, native: null },
+    synonyms: [],
+    coverImage: { extraLarge: null, large: null, color: null },
+    status: null,
+    format: 'MANGA',
+    countryOfOrigin: 'JP',
+    volumes: null,
+    chapters: null,
+    startDate: null,
+    externalLinks: [],
+    ...extra,
+  });
+  const sources = [
+    {
+      id: 1,
+      title: 'Chainsaw Man',
+      genres: ['Action', 'Horror'],
+      recommendations: [
+        { rating: 3000, media: m(10, 'Jujutsu Kaisen') },
+        { rating: 900, media: m(11, 'Dandadan') },
+        { rating: 50, media: m(12, null) }, // not out in English
+        { rating: 40, media: m(13, 'Adult One', { isAdult: true }) },
+      ],
+    },
+    {
+      id: 2,
+      title: 'Dandadan',
+      genres: ['Action', 'Comedy'],
+      recommendations: [
+        { rating: 60, media: m(10, 'Jujutsu Kaisen') },
+        { rating: 30, media: m(14, 'Mob Psycho 100') },
+      ],
+    },
+  ];
+  const recs = recommend(sources, new Set([1]), { hideAdult: true, ownedTitles: ['Dandadan'] });
+  assert.deepEqual(
+    recs.map((r) => [r.media.title.english, r.because]),
+    [
+      ['Jujutsu Kaisen', ['Chainsaw Man', 'Dandadan']],
+      ['Mob Psycho 100', ['Dandadan']],
+    ],
+  );
+  assert.deepEqual(topGenres(sources, 2), ['Action', 'Comedy']);
+  assert.equal(becauseLine(['A', 'B', 'C', 'D']), 'Because you have A, B and 2 more');
+});

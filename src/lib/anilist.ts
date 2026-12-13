@@ -94,3 +94,39 @@ export async function getManga(id: number): Promise<AniListManga> {
 export function displayTitle(m: Pick<AniListManga, 'title'>): string {
   return m.title.english ?? m.title.romaji ?? m.title.native ?? 'Untitled';
 }
+
+/**
+ * For the series with these AniList ids: their genres and the series AniList readers
+ * recommend for them (top 10 each). Asked 50 at a time.
+ */
+export async function recommendationsFor(
+  ids: number[],
+): Promise<
+  {
+    id: number;
+    genres: string[];
+    recommendations: {
+      nodes: { rating: number; mediaRecommendation: (AniListManga & { genres?: string[] }) | null }[];
+    };
+  }[]
+> {
+  const out = [];
+  for (let i = 0; i < ids.length; i += 50) {
+    const data = await query<{ Page: { media: Awaited<ReturnType<typeof recommendationsFor>> } }>(
+      `query ($ids: [Int]) {
+        Page(perPage: 50) {
+          media(id_in: $ids, type: MANGA) {
+            id
+            genres
+            recommendations(perPage: 10, sort: RATING_DESC) {
+              nodes { rating mediaRecommendation { ${FIELDS} genres } }
+            }
+          }
+        }
+      }`,
+      { ids: ids.slice(i, i + 50) },
+    );
+    out.push(...data.Page.media);
+  }
+  return out;
+}

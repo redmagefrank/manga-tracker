@@ -5,6 +5,11 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"recommendations"**: a Recommendations button on My Manga lists series that AniList
+  readers recommend for the ones you collect, ranked by how many of your series point to
+  them. Only series out in English are shown, minus ones you already have (and adult titles
+  if you hide them). Each shows its genres, "Because you have …" and an Add button. Your top
+  genres are at the top.
 - **"account settings"**: ☰ menu → Account settings. Change your email or password, turn
   email alerts on or off and choose right away or a weekly digest, see phone notifications,
   hide adult (18+) titles from search, export to a spreadsheet (moved here from the menu), and
