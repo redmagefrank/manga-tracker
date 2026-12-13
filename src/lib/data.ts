@@ -6,6 +6,7 @@ import { displayTitle, genresAndTags } from './anilist';
 import { buildTitleEntries, likeFragment, titleKeys } from './titles';
 import { withCombinedBooks } from './combined-books';
 import { supabase } from './supabase';
+import { logUsage } from './usage';
 import { stillProblems } from '@shared/health.ts';
 import { titleCase } from '@shared/volume-parse.ts';
 
@@ -230,6 +231,7 @@ async function follow(seriesId: string, wishlist: boolean): Promise<{ alreadyFol
   if (!existing) {
     const alerts = wishlist ? await wishlistAlertsOn() : true;
     check(await supabase.from('user_series').insert({ series_id: seriesId, wishlist, alerts_enabled: alerts }));
+    if (!wishlist) logUsage('series_added');
     return { alreadyFollowed: false };
   }
   if (existing.wishlist && !wishlist) await startCollecting(seriesId);
@@ -249,6 +251,7 @@ export async function startCollecting(seriesId: string) {
       .update({ wishlist: false, alerts_enabled: true, updated_at: new Date().toISOString() })
       .eq('series_id', seriesId),
   );
+  logUsage('series_added');
 }
 
 /** Turns new-volume alerts for every wishlisted series on or off (Account settings). */
@@ -587,6 +590,7 @@ export async function setVolumeFlags(volumes: Volume[], patch: Partial<UserVolum
     updated_at: new Date().toISOString(),
   }));
   check(await supabase.from('user_volumes').upsert(rows, { onConflict: 'user_id,volume_id' }));
+  if (patch.owned) logUsage('volumes_marked', volumes.filter((v) => !userVolume(v).owned).length);
 }
 
 /**

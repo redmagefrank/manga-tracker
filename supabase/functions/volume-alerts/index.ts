@@ -701,13 +701,21 @@ async function probeImage(url: string) {
 async function inspect(db: Client, title: string, number: number, summary: Summary) {
   const { data: series, error } = await db
     .from('series')
-    .select('id, title_display')
+    .select('id, title_display, anilist_id, cover_url, publisher_en')
     .ilike('title_display', `%${title.replace(/[%_]/g, '')}%`)
     .limit(5);
   if (error) throw new Error(error.message);
   if (!series?.length) throw new Error(`No series with "${title}" in its name.`);
   const out = [];
   for (const s of series) {
+    // The series' own picture (shown on My Manga before any volume cover) and its AniList entry.
+    out.push({
+      series: s.title_display,
+      anilistId: s.anilist_id,
+      anilistUrl: s.anilist_id ? `https://anilist.co/manga/${s.anilist_id}` : null,
+      publisher: s.publisher_en,
+      seriesCover: s.cover_url ? await probeImage(s.cover_url) : null,
+    });
     const { data: vols } = await db.from('volumes').select('*').eq('series_id', s.id).eq('number', number);
     for (const v of vols ?? []) {
       const storageUrl = v.cover_path ? `${env('SUPABASE_URL')}/storage/v1/object/public/covers/${v.cover_path}` : null;

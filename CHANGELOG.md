@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"usage notes"**: the app quietly notes when it's opened (at most once per half hour), when
+  a series is added to a collection and when volumes are marked owned. The owner sees one row
+  per person in Supabase: Table Editor, schema "admin", view usage_summary. Nothing changes
+  on screen. The cover inspector also shows a series' own picture and AniList entry.
 - **"stats and milestones"**: Collection stats gains collection completion, where your
   series stand (Complete, Caught up, On hiatus, Missing volumes), reading completion, top
   genres and themes with the audience split, biggest series, shelf length and milestone

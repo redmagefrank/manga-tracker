@@ -1,11 +1,12 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
-import { useColorScheme } from 'react-native';
+import { AppState, useColorScheme } from 'react-native';
 
 import { scale } from '@/constants/theme';
 import { AuthProvider, useAuth, useAuthHold } from '@/lib/auth';
 import { supabaseConfigured } from '@/lib/supabase';
+import { logUsage } from '@/lib/usage';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -16,6 +17,17 @@ function RootStack() {
   useEffect(() => {
     if (!loading) SplashScreen.hideAsync();
   }, [loading]);
+
+  // Note each visit (opening the app, or coming back to it) for the owner's usage summary.
+  const userId = session?.user.id;
+  useEffect(() => {
+    if (!userId || holding) return;
+    logUsage('open');
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') logUsage('open');
+    });
+    return () => sub.remove();
+  }, [userId, holding]);
 
   if (loading) return null;
   const signedIn = Boolean(session) && !holding;

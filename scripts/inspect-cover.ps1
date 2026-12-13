@@ -68,6 +68,13 @@ function Show($label, $p) {
 if (-not $r.inspect.Count) { Fail "no volume $Number found in a series matching ""$Title""." }
 foreach ($v in $r.inspect) {
   Write-Host ''
+  if (-not $v.volume) {
+    # The series itself: its AniList entry and its own picture (shown on My Manga).
+    Write-Host "== $($v.series) (series)" -ForegroundColor Cyan
+    Write-Host "   AniList: $($v.anilistUrl)   publisher: $($v.publisher)"
+    Show 'series picture' $v.seriesCover
+    continue
+  }
   Write-Host "== $($v.series), $($v.volume.edition) $($v.volume.number)" -ForegroundColor Cyan
   Write-Host "   ISBN: $($v.volume.isbn)   source: $($v.volume.source)"
   Write-Host "   cover link: $($v.coverUrl)"
