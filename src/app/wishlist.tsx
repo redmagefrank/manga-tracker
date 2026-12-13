@@ -1,6 +1,6 @@
 import { useFocusEffect, router } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { ActivityIndicator, Pressable, Share, View } from 'react-native';
 
 import { SeriesCover } from '@/components/series-cover';
 import { toVolumeInputs } from '@/components/series-card';
@@ -9,8 +9,11 @@ import { AUDIENCES, GENRES, genreOptions, matchesGenres, THEMES } from '@/lib/ge
 import { Button, Card, ErrorText, Field, Screen, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { wishlistText } from '@/lib/share-text';
 import {
+  classifyVolumes,
   formatDate,
+  isCollected,
   matchesStatus,
   publicationStatus,
   seriesTotals,
@@ -19,7 +22,14 @@ import {
   type StatusFilter,
 } from '@/lib/collection';
 import { seriesCoverSources } from '@/lib/covers';
-import { loadWishlist, removeFromLibrary, startCollecting, updateFollow, type LibraryEntry } from '@/lib/data';
+import {
+  loadLibrary,
+  loadWishlist,
+  removeFromLibrary,
+  startCollecting,
+  updateFollow,
+  type LibraryEntry,
+} from '@/lib/data';
 
 type Sort = 'recent' | 'title' | 'next' | 'volumes';
 const SORTS: { key: Sort; label: string }[] = [
@@ -46,6 +56,49 @@ export default function Wishlist() {
   const [topics, setTopics] = useState<string[]>([]);
   const flip = (k: string) => (list: string[]) => (list.includes(k) ? list.filter((x) => x !== k) : [...list, k]);
   const [soon, setSoon] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  // Shown when the share menu isn't available (some browsers), so the text can be copied.
+  const [shareText, setShareText] = useState<string | null>(null);
+
+  /** The whole wishlist, plus what's missing from series being collected, through the share menu. */
+  async function share() {
+    if (!items) return;
+    setSharing(true);
+    try {
+      const today = todayIso();
+      const library = await loadLibrary();
+      const missing = library
+        .map((e) => {
+          const vols = classifyVolumes(toVolumeInputs(e), today).filter(
+            (v) => v.unit && (v.state === 'missing' || v.state === 'missing-gap'),
+          );
+          const omnibus = vols.length > 0 && isCollected(vols[0].edition) && vols[0].edition !== 'omnibus';
+          return {
+            title: e.series.title_display,
+            numbers: vols.map((v) => v.number),
+            word: (omnibus ? 'Omnibus' : 'Vol.') as 'Omnibus' | 'Vol.',
+          };
+        })
+        .filter((m) => m.numbers.length)
+        .sort((a, b) => a.title.localeCompare(b.title));
+      const wish = [...items]
+        .sort((a, b) => a.series.title_display.localeCompare(b.series.title_display))
+        .map((e) => ({
+          title: e.series.title_display,
+          note: e.notes,
+          releasedCount: seriesTotals(toVolumeInputs(e), today).releasedCount,
+        }));
+      const message = wishlistText(wish, missing);
+      try {
+        await Share.share({ message });
+      } catch {
+        setShareText(message);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    setSharing(false);
+  }
 
   const reload = useCallback(async () => {
     try {
@@ -95,6 +148,22 @@ export default function Wishlist() {
             Series you want but haven&apos;t started. They don&apos;t count toward My Manga, Missing volumes or your
             stats until you start collecting.
           </T>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flexWrap: 'wrap' }}>
+            <Button label="Share my wishlist" busy={sharing} onPress={() => void share()} />
+            <T size={12} secondary style={{ flexShrink: 1 }}>
+              Sends a list through your phone&apos;s share menu, with what you&apos;re missing from series you collect.
+            </T>
+          </View>
+          {shareText ? (
+            <Card>
+              <T size={13} secondary>
+                Sharing isn&apos;t available here. Copy this instead:
+              </T>
+              <T size={13} style={{ userSelect: 'text' }}>
+                {shareText}
+              </T>
+            </Card>
+          ) : null}
           <FilterButton
             activeCount={Number(status !== 'any') + audiences.length + topics.length + Number(soon)}
             summary={`Sorted by ${SORTS.find((x) => x.key === sort)?.label.toLowerCase()}`}

@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"share wishlist"**: Share my wishlist on the Wishlist page sends a text list through the
+  phone's share menu: the series you want to start (with notes) and the volumes missing from
+  series you collect.
 - **"reading green"**: the reading bar turns green only when a series is complete on your
   shelf and every volume is read. Separate omnibus and other collected editions (Hunter x
   Hunter, Berserk) no longer count toward reading progress, the unread filter or the reading
