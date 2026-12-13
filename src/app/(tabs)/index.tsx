@@ -38,9 +38,9 @@ const FILTERS: { key: Filter; label: string }[] = [
 ];
 
 const SORTS: { key: Sort; label: string }[] = [
+  { key: 'title', label: 'Title (A to Z)' },
   { key: 'recent', label: 'Recently changed' },
   { key: 'added', label: 'Recently added' },
-  { key: 'title', label: 'Title (A to Z)' },
   { key: 'missing', label: 'Most missing' },
   { key: 'fewest', label: 'Fewest missing' },
   { key: 'next', label: 'Next release' },
@@ -63,7 +63,7 @@ export default function Library() {
   const { library, error } = useLibrary();
   const [filter, setFilter] = useState<Filter>('all');
   const [status, setStatus] = useState<StatusFilter>('any');
-  const [sort, setSort] = useState<Sort>('recent');
+  const [sort, setSort] = useState<Sort>('title');
   // Audiences picked, and genres or themes picked: a series shows if it has any of the
   // audiences (when some are picked) and any of the genres or themes (when some are picked).
   const [audiences, setAudiences] = useState<string[]>([]);
@@ -255,7 +255,7 @@ export default function Library() {
                 setAudiences([]);
                 setTopics([]);
                 setExtras([]);
-                setSort('recent');
+                setSort('title');
               }}
               sections={[
                 {
