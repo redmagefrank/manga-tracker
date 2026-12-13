@@ -1051,7 +1051,7 @@ Deno.serve(async (req) => {
         summary,
         Number(url.searchParams.get('batch') ?? body.batch ?? TITLE_PAGES_PER_RUN),
       );
-    if (mode === 'refresh' || mode === 'all') await cacheCovers(db, 60, dry, summary);
+    if (mode === 'refresh' || mode === 'all') await cacheCovers(db, 40, dry, summary);
     if (mode === 'inspect')
       await inspect(
         db,
