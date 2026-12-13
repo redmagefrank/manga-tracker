@@ -1,6 +1,8 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 
+const DOCUMENTS = 'content://com.android.externalstorage.documents/document/primary%3ADocuments';
+
 export type ShareResult = 'shared' | 'saved' | 'cancelled';
 
 /**
@@ -27,7 +29,9 @@ export async function shareTextFile(name: string, text: string, mimeType: string
   if (Platform.OS !== 'android') throw new Error('Sharing files needs the latest version of the app.');
   let folder: InstanceType<typeof Directory>;
   try {
-    folder = await Directory.pickDirectoryAsync();
+    // Android won't let apps pick the Download folder or the top of storage, so start in
+    // Documents, which it allows.
+    folder = await Directory.pickDirectoryAsync(DOCUMENTS);
   } catch {
     return 'cancelled'; // the folder picker was closed
   }
