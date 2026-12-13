@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
+import { READING_ORANGE } from '@/components/series-card';
 import { Button, Card, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -57,9 +58,9 @@ export function ReadingCard({
       <T weight="600">{headline}</T>
       {owned ? (
         <View
-          style={{ height: scale(8), borderRadius: 4, overflow: 'hidden', backgroundColor: theme.backgroundSelected }}
+          style={{ height: scale(10), borderRadius: 5, overflow: 'hidden', backgroundColor: theme.backgroundSelected }}
         >
-          <View style={{ width: `${pct}%`, height: '100%', backgroundColor: finished ? theme.owned : theme.accent }} />
+          <View style={{ width: `${pct}%`, height: '100%', backgroundColor: finished ? theme.owned : READING_ORANGE }} />
         </View>
       ) : null}
       {next || unreadOwned > 0 ? (

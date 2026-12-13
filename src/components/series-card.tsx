@@ -90,7 +90,7 @@ export const SeriesCard = memo(function SeriesCard({
                   style={{
                     width: `${Math.round((totals.ownedReadCount / totals.readingOwnedCount) * 100)}%`,
                     height: '100%',
-                    backgroundColor: finished ? '#16A34A' : theme.accent,
+                    backgroundColor: finished ? '#16A34A' : READING_ORANGE,
                   }}
                 />
               </View>
@@ -121,6 +121,9 @@ export const SeriesCard = memo(function SeriesCard({
   );
 });
 
+/** In-progress reading bar; green once complete and all read. */
+export const READING_ORANGE = '#F97316';
+
 const styles = StyleSheet.create({
   coverWrap: {
     aspectRatio: 2 / 3,
@@ -128,7 +131,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     justifyContent: 'flex-end',
   },
-  readTrack: { position: 'absolute', left: 0, right: 0, bottom: 0, height: scale(5) },
+  readTrack: { position: 'absolute', left: 0, right: 0, bottom: 0, height: scale(9) },
   badge: {
     position: 'absolute',
     top: scale(6),
