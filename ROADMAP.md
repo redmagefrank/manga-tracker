@@ -10,9 +10,10 @@ four dashboards:
 - Emails sent, against Resend's free limit of 100 a day
 - How close each lookup source is to its limit (Google Books daily quota, and so on)
 
-## Display and UI tweaks
-After a few weeks of use, revisit how things look: how new volumes and updates are shown,
-and any screens that feel clunky in day-to-day use.
+## UI visual overhaul (after the features are done)
+Make the whole app more visually appealing once the functionality is settled: a consistent
+look across My Manga, series pages, stats and the menus. Also revisit how new volumes and
+updates are shown, and any screens that feel clunky in day-to-day use.
 
 ## Feature ideas
 - Barcode scanning to add or mark owned volumes
