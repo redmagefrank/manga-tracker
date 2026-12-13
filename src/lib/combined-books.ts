@@ -7,6 +7,8 @@ export type CombinedBook = { from: number; to: number };
 export const COMBINED_BOOKS: Record<number, CombinedBook[]> = {
   // Air Gear: Del Rey published vols. 15, 16 and 17 together as "Air Gear 15/16/17".
   30074: [{ from: 15, to: 17 }],
+  // The Wallflower (Yamato Nadeshiko Shichihenge): Kodansha published vols. 22, 23 and 24 together.
+  30422: [{ from: 22, to: 24 }],
 };
 
 /**

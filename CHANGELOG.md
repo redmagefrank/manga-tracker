@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"wallflower 22-24"**: The Wallflower's vols. 22–24, printed in English as one book, show
+  as a single "Vol. 22–24" between 21 and 25, like Air Gear 15–17; owning or reading it covers
+  all three.
 - **"zelda books"**: every Legend of Zelda manga book has VIZ's own ISBN, so Minish Cap and
   Majora's Mask no longer show a video game guide's cover. Game guides, art books and
   encyclopedias are no longer taken for manga volumes. A series picture uses a volume 1 you
