@@ -8,7 +8,7 @@ export type { SyncResult };
 
 const STALE_AFTER_DAYS = 7;
 // Lists checked before the matching rules last improved are refreshed on next open.
-const RULES_UPDATED_AT = Date.parse('2026-12-13T20:30:00Z');
+const RULES_UPDATED_AT = Date.parse('2026-12-13T22:20:00Z');
 
 export const googleBooksKey = process.env.EXPO_PUBLIC_GOOGLE_BOOKS_API_KEY ?? '';
 

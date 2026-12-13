@@ -178,6 +178,15 @@ export function isbnPublisher(isbn: string): string {
 }
 
 /**
+ * Library-binding reprints (Turtleback, Paw Prints and the like): the same book rebound for
+ * libraries under the rebinder's own ISBN, which cover sites rarely have a picture for.
+ */
+const REBIND_PREFIXES = ['9780606', '9780613', '97814176', '97814177', '97814178', '97814287', '97814352'];
+export function isRebindIsbn(isbn: string | null | undefined): boolean {
+  return Boolean(isbn) && REBIND_PREFIXES.some((p) => isbn!.startsWith(p));
+}
+
+/**
  * Volumes whose ISBN looks like another book with the same name. Generic names such as
  * "Perfect World" or "Roses and Champagne" also belong to unrelated books, and a catalogue's
  * "Volume 1" of one of those can be taken for the manga's. Such a volume:
@@ -194,6 +203,9 @@ export function strayIsbns(
   for (const v of volumes) if (v.isbn) count.set(isbnPublisher(v.isbn), (count.get(isbnPublisher(v.isbn)) ?? 0) + 1);
   const top = Math.max(0, ...count.values());
   const out = new Set<number>();
+  // A library rebind's ISBN, where the series has the publisher's own ISBNs: look again.
+  if (volumes.some((v) => v.isbn && !isRebindIsbn(v.isbn)))
+    for (const v of volumes) if (isRebindIsbn(v.isbn)) out.add(v.number);
   if (top < 2) return out;
   const main = [...count].filter(([, n]) => n === top).map(([p]) => p);
   const lastMain = Math.max(
@@ -251,6 +263,7 @@ export function singleVolume(listings: BookListing[], seriesTitles: string[], sh
     if (l.language && !['en', 'eng'].includes(l.language)) continue;
     if (notVolume(`${l.title} ${l.subtitle ?? ''}`) || special(l.title)) continue;
     if (l.publisher && GUIDE_PUBLISHER.test(l.publisher)) continue;
+    if (isRebindIsbn(l.isbn13)) continue;
     if (splitVolume(l.title)) continue; // numbered: handled by parseVolumes
     const keys = [...baseKeys(l.title), ...(l.subtitle ? baseKeys(`${l.title} ${l.subtitle}`) : [])];
     if (!keys.some((k) => wanted.has(k))) continue;
@@ -294,7 +307,9 @@ export function parseVolumes(
   const isbnsByNumber = new Map<number, { isbn: string; cover: string | null }[]>();
   const special = editionFilter(SPECIAL_EDITION, seriesTitles);
 
-  for (const l of listings) {
+  for (const listing of listings) {
+    // A library rebind still shows the volume is out, but its ISBN and picture aren't wanted.
+    const l = isRebindIsbn(listing.isbn13) ? { ...listing, isbn13: null, thumbnail: null } : listing;
     if (l.language && !['en', 'eng'].includes(l.language)) continue;
     if (l.isbn13 && !ENGLISH_ISBN.test(l.isbn13)) continue; // e.g. Brazilian or Spanish editions
     // Subtitles sometimes carry the volume ("Vol. 2"); sometimes a real subtitle follows it.
@@ -445,7 +460,12 @@ export function openLibraryListings(docs: OpenLibraryDoc[]): BookListing[] {
       subtitle: d.subtitle,
       language: d.language?.includes('eng') ? 'en' : d.language?.length ? d.language[0] : null,
       publishedDate: openLibraryDate(d.publish_date),
-      isbn13: isbns.find((i) => ENGLISH_ISBN.test(i)) ?? isbns[0] ?? null,
+      // The publisher's own edition before a library rebind of it.
+      isbn13:
+        isbns.find((i) => ENGLISH_ISBN.test(i) && !isRebindIsbn(i)) ??
+        isbns.find((i) => ENGLISH_ISBN.test(i)) ??
+        isbns[0] ??
+        null,
       // Open Library merges editions in several languages; its cover is only safe for English-only records.
       thumbnail:
         d.cover_i && d.language?.length === 1 && d.language[0] === 'eng'

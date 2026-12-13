@@ -1386,3 +1386,27 @@ test('a volume out in the last 14 days and not owned is flagged as new', async (
   assert.equal(seriesTotals([...base, v(3, '2026-11-20')], today).newRelease, null);
   assert.equal(seriesTotals([...base, v(3, '2026-12-20')], today).newRelease, null);
 });
+
+test("library rebinds (Turtleback, Paw Prints) are never taken for the publisher's book", async () => {
+  const { strayIsbns, isRebindIsbn } = await import('../supabase/functions/_shared/volume-parse.ts');
+  assert.ok(isRebindIsbn('9781428709591'));
+  assert.ok(!isRebindIsbn('9780345481436'));
+  // Guru Guru Pon-chan: Del Rey's ISBNs, with vols. 6 and 9 taken from library rebinds.
+  const vols = [
+    { number: 5, isbn: '9780345481429', releaseDate: '2006-07-01' },
+    { number: 6, isbn: '9781428709591', releaseDate: '2006-10-01' },
+    { number: 7, isbn: '9780345481443', releaseDate: '2007-01-01' },
+    { number: 8, isbn: '9780345481450', releaseDate: '2007-04-01' },
+    { number: 9, isbn: '9781435249400', releaseDate: '2008-01-01' },
+  ];
+  assert.deepEqual([...strayIsbns(vols)].sort(), [6, 9]);
+  // Listings: the rebind is skipped, Del Rey's listing kept.
+  const parsed = parseVolumes(
+    [
+      { title: 'Guru Guru Pon-Chan 6', isbn13: '9781428709591', language: 'en' },
+      { title: 'Guru Guru Pon-Chan 6', isbn13: '9780345481436', language: 'en' },
+    ],
+    ['Guru Guru Pon-chan'],
+  );
+  assert.equal(parsed.find((v) => v.number === 6)?.isbn, '9780345481436');
+});
