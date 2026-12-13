@@ -18,6 +18,7 @@ import {
   formatDate,
   isCollected,
   seriesTotals,
+  shelfBadge,
   shortDate,
   todayIso,
   totalsLine,
@@ -372,6 +373,7 @@ export default function SeriesScreen() {
           {!follow.wishlist ? (
             <ReadingCard
               totals={totals}
+              finished={shelfBadge(series.status, totals) === 'complete' && totals.allRead}
               units={grid
                 .filter((g) => g.state !== 'upcoming')
                 .map((g) => ({ id: g.id, number: g.number, read: g.read, owned: g.state === 'owned' }))}

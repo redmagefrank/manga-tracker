@@ -37,7 +37,9 @@ export const SeriesCard = memo(function SeriesCard({
   const covers = seriesCoverSources(entry.series, entry.volumes);
   const shelf = shelfBadge(entry.series.status, totals);
   const reading = readingLine(totals);
-  const allRead = totals.ownedCount > 0 && totals.ownedReadCount === totals.ownedCount;
+  const allRead = totals.readingOwnedCount > 0 && totals.ownedReadCount === totals.readingOwnedCount;
+  // Green once the series is complete on the shelf and every volume is read.
+  const finished = shelf === 'complete' && totals.allRead;
 
   return (
     <View style={{ width }}>
@@ -79,16 +81,16 @@ export const SeriesCard = memo(function SeriesCard({
                 </T>
               </View>
             ) : null}
-            {totals.ownedCount ? (
+            {totals.readingOwnedCount ? (
               <View
                 accessibilityLabel={reading ?? undefined}
                 style={[styles.readTrack, { backgroundColor: 'rgba(0,0,0,0.35)' }]}
               >
                 <View
                   style={{
-                    width: `${Math.round((totals.ownedReadCount / totals.ownedCount) * 100)}%`,
+                    width: `${Math.round((totals.ownedReadCount / totals.readingOwnedCount) * 100)}%`,
                     height: '100%',
-                    backgroundColor: allRead ? '#16A34A' : theme.accent,
+                    backgroundColor: finished ? '#16A34A' : theme.accent,
                   }}
                 />
               </View>
@@ -105,7 +107,7 @@ export const SeriesCard = memo(function SeriesCard({
               : totalsLine(totals, shelf === 'complete')}
           </T>
           {reading ? (
-            <T size={12} numberOfLines={1} color={allRead ? '#16A34A' : theme.textSecondary}>
+            <T size={12} numberOfLines={1} color={finished ? '#16A34A' : theme.textSecondary}>
               {allRead
                 ? 'All read ✓'
                 : totals.nextToRead != null && totals.ownedReadCount > 0

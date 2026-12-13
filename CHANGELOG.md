@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"reading green"**: the reading bar turns green only when a series is complete on your
+  shelf and every volume is read. Separate omnibus and other collected editions (Hunter x
+  Hunter, Berserk) no longer count toward reading progress, the unread filter or the reading
+  backlog in Stats.
 - **"reading progress"**: a Reading card on each series page shows how many owned volumes
   you've read, with a one-tap "Finished Vol. N" and "Read up to…" (tap the last volume you've
   read to mark everything before it). Series cards on My Manga get a thin reading bar and a

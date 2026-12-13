@@ -14,11 +14,14 @@ export type ReadingUnit = { id: string; number: number; read: boolean; owned: bo
  */
 export function ReadingCard({
   totals,
+  finished,
   units,
   onFinished,
   onReadUpTo,
 }: {
   totals: SeriesTotals;
+  /** Complete on the shelf and all read: the bar turns green. */
+  finished: boolean;
   /** Released volumes on the main shelf, in order. */
   units: ReadingUnit[];
   onFinished: (unit: ReadingUnit) => void;
@@ -31,7 +34,7 @@ export function ReadingCard({
 
   const word = totals.unitLabel === 'omnibus' ? 'Omnibus' : 'Vol.';
   const plural = totals.unitLabel === 'omnibus' ? 'omnibuses' : 'volumes';
-  const owned = totals.ownedCount;
+  const owned = totals.readingOwnedCount;
   const read = totals.ownedReadCount;
   const allRead = owned > 0 && read === owned;
   const next = units.find((u) => u.number === totals.nextToRead) ?? null;
@@ -56,7 +59,7 @@ export function ReadingCard({
         <View
           style={{ height: scale(8), borderRadius: 4, overflow: 'hidden', backgroundColor: theme.backgroundSelected }}
         >
-          <View style={{ width: `${pct}%`, height: '100%', backgroundColor: allRead ? theme.owned : theme.accent }} />
+          <View style={{ width: `${pct}%`, height: '100%', backgroundColor: finished ? theme.owned : theme.accent }} />
         </View>
       ) : null}
       {next || unreadOwned > 0 ? (

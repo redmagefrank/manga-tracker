@@ -1220,3 +1220,18 @@ test('wishlist share text: ranges, notes and missing volumes', () => {
     ].join('\n'),
   );
 });
+
+test('reading progress counts only volumes owned as themselves, not via a separate omnibus', () => {
+  const vols: VolumeInput[] = [
+    { number: 1, edition: 'standard', releaseDate: '2020-01-01', owned: true, read: true },
+    { number: 2, edition: 'standard', releaseDate: '2020-02-01', owned: false, read: false },
+    { number: 3, edition: 'standard', releaseDate: '2020-03-01', owned: true, read: false },
+    { number: 1, edition: 'omnibus', releaseDate: '2021-01-01', coversFrom: 1, coversTo: 3, owned: true, read: false },
+  ];
+  const t = seriesTotals(vols, '2026-12-13');
+  assert.equal(t.ownedCount, 3); // the omnibus fills the shelf
+  assert.equal(t.readingOwnedCount, 2); // but reading counts vols 1 and 3 only
+  assert.equal(t.ownedReadCount, 1);
+  assert.equal(t.allRead, false);
+  assert.equal(t.nextToRead, 2);
+});

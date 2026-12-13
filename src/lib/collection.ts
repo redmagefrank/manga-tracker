@@ -39,8 +39,15 @@ export type SeriesTotals = {
   missingCount: number;
   gapCount: number;
   readCount: number;
-  /** Owned, released volumes marked read (the reading bar: ownedReadCount of ownedCount). */
+  /**
+   * Main-shelf volumes owned as themselves, not through a separate omnibus or other collected
+   * edition (Hunter x Hunter, Berserk): what reading progress counts.
+   */
+  readingOwnedCount: number;
+  /** Of those, the ones marked read (the reading bar: ownedReadCount of readingOwnedCount). */
   ownedReadCount: number;
+  /** Every released main-shelf volume is marked read. */
+  allRead: boolean;
   /** The volume after the highest one read (or the first), when it is out and not read yet. */
   nextToRead: number | null;
   latestReleased: number | null;
@@ -128,10 +135,10 @@ function nextToRead(released: { number: number; read: boolean }[]): number | nul
 
 /** "Read 7 of 12", "All read" or "Not started" for the owned volumes; null when none are owned. */
 export function readingLine(t: SeriesTotals): string | null {
-  if (!t.ownedCount) return null;
-  if (t.ownedReadCount === t.ownedCount) return 'All read';
+  if (!t.readingOwnedCount) return null;
+  if (t.ownedReadCount === t.readingOwnedCount) return 'All read';
   if (t.ownedReadCount === 0 && t.readCount === 0) return 'Not started';
-  return `Read ${t.ownedReadCount} of ${t.ownedCount}`;
+  return `Read ${t.ownedReadCount} of ${t.readingOwnedCount}`;
 }
 
 export function seriesTotals(volumes: VolumeInput[], today: string): SeriesTotals {
@@ -146,7 +153,9 @@ export function seriesTotals(volumes: VolumeInput[], today: string): SeriesTotal
     missingCount: views.filter((v) => v.state === 'missing' || v.state === 'missing-gap').length,
     gapCount: views.filter((v) => v.state === 'missing-gap').length,
     readCount: views.filter((v) => v.read).length,
-    ownedReadCount: released.filter((v) => v.state === 'owned' && v.read).length,
+    readingOwnedCount: released.filter((v) => v.owned).length,
+    ownedReadCount: released.filter((v) => v.owned && v.read).length,
+    allRead: released.length > 0 && released.every((v) => v.read),
     nextToRead: nextToRead(released),
     latestReleased: released.length ? released[released.length - 1].number : null,
     nextVolume: next ? { number: next.number, releaseDate: next.releaseDate ?? null } : null,

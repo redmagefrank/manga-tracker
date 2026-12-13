@@ -93,7 +93,7 @@ export default function Library() {
       if (!matchesGenres(e, audiences, topics)) return false;
       const mine = e.volumes.map(userVolume);
       if (extras.includes('preorders') && !mine.some((u) => u.preordered && !u.owned)) return false;
-      if (extras.includes('unread') && !mine.some((u) => u.owned && !u.read)) return false;
+      if (extras.includes('unread') && t.ownedReadCount >= t.readingOwnedCount) return false;
       if (extras.includes('soon')) {
         const d = t.nextVolume?.releaseDate;
         if (!d || d > in30Days()) return false;

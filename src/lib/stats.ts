@@ -16,6 +16,8 @@ export type CollectionStats = {
   unread: number;
   /** Unread share of owned volumes, 0–100. */
   unreadPercent: number;
+  /** Volumes owned as themselves (not through a separate omnibus): what unread counts against. */
+  readable: number;
   closest: SeriesCount[];
   biggestGaps: SeriesCount[];
   /** "2027-03" → releases that month, soonest first. */
@@ -27,6 +29,7 @@ export function collectionStats(list: StatsSeries[], today: string, top = 5): Co
   let missing = 0;
   let preordered = 0;
   let unread = 0;
+  let readable = 0;
   const incomplete: SeriesCount[] = [];
   const upcoming: Upcoming[] = [];
   for (const s of list) {
@@ -35,7 +38,9 @@ export function collectionStats(list: StatsSeries[], today: string, top = 5): Co
     for (const v of units) {
       if (v.state === 'owned') {
         owned++;
-        if (!v.read) unread++;
+        // Reading counts volumes owned as themselves, not through a separate omnibus.
+        if (v.owned) readable++;
+        if (v.owned && !v.read) unread++;
       }
       if (v.state === 'upcoming') {
         if (v.preordered) preordered++;
@@ -64,7 +69,8 @@ export function collectionStats(list: StatsSeries[], today: string, top = 5): Co
     missing,
     preordered,
     unread,
-    unreadPercent: owned ? Math.round((unread / owned) * 100) : 0,
+    unreadPercent: readable ? Math.round((unread / readable) * 100) : 0,
+    readable,
     closest: [...incomplete].sort((a, b) => a.missing - b.missing || byTitle(a, b)).slice(0, top),
     biggestGaps: [...incomplete].sort((a, b) => b.missing - a.missing || byTitle(a, b)).slice(0, top),
     upcomingByMonth: [...months].map(([month, releases]) => ({ month, releases })),

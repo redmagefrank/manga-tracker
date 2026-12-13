@@ -83,7 +83,7 @@ export default function Stats() {
                 ? 'No volumes owned yet.'
                 : stats.unread === 0
                   ? 'You have read every volume you own.'
-                  : `${stats.unread} of your ${stats.owned} volumes are unread (${stats.unreadPercent}%).`}
+                  : `${stats.unread} of your ${stats.readable} volumes are unread (${stats.unreadPercent}%).`}
             </T>
           </Card>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
