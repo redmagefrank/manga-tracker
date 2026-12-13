@@ -5,6 +5,8 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- Guru Guru Pon-chan: vol. 5 has Del Rey's ISBN (now confirmed) and vol. 9, missing from the
+  list, is back. Server only: no app update.
 - **"rebind covers"**: volumes no longer take the ISBN of a library-binding reprint (Turtleback,
   Paw Prints and the like), which cover sites rarely have a picture for, so those volumes showed
   blank or grey, when the publisher's own ISBN is listed (a rebind is still used as a last
