@@ -119,6 +119,9 @@ export default function Library() {
             onPress={() => router.push('/missing')}
           />
         </View>
+        <View style={{ flexGrow: 1 }}>
+          <Button label="Collection stats" kind="secondary" onPress={() => router.push('/stats')} />
+        </View>
       </View>
 
       {attention ? (
