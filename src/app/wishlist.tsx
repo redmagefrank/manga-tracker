@@ -115,15 +115,28 @@ export default function Wishlist() {
                 selected: soon ? ['soon'] : [],
                 onPress: () => setSoon((x) => !x),
               },
+              { title: 'Sort by', options: SORTS, selected: [sort], onPress: (k) => setSort(k as Sort) },
               {
                 title: 'Audience',
+                collapsible: true,
                 options: [{ key: 'any', label: 'Any' }, ...genreOptions(items ?? [], AUDIENCES)],
                 selected: [genre],
                 onPress: pickGenre,
               },
-              { title: 'Genre', options: genreOptions(items ?? [], GENRES), selected: [genre], onPress: pickGenre },
-              { title: 'Theme', options: genreOptions(items ?? [], THEMES), selected: [genre], onPress: pickGenre },
-              { title: 'Sort by', options: SORTS, selected: [sort], onPress: (k) => setSort(k as Sort) },
+              {
+                title: 'Genre',
+                collapsible: true,
+                options: genreOptions(items ?? [], GENRES),
+                selected: [genre],
+                onPress: pickGenre,
+              },
+              {
+                title: 'Theme',
+                collapsible: true,
+                options: genreOptions(items ?? [], THEMES),
+                selected: [genre],
+                onPress: pickGenre,
+              },
             ]}
           />
           {!shown.length ? <T secondary>None with that status.</T> : null}

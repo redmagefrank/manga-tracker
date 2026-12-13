@@ -18,6 +18,8 @@ export type SheetSection = {
   onPress: (key: string) => void;
   /** A short line under the title. */
   hint?: string;
+  /** Long lists start folded away; the header shows what's picked in them. */
+  collapsible?: boolean;
 };
 
 export function FilterButton({
@@ -88,26 +90,7 @@ export function FilterButton({
             </View>
             <ScrollView contentContainerStyle={{ gap: Spacing.four, paddingBottom: Spacing.three }}>
               {sections.map((s) => (
-                <View key={s.title} style={{ gap: Spacing.two }}>
-                  <T size={14} weight="600" secondary>
-                    {s.title}
-                  </T>
-                  {s.hint ? (
-                    <T size={12} secondary>
-                      {s.hint}
-                    </T>
-                  ) : null}
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
-                    {s.options.map((o) => (
-                      <Chip
-                        key={o.key}
-                        label={o.label}
-                        selected={s.selected.includes(o.key)}
-                        onPress={() => s.onPress(o.key)}
-                      />
-                    ))}
-                  </View>
-                </View>
+                <Section key={s.title} section={s} />
               ))}
             </ScrollView>
             <Button label="Done" onPress={() => setOpen(false)} />
@@ -118,7 +101,68 @@ export function FilterButton({
   );
 }
 
+function Section({ section: s }: { section: SheetSection }) {
+  const theme = useTheme();
+  const [open, setOpen] = useState(!s.collapsible);
+  // What's picked here, shown on a folded header ("Seinen"); "Any" counts as nothing.
+  const picked = s.options.filter((o) => s.selected.includes(o.key) && o.key !== 'any');
+  const chips = (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
+      {s.options.map((o) => (
+        <Chip key={o.key} label={o.label} selected={s.selected.includes(o.key)} onPress={() => s.onPress(o.key)} />
+      ))}
+    </View>
+  );
+  if (!s.collapsible) {
+    return (
+      <View style={{ gap: Spacing.two }}>
+        <T size={14} weight="600" secondary>
+          {s.title}
+        </T>
+        {s.hint ? (
+          <T size={12} secondary>
+            {s.hint}
+          </T>
+        ) : null}
+        {chips}
+      </View>
+    );
+  }
+  return (
+    <View style={{ gap: Spacing.two }}>
+      <Pressable
+        onPress={() => setOpen((o) => !o)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        style={[styles.fold, { borderColor: theme.border }]}
+      >
+        <T size={14} weight="600" secondary>
+          {open ? '▾' : '▸'} {s.title}
+        </T>
+        <T
+          size={13}
+          color={picked.length ? theme.accent : theme.textSecondary}
+          numberOfLines={1}
+          style={{ flex: 1, textAlign: 'right' }}
+        >
+          {picked.length
+            ? picked.map((o) => o.label.replace(/ \(\d+\)$/, '')).join(', ')
+            : `${s.options.filter((o) => o.key !== 'any').length} choices`}
+        </T>
+      </Pressable>
+      {open ? chips : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  fold: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    paddingVertical: Spacing.two,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
   button: {
     flexDirection: 'row',
     alignItems: 'center',

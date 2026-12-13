@@ -150,12 +150,6 @@ export default function Recommendations() {
               onPress: (k) => setStatus(k as StatusFilter),
             },
             {
-              title: 'Genre',
-              options: [{ key: 'any', label: 'Any' }, ...recGenres.map((g) => ({ key: g, label: g }))],
-              selected: [genre],
-              onPress: setGenre,
-            },
-            {
               title: 'Sort by',
               options: [
                 { key: 'best', label: 'Best match' },
@@ -164,6 +158,13 @@ export default function Recommendations() {
               ],
               selected: [sort],
               onPress: (k) => setSort(k as 'best' | 'volumes' | 'title'),
+            },
+            {
+              title: 'Genre',
+              collapsible: true,
+              options: [{ key: 'any', label: 'Any' }, ...recGenres.map((g) => ({ key: g, label: g }))],
+              selected: [genre],
+              onPress: setGenre,
             },
           ]}
         />

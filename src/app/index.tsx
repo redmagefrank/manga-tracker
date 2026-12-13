@@ -250,18 +250,31 @@ export default function Library() {
                   onPress: (k) => toggleExtra(k as Extra),
                 },
                 {
-                  title: 'Audience',
-                  options: [{ key: 'any', label: 'Any' }, ...genreOptions(library ?? [], AUDIENCES)],
-                  selected: [genre],
-                  onPress: pickGenre,
-                },
-                { title: 'Genre', options: genreOptions(library ?? [], GENRES), selected: [genre], onPress: pickGenre },
-                { title: 'Theme', options: genreOptions(library ?? [], THEMES), selected: [genre], onPress: pickGenre },
-                {
                   title: 'Sort by',
                   options: SORTS,
                   selected: [sort],
                   onPress: (k) => setSort(k as Sort),
+                },
+                {
+                  title: 'Audience',
+                  collapsible: true,
+                  options: [{ key: 'any', label: 'Any' }, ...genreOptions(library ?? [], AUDIENCES)],
+                  selected: [genre],
+                  onPress: pickGenre,
+                },
+                {
+                  title: 'Genre',
+                  collapsible: true,
+                  options: genreOptions(library ?? [], GENRES),
+                  selected: [genre],
+                  onPress: pickGenre,
+                },
+                {
+                  title: 'Theme',
+                  collapsible: true,
+                  options: genreOptions(library ?? [], THEMES),
+                  selected: [genre],
+                  onPress: pickGenre,
                 },
               ]}
             />
