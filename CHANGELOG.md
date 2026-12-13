@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"caught up icons"**: series cards show owning and reading separately at the top right. The
+  missing count (or a ✓, blue for "own everything out so far", green for complete) sits on top,
+  and a 📖 under it lights up orange once you've read everything you own. Filter & sort gains
+  "Read everything owned", and "Caught up" is now called "Own everything out".
 - **"english series covers"**: a series' picture always tries its English volume 1 cover first
   (saved copy, then the publisher pictures) even before the server has saved it, and falls
   back to AniList's (usually Japanese) picture only when none of those loads.

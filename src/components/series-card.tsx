@@ -71,26 +71,40 @@ export const SeriesCard = memo(function SeriesCard({
                 </T>
               </View>
             ) : null}
-            {totals.missingCount > 0 ? (
-              <View
-                style={[
-                  styles.badge,
-                  {
-                    backgroundColor: theme.missing,
-                  },
-                ]}
-              >
-                <T size={12} weight="700" color="#fff">
-                  {totals.missingCount} missing
-                </T>
-              </View>
-            ) : shelf ? (
-              <View style={[styles.badge, { backgroundColor: shelf === 'complete' ? theme.complete : theme.caughtUp }]}>
-                <T size={12} weight="700" color="#fff">
-                  {shelf === 'complete' ? '✓ Complete' : '✓ Caught up'}
-                </T>
-              </View>
-            ) : null}
+            {/* Owning (missing count, or ✓ when you own everything out) and reading (📖 lit
+                once you've read everything you own), stacked at the top right. */}
+            <View style={styles.status}>
+              {totals.missingCount > 0 ? (
+                <View style={[styles.pill, { backgroundColor: theme.missing }]}>
+                  <T size={12} weight="700" color="#fff">
+                    {totals.missingCount} missing
+                  </T>
+                </View>
+              ) : shelf ? (
+                <View
+                  accessibilityLabel={
+                    shelf === 'complete'
+                      ? 'Complete: you own every volume'
+                      : 'Caught up: you own every volume out so far'
+                  }
+                  style={[styles.icon, { backgroundColor: shelf === 'complete' ? theme.complete : theme.caughtUp }]}
+                >
+                  <T size={14} weight="700" color="#fff" style={{ lineHeight: scale(17) }}>
+                    ✓
+                  </T>
+                </View>
+              ) : null}
+              {totals.readingOwnedCount ? (
+                <View
+                  accessibilityLabel={allRead ? 'Read everything you own' : 'Unread volumes on your shelf'}
+                  style={[styles.icon, { backgroundColor: allRead ? theme.reading : 'rgba(23,23,31,0.78)' }]}
+                >
+                  <T size={13} style={{ opacity: allRead ? 1 : 0.45, lineHeight: scale(16) }}>
+                    📖
+                  </T>
+                </View>
+              ) : null}
+            </View>
             {totals.readingOwnedCount ? (
               <View
                 accessibilityLabel={reading ?? undefined}
@@ -160,12 +174,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: scale(7),
     paddingVertical: scale(2),
   },
-  badge: {
+  status: {
     position: 'absolute',
     top: scale(6),
     right: scale(6),
+    alignItems: 'flex-end',
+    gap: scale(5),
+  },
+  pill: {
     borderRadius: 999,
     paddingHorizontal: scale(8),
     paddingVertical: scale(2),
+  },
+  icon: {
+    width: scale(26),
+    height: scale(26),
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

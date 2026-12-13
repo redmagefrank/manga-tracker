@@ -28,12 +28,12 @@ import { MilestoneBanner } from '@/components/milestone-banner';
 
 type Filter = 'all' | 'missing' | 'caught-up' | 'complete';
 type Sort = 'recent' | 'added' | 'title' | 'missing' | 'fewest' | 'next' | 'volumes';
-type Extra = 'new' | 'preorders' | 'unread' | 'soon';
+type Extra = 'new' | 'preorders' | 'allread' | 'unread' | 'soon';
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'missing', label: 'Missing volumes' },
-  { key: 'caught-up', label: 'Caught up' },
+  { key: 'caught-up', label: 'Own everything out' },
   { key: 'complete', label: 'Complete' },
 ];
 
@@ -50,6 +50,7 @@ const SORTS: { key: Sort; label: string }[] = [
 const EXTRAS: { key: Extra; label: string }[] = [
   { key: 'new', label: `New volume out in the last ${NEW_RELEASE_DAYS} days` },
   { key: 'preorders', label: 'Has pre-orders' },
+  { key: 'allread', label: 'Read everything owned' },
   { key: 'unread', label: 'Has unread volumes' },
   { key: 'soon', label: 'Next volume within 30 days' },
 ];
@@ -99,6 +100,8 @@ export default function Library() {
       const mine = e.volumes.map(userVolume);
       if (extras.includes('new') && !t.newRelease) return false;
       if (extras.includes('preorders') && !mine.some((u) => u.preordered && !u.owned)) return false;
+      if (extras.includes('allread') && !(t.readingOwnedCount > 0 && t.ownedReadCount >= t.readingOwnedCount))
+        return false;
       if (extras.includes('unread') && t.ownedReadCount >= t.readingOwnedCount) return false;
       if (extras.includes('soon')) {
         const d = t.nextVolume?.releaseDate;
