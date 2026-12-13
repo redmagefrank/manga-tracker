@@ -41,7 +41,7 @@ updates are shown, and any screens that feel clunky in day-to-day use.
 
 ## Feature ideas
 - Release calendar with preorder reminders
-- Wishlist with price-drop alerts
+- Wishlist share link for friends (read-only, for gift ideas)
 - Social: share shelves, friends, lending
 - Reading progress and ratings, with recommendations
 - Special edition tracking

@@ -5,6 +5,12 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"wishlist"**: a Wishlist for series you want but haven't started. Add with ☆ Wishlist
+  in Add a series or Recommendations; the Wishlist page (button on My Manga) shows volume
+  count, status and next release, with notes, a status filter and sorts. **Start collecting**
+  moves a series into My Manga. Wishlisted series get new-volume alerts (switch in Account
+  settings) but stay out of My Manga, Missing volumes, stats and the export, and are no
+  longer recommended.
 - **"bug reports"**: ☰ → **Report a bug** sends a description (and, once the next app
   install is on the phone, an optional screenshot) along with the account, app version and
   phone model. It's emailed to the app's owner right away (Reply goes to the reporter) and
