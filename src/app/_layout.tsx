@@ -31,7 +31,7 @@ function RootStack() {
         <Stack.Screen name="sign-in" options={{ title: 'Sign in', headerShown: false }} />
       </Stack.Protected>
       <Stack.Protected guard={supabaseConfigured && signedIn}>
-        <Stack.Screen name="index" options={{ title: 'My manga' }} />
+        <Stack.Screen name="index" options={{ title: 'My Manga' }} />
         <Stack.Screen name="search" options={{ title: 'Add a series' }} />
         <Stack.Screen name="missing" options={{ title: 'Missing volumes' }} />
         <Stack.Screen name="attention" options={{ title: 'Needs attention' }} />
