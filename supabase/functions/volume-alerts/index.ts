@@ -876,21 +876,21 @@ async function refreshStatuses(db: Client, dry: boolean, summary: Summary) {
   const before = new Date(Date.now() - STATUS_EVERY_HOURS * 3600e3).toISOString();
   const { data, error } = await db
     .from('series')
-    .select('id, anilist_id, status')
+    .select('id, anilist_id, status, cover_url')
     .not('anilist_id', 'is', null)
     .or(`status_checked_at.is.null,status_checked_at.lt.${before}`)
     .order('status_checked_at', { ascending: true, nullsFirst: true })
     .limit(STATUS_BATCH);
   // Before the migration that adds status_checked_at: skip quietly.
   if (error) return void (summary.statuses = `skipped: ${error.message}`);
-  const rows = (data ?? []) as { id: string; anilist_id: number; status: string | null }[];
+  const rows = (data ?? []) as { id: string; anilist_id: number; status: string | null; cover_url: string | null }[];
   if (!rows.length) return void (summary.statuses = { checked: 0 });
   const res = await fetch('https://graphql.anilist.co', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({
       query:
-        'query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: MANGA) { id status(version: 2) genres tags { name rank isMediaSpoiler } } } }',
+        'query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: MANGA) { id status(version: 2) genres tags { name rank isMediaSpoiler } coverImage { extraLarge large } } } }',
       variables: { ids: rows.map((r) => r.anilist_id) },
     }),
   }).catch(() => null);
@@ -901,7 +901,10 @@ async function refreshStatuses(db: Client, dry: boolean, summary: Summary) {
     status: string | null;
     genres?: string[];
     tags?: { name: string; rank: number; isMediaSpoiler: boolean }[];
+    coverImage?: { extraLarge?: string | null; large?: string | null };
   }[];
+  // A series without its own picture (for example after being relinked) gets AniList's.
+  const coverOf = new Map(media.map((m) => [m.id, m.coverImage?.extraLarge ?? m.coverImage?.large ?? null]));
   const statusOf = new Map(media.map((m) => [m.id, m.status]));
   const genresOf = new Map(media.map((m) => [m.id, m.genres ?? null]));
   // The tags that describe a series well (Shounen, Isekai, ...), leaving out spoilers.
@@ -922,6 +925,7 @@ async function refreshStatuses(db: Client, dry: boolean, summary: Summary) {
           status_checked_at: now,
           ...(genres ? { genres } : {}),
           ...(statusOf.has(r.anilist_id) ? { tags: tagsOf.get(r.anilist_id) ?? [] } : {}),
+          ...(!r.cover_url && coverOf.get(r.anilist_id) ? { cover_url: coverOf.get(r.anilist_id) } : {}),
         })
         .eq('id', r.id);
   }

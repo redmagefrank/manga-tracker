@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- Perfect World (Rie Aruga) was linked to a different AniList manga of the same name, so
+  its series picture was that manga's. It's relinked, and the hourly job fills in a picture
+  from AniList for any series that has none.
 - **"right first volumes"**: Perfect World 1 and Roses and Champagne 1 showed another book's
   cover, because a book with the same name had been taken for volume 1. Both now have the
   right ISBNs. Lookups now skip a volume whose ISBN comes from a publisher no other volume
