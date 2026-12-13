@@ -935,6 +935,21 @@ test('the health check names what is wrong in words', async () => {
       'No cover found for vol. 3',
     ],
   );
+  // Air Gear 15-17 were printed in English only as one 3-in-1: not a gap.
+  assert.deepEqual(
+    healthProblems({
+      volumes: [
+        v(14, '9780345508171'),
+        v(15, null),
+        v(16, null),
+        v(17, null),
+        v(18, '9781935429098'),
+        v(1, '9780345508188', { edition: 'omnibus', covers_from: 15, covers_to: 17 }),
+      ],
+      today: '2026-12-12',
+    }),
+    [],
+  );
 });
 
 test('Complete and Caught up badges', async () => {

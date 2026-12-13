@@ -10,6 +10,9 @@ export type HealthVolume = {
   release_date: string | null;
   cover_path: string | null;
   cover_checked_at: string | null;
+  /** Collected editions: the single volumes inside. */
+  covers_from?: number | null;
+  covers_to?: number | null;
 };
 
 export type HealthInput = {
@@ -29,8 +32,20 @@ export function healthProblems({ volumes, englishVolumes, today }: HealthInput):
   }
   const standard = volumes.filter((v) => v.edition === 'standard');
   const highest = Math.max(0, ...standard.filter((v) => v.isbn || v.source === 'manual').map((v) => v.number));
+  // Singles printed in English only inside a collected book (Air Gear 15-17 came out as one
+  // 3-in-1) have no book of their own, and that's right.
+  const inCollected = (n: number) =>
+    volumes.some(
+      (o) =>
+        o.edition !== 'standard' &&
+        o.isbn &&
+        o.covers_from != null &&
+        o.covers_to != null &&
+        o.covers_from <= n &&
+        n <= o.covers_to,
+    );
   const gaps = standard
-    .filter((v) => v.number < highest && !v.isbn && v.source !== 'manual')
+    .filter((v) => v.number < highest && !v.isbn && v.source !== 'manual' && !inCollected(v.number))
     .map((v) => v.number)
     .sort((a, b) => a - b);
   if (gaps.length) out.push(`No book found for ${volumeList(gaps)}`);

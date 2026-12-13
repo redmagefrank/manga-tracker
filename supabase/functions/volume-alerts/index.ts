@@ -475,7 +475,7 @@ async function health(db: Client, dry: boolean, summary: Summary) {
   const volumesOf = async (id: string) => {
     const { data } = await db
       .from('volumes')
-      .select('number, edition, isbn, source, release_date, cover_path, cover_checked_at')
+      .select('number, edition, isbn, source, release_date, cover_path, cover_checked_at, covers_from, covers_to')
       .eq('series_id', id);
     return (data ?? []) as HealthVolume[];
   };
