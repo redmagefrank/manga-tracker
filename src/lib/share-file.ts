@@ -1,26 +1,37 @@
-import { Share } from 'react-native';
+import { requireOptionalNativeModule } from 'expo';
+import { Platform } from 'react-native';
+
+export type ShareResult = 'shared' | 'saved' | 'cancelled';
 
 /**
- * Opens the phone's share sheet with a file (save to Drive, email it, open in Sheets...).
- * An app installed before file sharing was added has no file module, so it shares the
- * text instead.
+ * Hands a file to the phone. Where the app has file sharing, the share sheet opens (Drive,
+ * email, Sheets...). An app installed before that was added asks for a folder instead
+ * (Downloads, say) and saves the file there. A big spreadsheet is never sent as text,
+ * which Android can't carry and which crashed the app.
  */
-export async function shareTextFile(name: string, text: string, mimeType: string): Promise<void> {
-  let sharing: typeof import('expo-sharing') | null = null;
-  let fs: typeof import('expo-file-system') | null = null;
+export async function shareTextFile(name: string, text: string, mimeType: string): Promise<ShareResult> {
+  // Checked first: loading a module whose native half isn't in the installed app would crash it.
+  if (!requireOptionalNativeModule('FileSystem')) throw new Error('Exporting needs the latest version of the app.');
+  const { Directory, File, Paths } = await import('expo-file-system');
+  if (requireOptionalNativeModule('ExpoSharing')) {
+    const Sharing = await import('expo-sharing');
+    if (await Sharing.isAvailableAsync()) {
+      const file = new File(Paths.cache, name);
+      if (file.exists) file.delete();
+      file.create();
+      file.write(text);
+      await Sharing.shareAsync(file.uri, { mimeType, dialogTitle: name, UTI: 'public.comma-separated-values-text' });
+      return 'shared';
+    }
+  }
+  if (Platform.OS !== 'android') throw new Error('Sharing files needs the latest version of the app.');
+  let folder: InstanceType<typeof Directory>;
   try {
-    sharing = await import('expo-sharing');
-    fs = await import('expo-file-system');
+    folder = await Directory.pickDirectoryAsync();
   } catch {
-    sharing = null;
+    return 'cancelled'; // the folder picker was closed
   }
-  if (sharing && fs && (await sharing.isAvailableAsync().catch(() => false))) {
-    const file = new fs.File(fs.Paths.cache, name);
-    if (file.exists) file.delete();
-    file.create();
-    file.write(text);
-    await sharing.shareAsync(file.uri, { mimeType, dialogTitle: name, UTI: 'public.comma-separated-values-text' });
-    return;
-  }
-  await Share.share({ title: name, message: text });
+  const file = folder.createFile(name, mimeType);
+  file.write(text);
+  return 'saved';
 }

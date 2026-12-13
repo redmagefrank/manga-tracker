@@ -22,11 +22,11 @@ export function AppMenu({ push }: { push: PushStatus }) {
   const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportNote, setExportNote] = useState<{ text: string; error: boolean } | null>(null);
 
   const exportCollection = async () => {
     setExporting(true);
-    setExportError(null);
+    setExportNote(null);
     try {
       const library = await loadLibrary();
       const csv = libraryCsv(
@@ -37,9 +37,11 @@ export function AppMenu({ push }: { push: PushStatus }) {
         })),
         todayIso(),
       );
-      await shareTextFile(`manga-collection-${todayIso()}.csv`, csv, 'text/csv');
+      const name = `manga-collection-${todayIso()}.csv`;
+      const result = await shareTextFile(name, csv, 'text/csv');
+      if (result === 'saved') setExportNote({ text: `Saved ${name}.`, error: false });
     } catch (e) {
-      setExportError(e instanceof Error ? e.message : String(e));
+      setExportNote({ text: `Couldn't export: ${e instanceof Error ? e.message : String(e)}`, error: true });
     } finally {
       setExporting(false);
     }
@@ -87,9 +89,9 @@ export function AppMenu({ push }: { push: PushStatus }) {
               disabled={exporting}
               onPress={() => void exportCollection()}
             />
-            {exportError ? (
-              <T size={13} color={theme.missing}>
-                Couldn&apos;t export: {exportError}
+            {exportNote ? (
+              <T size={13} secondary={!exportNote.error} color={exportNote.error ? theme.missing : undefined}>
+                {exportNote.text}
               </T>
             ) : null}
             <Button

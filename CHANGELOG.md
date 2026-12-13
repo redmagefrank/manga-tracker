@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"export save file"**: fixed Export to spreadsheet crashing on the phone. It asks for a
+  folder (Downloads, say) and saves the CSV there. After the next app rebuild, it opens the
+  share sheet instead.
 - Series whose name starts with another series' name no longer take its volumes. The
   Monster & The Ghost had picked up Monster's. Its wrong volumes were cleared and it is
   looked up again.
