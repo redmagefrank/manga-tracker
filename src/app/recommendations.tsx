@@ -8,7 +8,7 @@ import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { displayTitle, recommendationsFor } from '@/lib/anilist';
 import { matchesStatus, publicationStatus, STATUS_FILTERS, type StatusFilter } from '@/lib/collection';
-import { addSeriesFromAniList, knownEnglishVolumes, loadLibrary } from '@/lib/data';
+import { addSeriesFromAniList, knownEnglishVolumes, loadLibrary, loadWishlist } from '@/lib/data';
 import { becauseLine, recommend, topGenres, type Recommendation } from '@/lib/recommend';
 import { loadSettings } from '@/lib/settings';
 
@@ -41,6 +41,8 @@ export default function Recommendations() {
   const [genres, setGenres] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState<number | null>(null);
+  // Series put on the wishlist from this page (they stay listed, marked, until the next visit).
+  const [wished, setWished] = useState<Set<number>>(new Set());
   const [english, setEnglish] = useState<Map<number, number>>(new Map());
   const [status, setStatus] = useState<StatusFilter>('any');
   const shown = recs?.filter((r) => matchesStatus(r.media.status, status)) ?? null;
@@ -49,7 +51,7 @@ export default function Recommendations() {
     let cancelled = false;
     (async () => {
       try {
-        const [library, settings] = await Promise.all([loadLibrary(), loadSettings()]);
+        const [library, wishlist, settings] = await Promise.all([loadLibrary(), loadWishlist(), loadSettings()]);
         const titleOf = new Map(
           library.filter((e) => e.series.anilist_id).map((e) => [e.series.anilist_id!, e.series.title_display]),
         );
@@ -62,7 +64,9 @@ export default function Recommendations() {
         }));
         if (cancelled) return;
         setGenres(topGenres(sources));
-        const list = recommend(sources, new Set(titleOf.keys()), {
+        // Nothing already collected or already on the wishlist.
+        const skip = new Set([...titleOf.keys(), ...wishlist.flatMap((e) => e.series.anilist_id ?? [])]);
+        const list = recommend(sources, skip, {
           hideAdult: settings.hide_adult,
           ownedTitles: library
             .flatMap((e) => [e.series.title_display, e.series.title_english, e.series.title_romaji])
@@ -82,11 +86,12 @@ export default function Recommendations() {
     };
   }, []);
 
-  const add = async (r: Recommendation) => {
+  const add = async (r: Recommendation, wishlist = false) => {
     setAdding(r.media.id);
     try {
-      const { seriesId } = await addSeriesFromAniList(r.media);
-      router.push({ pathname: '/series/[id]', params: { id: seriesId } });
+      const { seriesId } = await addSeriesFromAniList(r.media, { wishlist });
+      if (wishlist) setWished((w) => new Set(w).add(r.media.id));
+      else router.push({ pathname: '/series/[id]', params: { id: seriesId } });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -151,8 +156,15 @@ export default function Recommendations() {
             ) : null}
             <SeriesFacts media={r.media} englishVolumes={english.get(r.media.id) ?? null} />
             <T size={13}>{becauseLine(r.because)}</T>
-            <View style={{ alignSelf: 'flex-start', marginTop: Spacing.one }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.one }}>
               <Button small label="Add to my library" busy={adding === r.media.id} onPress={() => add(r)} />
+              {wished.has(r.media.id) ? (
+                <T size={14} weight="600" color={theme.owned} style={{ alignSelf: 'center' }}>
+                  ★ On your wishlist
+                </T>
+              ) : (
+                <Button small kind="secondary" label="☆ Wishlist" onPress={() => add(r, true)} />
+              )}
             </View>
           </View>
         </Card>

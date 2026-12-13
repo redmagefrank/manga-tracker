@@ -7,6 +7,7 @@ import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { exportCollection } from '@/lib/export-collection';
 import { pushStatus } from '@/lib/push';
+import { setWishlistAlerts } from '@/lib/data';
 import { deleteMyAccount, useSettings } from '@/lib/settings';
 import { supabase } from '@/lib/supabase';
 
@@ -131,6 +132,27 @@ export default function AccountSettings() {
             label="Weekly digest"
             selected={settings?.alert_frequency === 'weekly'}
             onPress={() => update({ alert_frequency: 'weekly' })}
+          />
+        </View>
+        <T size={14} secondary>
+          Wishlisted series
+        </T>
+        <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
+          <Chip
+            label="Alert me too"
+            selected={settings?.wishlist_alerts !== false}
+            onPress={() => {
+              void update({ wishlist_alerts: true });
+              void setWishlistAlerts(true);
+            }}
+          />
+          <Chip
+            label="Collection only"
+            selected={settings?.wishlist_alerts === false}
+            onPress={() => {
+              void update({ wishlist_alerts: false });
+              void setWishlistAlerts(false);
+            }}
           />
         </View>
         <T size={13} secondary>

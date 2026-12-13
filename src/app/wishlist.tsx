@@ -1,0 +1,215 @@
+import { useFocusEffect, router } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, View } from 'react-native';
+
+import { SeriesCover } from '@/components/series-cover';
+import { toVolumeInputs } from '@/components/series-card';
+import { Button, Card, Chip, ErrorText, Field, Screen, T } from '@/components/ui';
+import { scale, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import {
+  formatDate,
+  matchesStatus,
+  publicationStatus,
+  seriesTotals,
+  STATUS_FILTERS,
+  todayIso,
+  type StatusFilter,
+} from '@/lib/collection';
+import { seriesCoverSources } from '@/lib/covers';
+import { loadWishlist, removeFromLibrary, startCollecting, updateFollow, type LibraryEntry } from '@/lib/data';
+
+type Sort = 'recent' | 'title' | 'next';
+const SORTS: { key: Sort; label: string }[] = [
+  { key: 'recent', label: 'Recent' },
+  { key: 'title', label: 'Title' },
+  { key: 'next', label: 'Next release' },
+];
+
+const STATUS_COLOR: Record<string, string> = { FINISHED: '#15803D', RELEASING: '#2563EB', HIATUS: '#B45309' };
+
+/** Series wanted but not collected yet: what they are, what's coming, and Start collecting. */
+export default function Wishlist() {
+  const [items, setItems] = useState<LibraryEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<StatusFilter>('any');
+  const [sort, setSort] = useState<Sort>('recent');
+
+  const reload = useCallback(async () => {
+    try {
+      setItems(await loadWishlist());
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      void reload();
+    }, [reload]),
+  );
+
+  const shown = useMemo(() => {
+    const today = todayIso();
+    const list = (items ?? [])
+      .filter((e) => matchesStatus(e.series.status, status))
+      .map((e) => ({ e, t: seriesTotals(toVolumeInputs(e), today) }));
+    if (sort === 'title') list.sort((a, b) => a.e.series.title_display.localeCompare(b.e.series.title_display));
+    if (sort === 'next') {
+      const next = (x: (typeof list)[number]) => x.t.nextVolume?.releaseDate ?? '9999';
+      list.sort(
+        (a, b) => next(a).localeCompare(next(b)) || a.e.series.title_display.localeCompare(b.e.series.title_display),
+      );
+    }
+    return list;
+  }, [items, status, sort]);
+
+  return (
+    <Screen>
+      <ErrorText error={error} />
+      {!items && !error ? <ActivityIndicator /> : null}
+      {items && !items.length ? (
+        <T secondary>
+          Your wishlist is empty. Tap ☆ Wishlist on a series in Add a series or Recommendations to keep track of series
+          you want to start.
+        </T>
+      ) : null}
+      {items?.length ? (
+        <>
+          <T size={14} secondary>
+            Series you want but haven&apos;t started. They don&apos;t count toward My Manga, Missing volumes or your
+            stats until you start collecting.
+          </T>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, alignItems: 'center' }}>
+            <T size={13} secondary>
+              Status
+            </T>
+            {STATUS_FILTERS.map((f) => (
+              <Chip key={f.key} label={f.label} selected={status === f.key} onPress={() => setStatus(f.key)} />
+            ))}
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, alignItems: 'center' }}>
+            <T size={13} secondary>
+              Sort
+            </T>
+            {SORTS.map((s) => (
+              <Chip key={s.key} label={s.label} selected={sort === s.key} onPress={() => setSort(s.key)} />
+            ))}
+          </View>
+          {!shown.length ? <T secondary>None with that status.</T> : null}
+        </>
+      ) : null}
+      {shown.map(({ e, t }) => (
+        <WishCard key={e.series_id} entry={e} totals={t} onChanged={reload} onError={setError} />
+      ))}
+    </Screen>
+  );
+}
+
+function WishCard({
+  entry,
+  totals,
+  onChanged,
+  onError,
+}: {
+  entry: LibraryEntry;
+  totals: ReturnType<typeof seriesTotals>;
+  onChanged: () => Promise<void>;
+  onError: (e: string) => void;
+}) {
+  const theme = useTheme();
+  const [note, setNote] = useState(entry.notes ?? '');
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const s = entry.series;
+  const finished = s.status === 'FINISHED';
+  const volumes = totals.releasedCount
+    ? `${totals.releasedCount} ${totals.releasedCount === 1 ? 'volume' : 'volumes'}${finished ? '' : ' so far'}`
+    : 'No volumes out in English yet';
+  const statusLabel = publicationStatus(s.status);
+
+  const run = async (key: string, work: () => Promise<unknown>) => {
+    setBusy(key);
+    try {
+      await work();
+      await onChanged();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(null);
+  };
+
+  return (
+    <Card style={{ flexDirection: 'row', gap: Spacing.three }}>
+      <Pressable
+        onPress={() => router.push({ pathname: '/series/[id]', params: { id: entry.series_id } })}
+        style={{
+          width: scale(80),
+          aspectRatio: 2 / 3,
+          borderRadius: 6,
+          overflow: 'hidden',
+          backgroundColor: s.cover_color ?? theme.backgroundSelected,
+        }}
+      >
+        <SeriesCover sources={seriesCoverSources(s, entry.volumes)} />
+      </Pressable>
+      <View style={{ flex: 1, gap: Spacing.one }}>
+        <Pressable onPress={() => router.push({ pathname: '/series/[id]', params: { id: entry.series_id } })}>
+          <T weight="600">{s.title_display}</T>
+        </Pressable>
+        <T size={13}>
+          {volumes}
+          {statusLabel ? (
+            <T size={13} weight="600" color={STATUS_COLOR[s.status ?? ''] ?? theme.textSecondary}>
+              {` · ${statusLabel}`}
+            </T>
+          ) : null}
+        </T>
+        {totals.nextVolume ? (
+          <T size={13} secondary>
+            Next: {totals.unitLabel} {totals.nextVolume.number}
+            {totals.nextVolume.releaseDate ? ` · ${formatDate(totals.nextVolume.releaseDate)}` : ''}
+          </T>
+        ) : null}
+        {editing ? (
+          <Field
+            placeholder="A note, like “start with the box set”"
+            value={note}
+            onChangeText={setNote}
+            autoFocus
+            onBlur={() => {
+              setEditing(false);
+              if (note !== (entry.notes ?? '')) void run('note', () => updateFollow(entry.series_id, { notes: note }));
+            }}
+          />
+        ) : (
+          <Pressable onPress={() => setEditing(true)} accessibilityRole="button">
+            <T size={13} secondary={!note} style={note ? { fontStyle: 'italic' } : undefined}>
+              {note ? `“${note}”` : '+ Add a note'}
+            </T>
+          </Pressable>
+        )}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.one }}>
+          <Button
+            small
+            label="Start collecting"
+            busy={busy === 'start'}
+            onPress={() =>
+              void run('start', async () => {
+                await startCollecting(entry.series_id);
+                router.push({ pathname: '/series/[id]', params: { id: entry.series_id } });
+              })
+            }
+          />
+          <Button
+            small
+            kind="secondary"
+            label="Remove"
+            busy={busy === 'remove'}
+            onPress={() => void run('remove', () => removeFromLibrary(entry.series_id))}
+          />
+        </View>
+      </View>
+    </Card>
+  );
+}

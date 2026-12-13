@@ -8,15 +8,19 @@ export type Settings = {
   email_alerts: boolean;
   alert_frequency: 'instant' | 'weekly';
   hide_adult: boolean;
+  /** New-volume alerts for wishlisted series. */
+  wishlist_alerts: boolean;
 };
 
-export const DEFAULT_SETTINGS: Settings = { email_alerts: true, alert_frequency: 'instant', hide_adult: false };
+export const DEFAULT_SETTINGS: Settings = {
+  email_alerts: true,
+  alert_frequency: 'instant',
+  hide_adult: false,
+  wishlist_alerts: true,
+};
 
 export async function loadSettings(): Promise<Settings> {
-  const { data, error } = await supabase
-    .from('user_settings')
-    .select('email_alerts, alert_frequency, hide_adult')
-    .maybeSingle();
+  const { data, error } = await supabase.from('user_settings').select('*').maybeSingle();
   // Before the settings migration has run there is no table: the defaults apply.
   if (error || !data) return DEFAULT_SETTINGS;
   return { ...DEFAULT_SETTINGS, ...(data as Partial<Settings>) };

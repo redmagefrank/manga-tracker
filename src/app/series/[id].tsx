@@ -25,6 +25,7 @@ import {
   loadSeries,
   READING_STATUSES,
   removeFromLibrary,
+  startCollecting,
   reportSeriesProblem,
   setVolumeFlags,
   updateFollow,
@@ -286,6 +287,19 @@ export default function SeriesScreen() {
         <Button label="Add to my library" onPress={() => router.push('/search')} />
       ) : (
         <>
+          {follow.wishlist ? (
+            <Card>
+              <T weight="600">★ On your wishlist</T>
+              <T size={14} secondary>
+                It isn&apos;t counted in My Manga, Missing volumes or your stats until you start collecting.
+              </T>
+              <Button
+                label="Start collecting"
+                busy={busy === 'start'}
+                onPress={() => run('start', () => startCollecting(series.id))}
+              />
+            </Card>
+          ) : null}
           {/* Status */}
           <Card>
             <T size={18} weight="700">
@@ -424,7 +438,7 @@ export default function SeriesScreen() {
 
           <Button
             kind="danger"
-            label="Remove from my library"
+            label={follow.wishlist ? 'Remove from my wishlist' : 'Remove from my library'}
             busy={busy === 'remove'}
             onPress={() =>
               run('remove', async () => {

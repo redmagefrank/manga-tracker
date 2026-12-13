@@ -53,6 +53,8 @@ export type UserSeries = {
   collects_physical: boolean;
   alerts_enabled: boolean;
   notes: string | null;
+  /** On the wishlist: wanted, not collected yet. Kept out of My Manga, Missing volumes and stats. */
+  wishlist: boolean;
 };
 
 export type UserVolume = { owned: boolean; read: boolean; wishlist: boolean; preordered: boolean };
@@ -144,7 +146,10 @@ export type AddResult = { seriesId: string; matchedExisting: 'anilist' | 'title'
  * Reuses an existing series when the AniList ID matches, or when any stored name
  * (English, romaji, Japanese or a synonym) normalizes to the same key.
  */
-export async function addSeriesFromAniList(m: AniListManga): Promise<AddResult> {
+export async function addSeriesFromAniList(
+  m: AniListManga,
+  { wishlist = false }: { wishlist?: boolean } = {},
+): Promise<AddResult> {
   let seriesId: string | null = null;
   let matchedExisting: AddResult['matchedExisting'] = null;
 
@@ -205,14 +210,44 @@ export async function addSeriesFromAniList(m: AniListManga): Promise<AddResult> 
     );
   }
 
-  const existingFollow = check(
-    await supabase.from('user_series').select('series_id').eq('series_id', seriesId).maybeSingle(),
-  );
-  if (!existingFollow) {
-    check(await supabase.from('user_series').insert({ series_id: seriesId }));
-  }
+  return { seriesId, matchedExisting, ...(await follow(seriesId, wishlist)) };
+}
 
-  return { seriesId, matchedExisting, alreadyFollowed: Boolean(existingFollow) };
+/**
+ * Follows a series: in the library, or on the wishlist. Adding a wishlisted series to the
+ * library moves it over (Start collecting); wishlisting one already collected changes nothing.
+ */
+async function follow(seriesId: string, wishlist: boolean): Promise<{ alreadyFollowed: boolean }> {
+  const existing = check(
+    await supabase.from('user_series').select('series_id, wishlist').eq('series_id', seriesId).maybeSingle(),
+  ) as { wishlist?: boolean } | null;
+  if (!existing) {
+    const alerts = wishlist ? await wishlistAlertsOn() : true;
+    check(await supabase.from('user_series').insert({ series_id: seriesId, wishlist, alerts_enabled: alerts }));
+    return { alreadyFollowed: false };
+  }
+  if (existing.wishlist && !wishlist) await startCollecting(seriesId);
+  return { alreadyFollowed: !existing.wishlist || wishlist };
+}
+
+async function wishlistAlertsOn(): Promise<boolean> {
+  const { data } = await supabase.from('user_settings').select('wishlist_alerts').maybeSingle();
+  return (data as { wishlist_alerts?: boolean } | null)?.wishlist_alerts !== false;
+}
+
+/** Moves a series from the wishlist into My Manga, with its alerts on. */
+export async function startCollecting(seriesId: string) {
+  check(
+    await supabase
+      .from('user_series')
+      .update({ wishlist: false, alerts_enabled: true, updated_at: new Date().toISOString() })
+      .eq('series_id', seriesId),
+  );
+}
+
+/** Turns new-volume alerts for every wishlisted series on or off (Account settings). */
+export async function setWishlistAlerts(on: boolean) {
+  check(await supabase.from('user_series').update({ alerts_enabled: on }).eq('wishlist', true));
 }
 
 /**
@@ -255,11 +290,7 @@ export async function addSeriesByName(name: string, coverUrl: string | null = nu
         { onConflict: 'series_id,normalized', ignoreDuplicates: true },
       );
   }
-  const existingFollow = check(
-    await supabase.from('user_series').select('series_id').eq('series_id', seriesId).maybeSingle(),
-  );
-  if (!existingFollow) check(await supabase.from('user_series').insert({ series_id: seriesId }));
-  return { seriesId, matchedExisting, alreadyFollowed: Boolean(existingFollow) };
+  return { seriesId, matchedExisting, ...(await follow(seriesId, false)) };
 }
 
 /**
@@ -355,13 +386,34 @@ export function libraryMatches(library: LibraryEntry[], m: AniListManga): Librar
 
 const VOLUME_PAGE = 1000;
 
-export async function loadLibrary(): Promise<LibraryEntry[]> {
+const FOLLOW_COLUMNS =
+  'series_id, reading_status, read_source, read_url, current_chapter, collects_physical, alerts_enabled, notes, wishlist';
+
+/** The series being collected (My Manga). */
+export function loadLibrary(): Promise<LibraryEntry[]> {
+  return loadFollows(false);
+}
+
+/** How many series are on the wishlist (for the button on My Manga). */
+export async function wishlistCount(): Promise<number> {
+  const { count } = await supabase
+    .from('user_series')
+    .select('series_id', { count: 'exact', head: true })
+    .eq('wishlist', true);
+  return count ?? 0;
+}
+
+/** The series on the wishlist. */
+export function loadWishlist(): Promise<LibraryEntry[]> {
+  return loadFollows(true);
+}
+
+async function loadFollows(wishlist: boolean): Promise<LibraryEntry[]> {
   const follows = check(
     await supabase
       .from('user_series')
-      .select(
-        'series_id, reading_status, read_source, read_url, current_chapter, collects_physical, alerts_enabled, notes, series(*)',
-      )
+      .select(`${FOLLOW_COLUMNS}, series(*)`)
+      .eq('wishlist', wishlist)
       .order('updated_at', { ascending: false }),
   ) as unknown as (UserSeries & { series: Series })[];
 
@@ -432,13 +484,7 @@ export type SeriesDetail = { series: Series; follow: UserSeries | null; volumes:
 export async function loadSeries(seriesId: string): Promise<SeriesDetail> {
   const [series, follow, volumes, titles] = await Promise.all([
     supabase.from('series').select('*').eq('id', seriesId).single(),
-    supabase
-      .from('user_series')
-      .select(
-        'series_id, reading_status, read_source, read_url, current_chapter, collects_physical, alerts_enabled, notes',
-      )
-      .eq('series_id', seriesId)
-      .maybeSingle(),
+    supabase.from('user_series').select(FOLLOW_COLUMNS).eq('series_id', seriesId).maybeSingle(),
     selectVolumes((c) => supabase.from('volumes').select(c).eq('series_id', seriesId).order('number')),
     supabase.from('series_titles').select('title').eq('series_id', seriesId),
   ]);

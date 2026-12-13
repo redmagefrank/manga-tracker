@@ -14,6 +14,7 @@ import {
   addSeriesByName,
   addSeriesFromAniList,
   libraryMatches,
+  loadWishlist,
   titleIndexMatches,
   type LibraryEntry,
 } from '@/lib/data';
@@ -295,7 +296,10 @@ export default function Search() {
     }
   }
 
-  const ranked = useMemo(() => rankByQuery(items, mangaTitles, query, mangaSynonyms).map((r) => r.item), [items, query]);
+  const ranked = useMemo(
+    () => rankByQuery(items, mangaTitles, query, mangaSynonyms).map((r) => r.item),
+    [items, query],
+  );
   const waiting = loading || (active && results?.query !== query.trim() && !error);
 
   return (
@@ -360,13 +364,26 @@ function ResultCard({
   const theme = useTheme();
   const [adding, setAdding] = useState(false);
   const inLibrary = library ? libraryMatches(library, m) : undefined;
+  const [wishlist, setWishlist] = useState<LibraryEntry[] | null>(null);
+  useEffect(() => {
+    void loadWishlist()
+      .then(setWishlist)
+      .catch(() => setWishlist([]));
+  }, []);
+  const onWishlist = wishlist ? libraryMatches(wishlist, m) : undefined;
+  const [wished, setWished] = useState(false);
   const names = [...new Set([m.title.english, m.title.romaji, m.title.native].filter(Boolean) as string[])];
   const [main, ...others] = names;
 
-  async function add() {
+  async function add(toWishlist = false) {
     setAdding(true);
     try {
-      const result = await addSeriesFromAniList(m);
+      const result = await addSeriesFromAniList(m, { wishlist: toWishlist });
+      if (toWishlist) {
+        setWished(true);
+        setAdding(false);
+        return;
+      }
       router.replace({ pathname: '/series/[id]', params: { id: result.seriesId } });
     } catch (e) {
       onError(e instanceof Error ? e.message : String(e));
@@ -402,7 +419,7 @@ function ResultCard({
         <T size={12} secondary>
           {metaLine(m, true)}
         </T>
-        <View style={{ flexDirection: 'row', marginTop: Spacing.two }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.two }}>
           {inLibrary ? (
             <Pressable
               onPress={() => router.replace({ pathname: '/series/[id]', params: { id: inLibrary.series_id } })}
@@ -412,7 +429,16 @@ function ResultCard({
               </T>
             </Pressable>
           ) : (
-            <Button label="Add to my library" small onPress={add} busy={adding} />
+            <>
+              <Button label="Add to my library" small onPress={() => void add()} busy={adding} />
+              {onWishlist || wished ? (
+                <T size={14} weight="600" color={theme.owned} style={{ alignSelf: 'center' }}>
+                  ★ On your wishlist
+                </T>
+              ) : (
+                <Button label="☆ Wishlist" kind="secondary" small onPress={() => void add(true)} />
+              )}
+            </>
           )}
         </View>
       </View>

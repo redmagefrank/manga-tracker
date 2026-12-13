@@ -1,5 +1,5 @@
-import { router, Stack } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { router, Stack, useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Platform, Pressable, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -9,7 +9,7 @@ import { Button, Chip, ErrorText, Field, T } from '@/components/ui';
 import { MaxContentWidth, scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { matchesStatus, seriesTotals, shelfBadge, STATUS_FILTERS, todayIso, type StatusFilter } from '@/lib/collection';
-import type { LibraryEntry } from '@/lib/data';
+import { wishlistCount, type LibraryEntry } from '@/lib/data';
 import { usePushNotifications } from '@/lib/push';
 import { normalizeTitle } from '@/lib/titles';
 import { useLibrary } from '@/lib/use-library';
@@ -40,6 +40,14 @@ export default function Library() {
   const [query, setQuery] = useState('');
   const { width } = useWindowDimensions();
   const push = usePushNotifications(true);
+  const [wishCount, setWishCount] = useState(0);
+  useFocusEffect(
+    useCallback(() => {
+      void wishlistCount()
+        .then(setWishCount)
+        .catch(() => undefined);
+    }, []),
+  );
 
   const gap = scale(Spacing.three);
   const contentWidth = Math.min(width, MaxContentWidth) - gap * 2;
@@ -152,6 +160,13 @@ export default function Library() {
               </View>
               <View style={{ flexGrow: 1, flexBasis: '100%' }}>
                 <Button label="Recommendations" kind="secondary" onPress={() => router.push('/recommendations')} />
+              </View>
+              <View style={{ flexGrow: 1, flexBasis: '100%' }}>
+                <Button
+                  label={wishCount ? `Wishlist (${wishCount})` : 'Wishlist'}
+                  kind="secondary"
+                  onPress={() => router.push('/wishlist')}
+                />
               </View>
             </View>
 
