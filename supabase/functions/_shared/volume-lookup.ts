@@ -562,6 +562,8 @@ export async function syncEnglishVolumes(
       oneVolume: options.oneVolume ?? (al?.volumes === 1 || al?.format === 'ONE_SHOT' || mu?.englishVolumes === 1),
       finishedCount:
         options.finishedCount ??
+        // MangaUpdates' count is the English edition's. AniList's is the Japanese one, so it
+        // only trims what runs past Wikipedia's English list (parseVolumes never cuts below it).
         (mu?.englishComplete && mu.englishVolumes ? mu.englishVolumes : status === 'FINISHED' ? al?.volumes : null),
     },
   );

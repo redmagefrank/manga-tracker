@@ -303,7 +303,9 @@ export function parseVolumes(
   // A finished series with a known volume count stops there (or at the end of Wikipedia's
   // list, if longer): a higher number is its sequel ("Godchild 6" for The Cain Saga's 5).
   const refMax = reference.length ? Math.max(...reference.map((v) => v.number)) : 0;
-  const ceiling = finishedCount ? Math.max(finishedCount, refMax) : reference.length ? refMax + 2 : Infinity;
+  // Without a Wikipedia list the count isn't trusted to cut anything (it may be the Japanese
+  // count, and English editions are sometimes split differently).
+  const ceiling = reference.length ? (finishedCount ? Math.max(finishedCount, refMax) : refMax + 2) : Infinity;
   const isbnsByNumber = new Map<number, { isbn: string; cover: string | null }[]>();
   const special = editionFilter(SPECIAL_EDITION, seriesTitles);
 

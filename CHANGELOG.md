@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"zelda part 2s"**: The Legend of Zelda: Four Swords and Ocarina of Time get their Part 2
+  (VIZ numbers all its Zelda books in one run, so the lookup couldn't place them). The volume
+  count cap for finished series now only trims volumes past Wikipedia's English list, so it
+  can never cut a real volume from a series without one.
 - **"sharp covers"**: covers are now picked by quality, not by whichever source answered
   first. Every source is downloaded and the most trusted one wins (a link you set yourself, then
   the publisher pictures from Amazon and Penguin Random House, then Google Books, with Open

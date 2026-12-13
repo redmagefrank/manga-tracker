@@ -665,9 +665,27 @@ test('a finished series stops at its volume count: no sequel volumes (The Cain S
     L('The Cain Saga, Vol. 5', '9781421506340'),
     L('Godchild, Vol. 6', '9781421510163'),
   ];
+  const wiki = [1, 2, 3, 4, 5].map((number) => ({
+    number,
+    releaseDate: '2006-01-01',
+    approximateDate: false,
+    isbn: null,
+    coverUrl: null,
+    inferred: false,
+  }));
   assert.deepEqual(
-    parseVolumes(listings, names, [], 5).map((v) => v.number),
+    parseVolumes(listings, names, wiki, 5).map((v) => v.number),
     [1, 2, 3, 4, 5],
+  );
+  // Without Wikipedia's list a count never cuts real volumes (Zelda: Four Swords counts as 1).
+  const fs = [
+    L('The Legend of Zelda: Four Swords, Vol. 1', '9781421523323'),
+    L('The Legend of Zelda: Four Swords, Vol. 2', '9781421523330'),
+  ];
+  const fsNames = ['The Legend of Zelda: Four Swords'];
+  assert.deepEqual(
+    parseVolumes(fs, fsNames, [], 1).map((v) => v.number),
+    [1, 2],
   );
   // A Wikipedia list longer than the count still wins.
   const ref = [6].map((number) => ({
