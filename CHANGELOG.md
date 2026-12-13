@@ -5,6 +5,11 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"status filters"**: Recommendations now show each series' volume count and whether it is
+  Finished, Ongoing or On hiatus. On hiatus is now tracked across the app (from AniList), so
+  series pages in your collection show it too, and the server re-checks every series' status
+  once a day. My Manga and Recommendations both have a Status filter: Any, Ongoing,
+  Finished, On hiatus.
 - **"recommendations"**: a Recommendations button on My Manga lists series that AniList
   readers recommend for the ones you collect, ranked by how many of your series point to
   them. Only series out in English are shown, minus ones you already have (and adult titles
