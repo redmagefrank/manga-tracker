@@ -5,6 +5,14 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"filter and sort"**: the filter and sort chips on My Manga, the Wishlist and
+  Recommendations moved into one **⚙ Filter & sort** button (blue with a count when filters
+  are on) that opens a sheet: Show, Publication status, "Only series that" (has pre-orders,
+  has unread volumes, next volume within 30 days), Sort by (now also Recently added, Fewest
+  missing, Most volumes), then folding Audience, Genre and Theme groups with counts (genres
+  and tags come from AniList; the server fills them in for existing series). Wishlisting a
+  recommendation takes it off the list, with Undo, and tapping ★ On your wishlist again in
+  search or on a series page takes it back off the wishlist.
 - **"wishlist"**: a Wishlist for series you want but haven't started. Add with ☆ Wishlist
   in Add a series or Recommendations; the Wishlist page (button on My Manga) shows volume
   count, status and next release, with notes, a status filter and sorts. **Start collecting**
