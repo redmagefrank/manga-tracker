@@ -292,6 +292,7 @@ export function parseVolumes(
   listings: BookListing[],
   seriesTitles: string[],
   reference: ParsedVolume[] = [],
+  finishedCount?: number | null,
 ): ParsedVolume[] {
   const wanted = wantedKeys(seriesTitles);
   // Reference volumes (from a Wikipedia volume list) come first; their dates and ISBNs win.
@@ -299,7 +300,10 @@ export function parseVolumes(
   const locked = new Set(reference.filter((v) => v.releaseDate && !v.approximateDate).map((v) => v.number));
   // Listings may run a little past the reference list (it can lag new releases), but a
   // number far beyond it is a different edition or format (e.g. light novels).
-  const ceiling = reference.length ? Math.max(...reference.map((v) => v.number)) + 2 : Infinity;
+  // A finished series with a known volume count stops there (or at the end of Wikipedia's
+  // list, if longer): a higher number is its sequel ("Godchild 6" for The Cain Saga's 5).
+  const refMax = reference.length ? Math.max(...reference.map((v) => v.number)) : 0;
+  const ceiling = finishedCount ? Math.max(finishedCount, refMax) : reference.length ? refMax + 2 : Infinity;
   const isbnsByNumber = new Map<number, { isbn: string; cover: string | null }[]>();
   const special = editionFilter(SPECIAL_EDITION, seriesTitles);
 
@@ -324,7 +328,7 @@ export function parseVolumes(
     if (!split || split.number > ceiling) continue;
     // Past the end of Wikipedia's English list, only a listing with an English ISBN counts:
     // anything else is usually the Japanese edition, not yet published in English.
-    if (reference.length && split.number > ceiling - 2 && !l.isbn13) continue;
+    if (reference.length && split.number > refMax && !l.isbn13) continue;
 
     const { date, approximate } = toIsoDate(l.publishedDate);
     if (l.isbn13) {

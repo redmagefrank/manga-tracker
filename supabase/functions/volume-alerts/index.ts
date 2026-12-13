@@ -30,7 +30,7 @@ import {
   type AlertVolume,
   type DigestItem,
 } from '../_shared/alerts.ts';
-import { coverCandidates, imageSize, isPlaceholderCover, looksBlank } from '../_shared/cover-sources.ts';
+import { coverCandidates, imageSize, isPlaceholderCover, looksBlank, pickBestCover } from '../_shared/cover-sources.ts';
 import { emailPendingBugReports } from '../_shared/bug-report.ts';
 import { healthProblems, type HealthVolume } from '../_shared/health.ts';
 import { LIST_RULES_UPDATED_AT, syncEnglishVolumes } from '../_shared/volume-lookup.ts';
@@ -738,37 +738,46 @@ async function inspect(db: Client, title: string, number: number, summary: Summa
   summary.inspect = out;
 }
 
-/** Downloads the first real cover for a volume, or null if none of its sources has one. */
+/**
+ * Downloads every source's picture for a volume and keeps the best one (see pickBestCover):
+ * the most trusted source, then the sharpest, so a small or reader-uploaded photo never wins
+ * over the publisher's own scan. Null if no source has a real cover.
+ */
 async function findCover(v: {
   cover_url: string | null;
   isbn: string | null;
   source?: string;
   cover_path?: string | null;
 }) {
-  // The copy saved earlier comes last: kept (if it passes today's checks) when no source answers.
-  const saved = v.cover_path ? [`${env('SUPABASE_URL')}/storage/v1/object/public/covers/${v.cover_path}`] : [];
-  for (const url of [...coverCandidates(v), ...saved]) {
-    try {
-      const res = await fetch(url, { headers: { 'User-Agent': BROWSER_UA }, signal: AbortSignal.timeout(12000) });
-      if (!res.ok) {
-        await res.body?.cancel();
-        continue;
+  // The copy saved earlier is kept (if it passes today's checks) only when no source answers.
+  const saved = v.cover_path ? `${env('SUPABASE_URL')}/storage/v1/object/public/covers/${v.cover_path}` : null;
+  const urls = [...coverCandidates(v), ...(saved ? [saved] : [])];
+  const found = await Promise.all(
+    urls.map(async (url) => {
+      try {
+        const res = await fetch(url, { headers: { 'User-Agent': BROWSER_UA }, signal: AbortSignal.timeout(12000) });
+        if (!res.ok) {
+          await res.body?.cancel();
+          return null;
+        }
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        const size = imageSize(bytes);
+        if (
+          !size ||
+          bytes.length < 1000 ||
+          isPlaceholderCover(url, size.width, size.height) ||
+          looksBlank(bytes.length, size.width, size.height)
+        )
+          return null;
+        return { url, data: bytes, bytes: bytes.length, saved: url === saved, ...size };
+      } catch {
+        return null; // timeout or network error
       }
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      const size = imageSize(bytes);
-      if (
-        !size ||
-        bytes.length < 1000 ||
-        isPlaceholderCover(url, size.width, size.height) ||
-        looksBlank(bytes.length, size.width, size.height)
-      )
-        continue;
-      return { url, bytes, ...size };
-    } catch {
-      // timeout or network error: try the next source
-    }
-  }
-  return null;
+    }),
+  );
+  const options = found.filter((o) => o !== null);
+  const best = pickBestCover(options, v.source === 'manual' ? v.cover_url : null);
+  return best ? { url: best.url, bytes: best.data, type: best.type, width: best.width, height: best.height } : null;
 }
 
 async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Summary, recheck = false) {
@@ -1042,7 +1051,7 @@ Deno.serve(async (req) => {
         summary,
         Number(url.searchParams.get('batch') ?? body.batch ?? TITLE_PAGES_PER_RUN),
       );
-    if (mode === 'refresh' || mode === 'all') await cacheCovers(db, 40, dry, summary);
+    if (mode === 'refresh' || mode === 'all') await cacheCovers(db, 60, dry, summary);
     if (mode === 'inspect')
       await inspect(
         db,

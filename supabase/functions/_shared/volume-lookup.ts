@@ -192,6 +192,8 @@ export type LookupOptions = {
   authors?: string[];
   /** The series is one book: a listing titled with its name minus the subtitle also counts. */
   oneVolume?: boolean;
+  /** The series is finished at this many volumes: higher numbers are a sequel's. */
+  finishedCount?: number | null;
 };
 
 export async function findEnglishVolumes(
@@ -267,7 +269,7 @@ export async function findEnglishVolumes(
   // Wikipedia shows the English release is omnibus-only: don't guess singles from stray listings.
   const omnibusOnly = wiki.omnibuses.length > 0 && wiki.volumes.length === 0;
   if (wiki.failed) trouble.add("Wikipedia couldn't be reached, so the list may be incomplete");
-  let volumes = omnibusOnly ? [] : parseVolumes(listings, allNames, wiki.volumes);
+  let volumes = omnibusOnly ? [] : parseVolumes(listings, allNames, wiki.volumes, options.finishedCount);
   // Nothing numbered: a series printed as one book is listed under its name alone.
   if (!volumes.length && !omnibuses.length) {
     const one = singleVolume(listings, allNames, options.oneVolume);
@@ -558,6 +560,9 @@ export async function syncEnglishVolumes(
       ...options,
       authors: options.authors ?? al?.authors,
       oneVolume: options.oneVolume ?? (al?.volumes === 1 || al?.format === 'ONE_SHOT' || mu?.englishVolumes === 1),
+      finishedCount:
+        options.finishedCount ??
+        (mu?.englishComplete && mu.englishVolumes ? mu.englishVolumes : status === 'FINISHED' ? al?.volumes : null),
     },
   );
   // MangaUpdates knows the English edition has more volumes than were found: add the missing

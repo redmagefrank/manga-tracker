@@ -5,6 +5,15 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"sharp covers"**: covers are now picked by quality, not by whichever source answered
+  first. Every source is downloaded and the most trusted one wins (a link you set yourself, then
+  the publisher pictures from Amazon and Penguin Random House, then Google Books, with Open
+  Library's reader uploads only as a last resort), sharpest copy first. Amazon's full-size scans
+  (about 900 pixels wide, up from 267 to 500) make covers crisp at every size, including press and
+  hold. Pictures with the wrong shape for a book cover lose out. Every volume is checked again
+  over the next day or so, keeping its current cover until a better one replaces it.
+- The Cain Saga no longer lists its sequel's Godchild vol. 6. A finished series now stops at its
+  volume count, so a sequel's volumes can't be added to it on a refresh.
 - **"caught up icons"**: series cards show owning and reading separately at the top right. The
   missing count (or a ✓, blue for "own everything out so far", green for complete) sits on top,
   and a 📖 under it lights up orange once you've read everything you own. Filter & sort gains

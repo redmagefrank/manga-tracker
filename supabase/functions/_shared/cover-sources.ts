@@ -1,12 +1,18 @@
 // Where volume covers come from, shared by the app and the alert job (which copies a
 // verified cover of each volume into Supabase Storage, so every device loads the same one).
 
-/** Google Books thumbnails: force https and drop the page-curl effect. */
+// Google Books serves a 128-pixel-wide thumbnail unless asked for more: fife=w800 gets up to
+// 800 pixels wide when Google has a larger scan.
+const GOOGLE_SIZE = '&fife=w800';
+
+/** Google Books thumbnails: force https, drop the page-curl effect and ask for a large copy. */
 export function cleanGoogleCover(url: string): string {
-  return url
+  const clean = url
     .replace(/^http:/, 'https:')
     .replace(/&edge=curl/g, '')
-    .replace(/zoom=\d/, 'zoom=1');
+    .replace(/zoom=\d/, 'zoom=1')
+    .replace(/&fife=[^&]*/g, '');
+  return clean + GOOGLE_SIZE;
 }
 
 function toIsbn10(isbn13: string): string {
@@ -22,19 +28,23 @@ export function coverCandidates(v: { cover_url: string | null; isbn: string | nu
   // A cover link you added yourself comes first.
   if (v.source === 'manual' && v.cover_url) out.push(v.cover_url);
   const isbn = v.isbn?.replace(/[^\dX]/gi, '') || null;
-  // Penguin Random House's cover service has most English manga (it distributes Kodansha,
-  // Seven Seas and others, and carries VIZ and Yen Press covers too) at a good size.
-  if (isbn) out.push(`https://images.penguinrandomhouse.com/cover/${isbn}`);
-  // Amazon's image service by ISBN-10 (only 978 ISBNs have one); unknown ones give a 1x1 image.
-  // Its pictures come from the publishers.
+  // Amazon's image service by ISBN-10 (only 978 ISBNs have one). Its pictures come from the
+  // publishers, and the _SCRMZZZZZZ_ form is the full-size scan (900 pixels wide here, sharp
+  // on any phone); unknown ones give a 1x1 image. Some older books only have the 500-pixel
+  // copy, so that one is tried after Penguin Random House.
   const isbn10 = isbn && isbn.startsWith('978') ? toIsbn10(isbn) : null;
+  if (isbn10) out.push(`https://m.media-amazon.com/images/P/${isbn10}.01._SCRMZZZZZZ_SX900_.jpg`);
+  // Penguin Random House's cover service has most English manga (it distributes Kodansha,
+  // Seven Seas and others, and carries VIZ and Yen Press covers too), at 400 pixels tall.
+  if (isbn) out.push(`https://images.penguinrandomhouse.com/cover/${isbn}`);
   if (isbn10) out.push(`https://m.media-amazon.com/images/P/${isbn10}.01._SCLZZZZZZZ_.jpg`);
   if (v.cover_url) out.push(v.cover_url.includes('books.google') ? cleanGoogleCover(v.cover_url) : v.cover_url);
   // Google Books by ISBN, without an API key: publisher pictures too, if small.
-  if (isbn) out.push(`https://books.google.com/books/content?vid=ISBN${isbn}&printsec=frontcover&img=1&zoom=1`);
+  if (isbn)
+    out.push(`https://books.google.com/books/content?vid=ISBN${isbn}&printsec=frontcover&img=1&zoom=1${GOOGLE_SIZE}`);
   // Open Library last: anyone can upload its covers, and some are photos of a reader's own
   // copy (stickers, glare). default=false returns 404 instead of a blank image.
-  if (isbn) out.push(`https://covers.openlibrary.org/b/isbn/${isbn}-M.jpg?default=false`);
+  if (isbn) out.push(`https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`);
   return [...new Set(out)];
 }
 
@@ -45,7 +55,10 @@ export function coverCandidates(v: { cover_url: string | null; isbn: string | nu
 export function isPlaceholderCover(url: string, width: number, height: number): boolean {
   if (width <= 1 || height <= 1) return true;
   if (url.includes('images.penguinrandomhouse.com')) return (width === 297 && height === 449) || width === height;
-  if (url.includes('books.google.com/books/content?vid=')) return width === 128 && (height === 170 || height === 178);
+  if (url.includes('books.google.com/books/content?vid=')) {
+    // The "image not available" card: 128x170 or 128x178, or 800x1115 when asked for 800 wide.
+    return (width === 128 && (height === 170 || height === 178)) || (width === 800 && height === 1115);
+  }
   return false;
 }
 
@@ -106,4 +119,37 @@ export function imageSize(b: Uint8Array): { width: number; height: number; type:
     }
   }
   return null;
+}
+
+/** One picture a cover source answered with, as the server measured it. */
+export type CoverOption = { url: string; width: number; height: number; bytes: number; saved?: boolean };
+
+/**
+ * How much a source is trusted to show the publisher's own scan, lower is better:
+ * 0 a link you set yourself, 1 the publisher pictures (Amazon, Penguin Random House),
+ * 2 other catalogue links and Google Books, 3 Open Library (anyone can upload there, and some
+ * are photos of a reader's copy), 4 the copy saved earlier, kept only when nothing answers.
+ */
+export function coverTrust(url: string, manualUrl: string | null, saved = false): number {
+  if (saved) return 4;
+  if (manualUrl && url === manualUrl) return 0;
+  if (url.includes('media-amazon.com') || url.includes('images.penguinrandomhouse.com')) return 1;
+  if (url.includes('openlibrary.org')) return 3;
+  return 2;
+}
+
+/** A manga cover is portrait, about 2:3; a photo of a book on a table usually isn't. */
+export function coverShapeOk(width: number, height: number): boolean {
+  const r = width / height;
+  return r >= 0.55 && r <= 0.8;
+}
+
+/**
+ * The best of the pictures found for a volume: the most trusted source first (a wrong shape
+ * counts as one step less trusted), then the sharpest picture among equally trusted ones.
+ * Placeholders and blank boxes are expected to be filtered out already.
+ */
+export function pickBestCover(options: CoverOption[], manualUrl: string | null): CoverOption | null {
+  const rank = (o: CoverOption) => coverTrust(o.url, manualUrl, o.saved) + (coverShapeOk(o.width, o.height) ? 0 : 1);
+  return [...options].sort((a, b) => rank(a) - rank(b) || b.width * b.height - a.width * a.height)[0] ?? null;
 }

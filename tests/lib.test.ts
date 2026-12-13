@@ -657,6 +657,58 @@ test('reads cover image sizes from file headers', async () => {
   assert.ok(!isPlaceholderCover('https://images.penguinrandomhouse.com/cover/1', 284, 400));
 });
 
+test('a finished series stops at its volume count: no sequel volumes (The Cain Saga, Dec 2026)', () => {
+  const L = (title: string, isbn13: string) => ({ title, language: 'en', publishedDate: '2006', isbn13 });
+  const names = ['The Cain Saga', 'Count Cain', 'Godchild'];
+  const listings = [
+    L('The Cain Saga, Vol. 1', '9781421502335'),
+    L('The Cain Saga, Vol. 5', '9781421506340'),
+    L('Godchild, Vol. 6', '9781421510163'),
+  ];
+  assert.deepEqual(
+    parseVolumes(listings, names, [], 5).map((v) => v.number),
+    [1, 2, 3, 4, 5],
+  );
+  // A Wikipedia list longer than the count still wins.
+  const ref = [6].map((number) => ({
+    number,
+    releaseDate: '2007-01-01',
+    approximateDate: false,
+    isbn: null,
+    coverUrl: null,
+    inferred: false,
+  }));
+  assert.ok(parseVolumes(listings, names, ref, 5).some((v) => v.number === 6));
+});
+
+test('cover choice: publisher scans first, then the sharpest (Sgt. Frog, Dec 2026)', async () => {
+  const { pickBestCover, coverCandidates, isPlaceholderCover } =
+    await import('../supabase/functions/_shared/cover-sources.ts');
+  const urls = coverCandidates({ cover_url: null, isbn: '9781427810397' });
+  assert.match(urls[0], /images\/P\/1427810397\.01\._SCRMZZZZZZ_SX900_\.jpg$/);
+  assert.match(urls[1], /penguinrandomhouse/);
+  assert.ok(urls.at(-1)?.includes('-L.jpg'));
+  const opt = (url: string, width: number, height: number, saved = false) => ({ url, width, height, bytes: 1, saved });
+  const amazonL = opt(urls[0], 900, 1339);
+  const amazonS = opt(urls[2], 336, 500);
+  const ol = opt('https://covers.openlibrary.org/b/isbn/9781427810397-L.jpg', 341, 500);
+  const saved = opt('https://x.supabase.co/storage/v1/object/public/covers/a.jpg', 1200, 1800, true);
+  const google = opt('https://books.google.com/books/content?vid=ISBN1', 300, 445);
+  // Sharpest publisher scan wins, even listed last.
+  assert.equal(pickBestCover([ol, google, amazonS, amazonL, saved], null)?.url, amazonL.url);
+  // Open Library only when nothing more trusted answered; the saved copy is the last resort.
+  assert.equal(pickBestCover([ol, google], null)?.url, google.url);
+  assert.equal(pickBestCover([saved, ol], null)?.url, ol.url);
+  assert.equal(pickBestCover([saved], null)?.url, saved.url);
+  // A link set by hand beats everything; a wrong-shaped picture loses a step.
+  const manual = opt('https://example.com/mine.jpg', 200, 300);
+  assert.equal(pickBestCover([amazonL, manual], manual.url)?.url, manual.url);
+  assert.equal(pickBestCover([opt(urls[0], 900, 900), amazonS], null)?.url, amazonS.url);
+  assert.equal(pickBestCover([], null), null);
+  // Google's "image not available" card at the larger size counts as a placeholder.
+  assert.ok(isPlaceholderCover('https://books.google.com/books/content?vid=ISBN1&fife=w800', 800, 1115));
+});
+
 test('a lone newest volume after 2-in-1s counts as the next omnibus', async () => {
   const { wikiEditions } = await import('../supabase/functions/_shared/volume-parse.ts');
   const row = (n: number, isbn: string) =>
