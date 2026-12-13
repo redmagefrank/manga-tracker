@@ -158,6 +158,13 @@ async function fetchOpenLibrary(
  * with respaced spellings ("YuYu Hakusho"), because a catalogue often files later volumes
  * under a different spelling from earlier ones. The English name gets the deepest search.
  */
+/**
+ * When the matching rules last improved: lists checked before then are read again, on the
+ * series' next open in the app and by the hourly job (oldest first), so a fix reaches every
+ * series without opening each one.
+ */
+export const LIST_RULES_UPDATED_AT = Date.parse('2026-12-13T22:20:00Z');
+
 export type EnglishEditions = {
   volumes: ParsedVolume[];
   omnibuses: ParsedOmnibus[];

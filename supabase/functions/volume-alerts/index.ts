@@ -33,7 +33,7 @@ import {
 import { coverCandidates, imageSize, isPlaceholderCover, looksBlank } from '../_shared/cover-sources.ts';
 import { emailPendingBugReports } from '../_shared/bug-report.ts';
 import { healthProblems, type HealthVolume } from '../_shared/health.ts';
-import { syncEnglishVolumes } from '../_shared/volume-lookup.ts';
+import { LIST_RULES_UPDATED_AT, syncEnglishVolumes } from '../_shared/volume-lookup.ts';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
 const REFRESH_AFTER_HOURS = 72; // announcements come weeks ahead, so every few days is plenty
@@ -79,7 +79,12 @@ async function refresh(db: Client, batch: number, dry: boolean, summary: Summary
   const listed = new Map(allRows.map((r) => [r.series_id, r.series]));
   const series = new Map(rows.map((r) => [r.series_id, r.series]));
   const due = [...listed.values()]
-    .filter((s) => !s.volumes_synced_at || Date.now() - Date.parse(s.volumes_synced_at) > REFRESH_AFTER_HOURS * 3600e3)
+    .filter(
+      (s) =>
+        !s.volumes_synced_at ||
+        Date.parse(s.volumes_synced_at) < LIST_RULES_UPDATED_AT ||
+        Date.now() - Date.parse(s.volumes_synced_at) > REFRESH_AFTER_HOURS * 3600e3,
+    )
     .sort((a, b) => (a.volumes_synced_at ?? '').localeCompare(b.volumes_synced_at ?? ''))
     .slice(0, batch);
   const refreshed: string[] = [];
