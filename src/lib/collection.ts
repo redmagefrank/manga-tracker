@@ -150,9 +150,11 @@ export function shortDate(iso: string, approximate = false): string {
 }
 
 /** "Owned 12 of 15 · 3 missing · latest vol. 15 (next: vol. 16, Mar 3, 2027)" */
-export function totalsLine(t: SeriesTotals): string {
+/** With `complete` (a finished series the user owns in full), only the owned count is shown. */
+export function totalsLine(t: SeriesTotals, complete = false): string {
   if (t.releasedCount === 0 && !t.nextVolume) return 'No volumes added yet';
   const parts = [`Owned ${t.ownedCount} of ${t.releasedCount}`];
+  if (complete) return parts[0];
   parts.push(t.missingCount === 0 ? 'none missing' : `${t.missingCount} missing`);
   if (t.latestReleased !== null) parts.push(`latest ${t.unitLabel} ${t.latestReleased}`);
   let line = parts.join(' · ');

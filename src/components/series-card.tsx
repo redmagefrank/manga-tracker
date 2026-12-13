@@ -71,7 +71,7 @@ export function SeriesCard({ entry, width }: { entry: LibraryEntry; width: numbe
             {entry.series.title_display}
           </T>
           <T size={12} secondary numberOfLines={2}>
-            {totalsLine(totals)}
+            {totalsLine(totals, shelf === 'complete')}
           </T>
         </Pressable>
       </Link>

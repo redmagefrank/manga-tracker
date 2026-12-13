@@ -81,6 +81,7 @@ test('series totals and summary line', () => {
   assert.equal(t.gapCount, 3);
   assert.equal(t.latestReleased, 15);
   assert.equal(totalsLine(t), 'Owned 12 of 15 · 3 missing · latest vol. 15 (next: vol. 16, Mar 3, 2027)');
+  assert.equal(totalsLine(t, true), 'Owned 12 of 15'); // complete series show only the count
 });
 
 test('volume ranges parse', () => {
