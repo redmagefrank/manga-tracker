@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"bug reports"**: ☰ → **Report a bug** sends a description (and, once the next app
+  install is on the phone, an optional screenshot) along with the account, app version and
+  phone model. It's emailed to the app's owner right away (Reply goes to the reporter) and
+  saved in the database; the hourly job retries any email that didn't go out.
 - **"smooth scrolling"**: My Manga only draws the covers on or near the screen instead of
   all of them at once, and covers are decoded at the size they're shown rather than full size.
   Scrolling was choppy on sharp, high-resolution screens (Galaxy S26 Ultra) with a big
