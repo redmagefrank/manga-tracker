@@ -54,3 +54,12 @@ const BROWSER_UA =
   'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 export const coverSource = (uri: string) =>
   Platform.OS === 'web' ? uri : { uri, headers: { 'User-Agent': BROWSER_UA } };
+
+/**
+ * True for the cover services whose "no cover" stand-ins are told apart by their exact size:
+ * those pictures are decoded at full size so the size check sees it. Every other cover is
+ * decoded at the size it's shown at, which keeps long lists smooth on sharp, high-resolution
+ * screens.
+ */
+export const needsFullSizeDecode = (uri: string) =>
+  uri.includes('images.penguinrandomhouse.com') || uri.includes('books.google.com/books/content');

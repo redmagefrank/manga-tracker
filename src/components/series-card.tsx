@@ -1,4 +1,5 @@
 import { Link } from 'expo-router';
+import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { SeriesCover } from '@/components/series-cover';
@@ -20,7 +21,8 @@ export function toVolumeInputs(entry: Pick<LibraryEntry, 'volumes'>) {
   }));
 }
 
-export function SeriesCard({
+/** Memoized, so typing in the filter or scrolling doesn't redraw every card. */
+export const SeriesCard = memo(function SeriesCard({
   entry,
   width,
   showNext = false,
@@ -90,7 +92,7 @@ export function SeriesCard({
       </Link>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   coverWrap: {

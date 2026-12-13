@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"smooth scrolling"**: My Manga only draws the covers on or near the screen instead of
+  all of them at once, and covers are decoded at the size they're shown rather than full size.
+  Scrolling was choppy on sharp, high-resolution screens (Galaxy S26 Ultra) with a big
+  library. The series page's volume covers get the same lighter decoding. Nothing looks different.
 - **"push check"**: no visible change. The app also saves each phone's Firebase notification
   token, so `node scripts/diagnose-push.mjs` can send a test straight through Google and show
   why phone notifications aren't arriving.

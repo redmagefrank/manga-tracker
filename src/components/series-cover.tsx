@@ -5,7 +5,7 @@ import { Image } from 'expo-image';
 import { useState, type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
 
-import { coverSource, isPlaceholderCover } from '@/lib/covers';
+import { coverSource, isPlaceholderCover, needsFullSizeDecode } from '@/lib/covers';
 
 type Props = { sources: string[]; fallback?: ReactNode };
 
@@ -29,7 +29,8 @@ function Pictures({ sources, fallback = null }: Props) {
       <Image
         key={src}
         source={coverSource(src)}
-        allowDownscaling={false}
+        allowDownscaling={!needsFullSizeDecode(src)}
+        recyclingKey={src}
         style={[StyleSheet.absoluteFill, { opacity: shown ? 1 : 0 }]}
         contentFit="cover"
         transition={150}

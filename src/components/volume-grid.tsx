@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { T } from '@/components/ui';
-import { coverSource, isPlaceholderCover } from '@/lib/covers';
+import { coverSource, isPlaceholderCover, needsFullSizeDecode } from '@/lib/covers';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { EDITION_LABEL, isCollected, type VolumeState } from '@/lib/collection';
@@ -112,8 +112,8 @@ function VolumeCover({
         <Image
           key={src}
           source={coverSource(src)}
-          // Decode at full size, so the size check below sees the image's real dimensions.
-          allowDownscaling={false}
+          // Stand-ins are told apart by size, so those services' pictures are decoded at full size.
+          allowDownscaling={!needsFullSizeDecode(src)}
           style={[StyleSheet.absoluteFill, { opacity: shown === src ? (dim ? 0.38 : 1) : 0 }]}
           contentFit="cover"
           transition={120}

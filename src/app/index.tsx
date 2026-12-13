@@ -1,10 +1,11 @@
 import { router, Stack } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, Pressable, useWindowDimensions, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppMenu } from '@/components/app-menu';
 import { SeriesCard, toVolumeInputs } from '@/components/series-card';
-import { Button, Chip, ErrorText, Field, Screen, T } from '@/components/ui';
+import { Button, Chip, ErrorText, Field, T } from '@/components/ui';
 import { MaxContentWidth, scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { matchesStatus, seriesTotals, shelfBadge, STATUS_FILTERS, todayIso, type StatusFilter } from '@/lib/collection';
@@ -107,83 +108,117 @@ export default function Library() {
   // Series the weekly health check couldn't fix on its own.
   const attention = (library ?? []).filter((e) => e.series.health_problems?.length).length;
 
+  // A list that only draws the covers on (or near) the screen: with a big library, drawing
+  // every cover at once made scrolling choppy on phones with sharp, high-resolution screens.
+  const pad = scale(Spacing.three);
   return (
-    <Screen>
+    <SafeAreaView edges={['bottom', 'left', 'right']} style={{ flex: 1, backgroundColor: theme.background }}>
       <Stack.Screen options={{ headerRight: () => <AppMenu push={push} /> }} />
-      <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
-        <View style={{ flexGrow: 1 }}>
-          <Button label="Add a series" onPress={() => router.push('/search')} />
-        </View>
-        <View style={{ flexGrow: 1 }}>
-          <Button
-            label={totalMissing ? `Missing volumes (${totalMissing})` : 'Missing volumes'}
-            kind="secondary"
-            onPress={() => router.push('/missing')}
-          />
-        </View>
-        <View style={{ flexGrow: 1, flexBasis: '100%' }}>
-          <Button label="Collection stats" kind="secondary" onPress={() => router.push('/stats')} />
-        </View>
-        <View style={{ flexGrow: 1, flexBasis: '100%' }}>
-          <Button label="Recommendations" kind="secondary" onPress={() => router.push('/recommendations')} />
-        </View>
-      </View>
+      <FlatList
+        key={columns}
+        data={shown}
+        keyExtractor={(e) => e.series_id}
+        numColumns={columns}
+        renderItem={({ item }) => <SeriesCard entry={item} width={cardWidth} showNext={sort === 'next'} />}
+        columnWrapperStyle={{ gap }}
+        ItemSeparatorComponent={RowGap}
+        initialNumToRender={columns * 4}
+        maxToRenderPerBatch={columns * 3}
+        windowSize={7}
+        removeClippedSubviews={Platform.OS === 'android'}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{
+          width: '100%',
+          maxWidth: MaxContentWidth,
+          alignSelf: 'center',
+          padding: pad,
+          flexGrow: 1,
+        }}
+        ListHeaderComponent={
+          <View style={{ gap: pad, marginBottom: pad }}>
+            <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
+              <View style={{ flexGrow: 1 }}>
+                <Button label="Add a series" onPress={() => router.push('/search')} />
+              </View>
+              <View style={{ flexGrow: 1 }}>
+                <Button
+                  label={totalMissing ? `Missing volumes (${totalMissing})` : 'Missing volumes'}
+                  kind="secondary"
+                  onPress={() => router.push('/missing')}
+                />
+              </View>
+              <View style={{ flexGrow: 1, flexBasis: '100%' }}>
+                <Button label="Collection stats" kind="secondary" onPress={() => router.push('/stats')} />
+              </View>
+              <View style={{ flexGrow: 1, flexBasis: '100%' }}>
+                <Button label="Recommendations" kind="secondary" onPress={() => router.push('/recommendations')} />
+              </View>
+            </View>
 
-      {attention ? (
-        <Pressable onPress={() => router.push('/attention')} accessibilityRole="button">
-          <T size={14} color={theme.gap}>
-            {attention === 1 ? '1 series needs' : `${attention} series need`} attention: tap to see why ›
-          </T>
-        </Pressable>
-      ) : null}
+            {attention ? (
+              <Pressable onPress={() => router.push('/attention')} accessibilityRole="button">
+                <T size={14} color={theme.gap}>
+                  {attention === 1 ? '1 series needs' : `${attention} series need`} attention: tap to see why ›
+                </T>
+              </Pressable>
+            ) : null}
 
-      <Field placeholder="Filter by any title: English, romaji or Japanese" value={query} onChangeText={setQuery} />
+            <Field
+              placeholder="Filter by any title: English, romaji or Japanese"
+              value={query}
+              onChangeText={setQuery}
+            />
 
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
-        {FILTERS.map((f) => (
-          <Chip key={f.key} label={f.label} selected={filter === f.key} onPress={() => setFilter(f.key)} />
-        ))}
-      </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, alignItems: 'center' }}>
-        <T size={13} secondary>
-          Status
-        </T>
-        {STATUS_FILTERS.map((f) => (
-          <Chip key={f.key} label={f.label} selected={status === f.key} onPress={() => setStatus(f.key)} />
-        ))}
-      </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, alignItems: 'center' }}>
-        <T size={13} secondary>
-          Sort
-        </T>
-        {SORTS.map((s) => (
-          <Chip key={s.key} label={s.label} selected={sort === s.key} onPress={() => setSort(s.key)} />
-        ))}
-      </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
+              {FILTERS.map((f) => (
+                <Chip key={f.key} label={f.label} selected={filter === f.key} onPress={() => setFilter(f.key)} />
+              ))}
+            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, alignItems: 'center' }}>
+              <T size={13} secondary>
+                Status
+              </T>
+              {STATUS_FILTERS.map((f) => (
+                <Chip key={f.key} label={f.label} selected={status === f.key} onPress={() => setStatus(f.key)} />
+              ))}
+            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, alignItems: 'center' }}>
+              <T size={13} secondary>
+                Sort
+              </T>
+              {SORTS.map((s) => (
+                <Chip key={s.key} label={s.label} selected={sort === s.key} onPress={() => setSort(s.key)} />
+              ))}
+            </View>
 
-      <ErrorText error={error} />
-      {!library && !error ? <ActivityIndicator /> : null}
-      {library && library.length === 0 ? (
-        <T secondary>Your library is empty. Add a series to start tracking your volumes.</T>
-      ) : null}
-      {library && library.length > 0 && shown.length === 0 ? <T secondary>No series match this filter.</T> : null}
-
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap }}>
-        {shown.map((entry) => (
-          <SeriesCard key={entry.series_id} entry={entry} width={cardWidth} showNext={sort === 'next'} />
-        ))}
-      </View>
-
-      <View style={{ marginTop: 'auto', paddingTop: Spacing.four }}>
-        {coverage ? (
-          <T secondary size={13}>
-            Covers saved for {coverage.total - coverage.missing.length} of {coverage.total} released volumes.
-            {coverage.missing.length
-              ? ` Still looking for: ${coverage.missing.slice(0, 8).join(', ')}${coverage.missing.length > 8 ? `, and ${coverage.missing.length - 8} more` : ''}. They're retried automatically every few days; long-press one in its series to fix it by hand.`
-              : ''}
-          </T>
-        ) : null}
-      </View>
-    </Screen>
+            <ErrorText error={error} />
+            {!library && !error ? <ActivityIndicator /> : null}
+            {library && library.length === 0 ? (
+              <T secondary>Your library is empty. Add a series to start tracking your volumes.</T>
+            ) : null}
+            {library && library.length > 0 && shown.length === 0 ? <T secondary>No series match this filter.</T> : null}
+          </View>
+        }
+        ListFooterComponent={
+          <View style={{ marginTop: 'auto' }}>
+            <View style={{ marginTop: 'auto', paddingTop: Spacing.four }}>
+              {coverage ? (
+                <T secondary size={13}>
+                  Covers saved for {coverage.total - coverage.missing.length} of {coverage.total} released volumes.
+                  {coverage.missing.length
+                    ? ` Still looking for: ${coverage.missing.slice(0, 8).join(', ')}${coverage.missing.length > 8 ? `, and ${coverage.missing.length - 8} more` : ''}. They're retried automatically every few days; long-press one in its series to fix it by hand.`
+                    : ''}
+                </T>
+              ) : null}
+            </View>
+          </View>
+        }
+        ListFooterComponentStyle={{ flexGrow: 1 }}
+      />
+    </SafeAreaView>
   );
+}
+
+function RowGap() {
+  return <View style={{ height: scale(Spacing.three) }} />;
 }
