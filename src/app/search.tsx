@@ -327,8 +327,7 @@ export default function Search() {
         }}
       />
       <T size={13} secondary>
-        Suggestions update as you type. Use the arrow keys and Enter, or click one. Series published in English come
-        first. Series data from AniList and Open Library.
+        Series published in English come first. Data from AniList and Open Library.
       </T>
       {query.trim().length >= 2 && !waiting && suggestions.length === 0 ? (
         <Pressable onPress={addByName} disabled={addingByName} accessibilityRole="button">
@@ -388,7 +387,9 @@ function ResultCard({
     setAdding(false);
   }
   // English title on top, romaji underneath. Japanese and alternate names still match the search but aren't shown.
-  const [main, ...others] = [...new Set([m.title.english, m.title.romaji, m.title.native].filter(Boolean) as string[])].slice(0, 2);
+  const [main, ...others] = [
+    ...new Set([m.title.english, m.title.romaji, m.title.native].filter(Boolean) as string[]),
+  ].slice(0, 2);
 
   async function add(toWishlist = false) {
     setAdding(true);
@@ -410,9 +411,9 @@ function ResultCard({
     <Card style={{ flexDirection: 'row', gap: Spacing.three }}>
       <View
         style={{
-          width: scale(80),
+          width: scale(92),
           aspectRatio: 2 / 3,
-          borderRadius: 6,
+          borderRadius: 10,
           overflow: 'hidden',
           backgroundColor: m.coverImage.color ?? theme.backgroundSelected,
         }}
@@ -420,7 +421,9 @@ function ResultCard({
         {m.coverImage.large ? <Image source={m.coverImage.large} style={{ flex: 1 }} contentFit="cover" /> : null}
       </View>
       <View style={{ flex: 1, gap: 2 }}>
-        <T weight="600">{main}</T>
+        <T size={17} weight="700">
+          {main}
+        </T>
         {others.map((n) => (
           <T key={n} size={13} secondary>
             {n}
@@ -434,8 +437,8 @@ function ResultCard({
             <Pressable
               onPress={() => router.replace({ pathname: '/series/[id]', params: { id: inLibrary.series_id } })}
             >
-              <T size={14} weight="600" color={theme.owned}>
-                In your library · open
+              <T size={14} weight="600" color={theme.complete}>
+                ✓ In your library · open
               </T>
             </Pressable>
           ) : (

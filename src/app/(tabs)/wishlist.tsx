@@ -7,7 +7,7 @@ import { toVolumeInputs } from '@/components/series-card';
 import { FilterButton } from '@/components/filter-sheet';
 import { AUDIENCES, GENRES, genreOptions, matchesGenres, THEMES } from '@/lib/genres';
 import { Button, Card, ErrorText, Field, Screen, T } from '@/components/ui';
-import { scale, Spacing } from '@/constants/theme';
+import { Colors, Spacing, scale } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { wishlistText } from '@/lib/share-text';
 import {
@@ -42,7 +42,11 @@ const SORTS: { key: Sort; label: string }[] = [
 /** Today plus 30 days, as YYYY-MM-DD. */
 const in30Days = () => new Date(Date.now() + 30 * 86400e3).toISOString().slice(0, 10);
 
-const STATUS_COLOR: Record<string, string> = { FINISHED: '#15803D', RELEASING: '#2563EB', HIATUS: '#B45309' };
+const STATUS_COLOR: Record<string, string> = {
+  FINISHED: Colors.dark.complete,
+  RELEASING: Colors.dark.caughtUp,
+  HIATUS: Colors.dark.hiatus,
+};
 
 /** Series wanted but not collected yet: what they are, what's coming, and Start collecting. */
 export default function Wishlist() {
@@ -144,15 +148,12 @@ export default function Wishlist() {
       ) : null}
       {items?.length ? (
         <>
-          <T size={14} secondary>
-            Series you want but haven&apos;t started. They don&apos;t count toward My Manga, Missing volumes or your
-            stats until you start collecting.
-          </T>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flexWrap: 'wrap' }}>
-            <Button label="Share my wishlist" busy={sharing} onPress={() => void share()} />
-            <T size={12} secondary style={{ flexShrink: 1 }}>
-              Sends a list through your phone&apos;s share menu, with what you&apos;re missing from series you collect.
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.three }}>
+            <T size={13} secondary style={{ flex: 1 }}>
+              Series you want but haven&apos;t started. They count toward My Manga and your stats once you start
+              collecting.
             </T>
+            <Button label="↗ Share" kind="secondary" small busy={sharing} onPress={() => void share()} />
           </View>
           {shareText ? (
             <Card>
@@ -259,9 +260,9 @@ function WishCard({
       <Pressable
         onPress={() => router.push({ pathname: '/series/[id]', params: { id: entry.series_id } })}
         style={{
-          width: scale(80),
+          width: scale(92),
           aspectRatio: 2 / 3,
-          borderRadius: 6,
+          borderRadius: 10,
           overflow: 'hidden',
           backgroundColor: s.cover_color ?? theme.backgroundSelected,
         }}
@@ -270,7 +271,9 @@ function WishCard({
       </Pressable>
       <View style={{ flex: 1, gap: Spacing.one }}>
         <Pressable onPress={() => router.push({ pathname: '/series/[id]', params: { id: entry.series_id } })}>
-          <T weight="600">{s.title_display}</T>
+          <T size={17} weight="700">
+            {s.title_display}
+          </T>
         </Pressable>
         <T size={13}>
           {volumes}

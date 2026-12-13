@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { READING_ORANGE } from '@/components/series-card';
-import { Button, Card, T } from '@/components/ui';
+import { Button, Card, Label, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { SeriesTotals } from '@/lib/collection';
@@ -52,15 +51,17 @@ export function ReadingCard({
 
   return (
     <Card>
-      <T size={18} weight="700">
-        Reading
+      <Label>Reading</Label>
+      <T size={17} weight="600">
+        {headline}
       </T>
-      <T weight="600">{headline}</T>
       {owned ? (
         <View
           style={{ height: scale(10), borderRadius: 5, overflow: 'hidden', backgroundColor: theme.backgroundSelected }}
         >
-          <View style={{ width: `${pct}%`, height: '100%', backgroundColor: finished ? theme.owned : READING_ORANGE }} />
+          <View
+            style={{ width: `${pct}%`, height: '100%', backgroundColor: finished ? theme.complete : theme.reading }}
+          />
         </View>
       ) : null}
       {next || unreadOwned > 0 ? (
@@ -106,7 +107,7 @@ export function ReadingCard({
                     paddingHorizontal: 4,
                     borderRadius: 8,
                     borderWidth: changing ? 3 : 1.5,
-                    borderColor: changing ? '#F59E0B' : on ? theme.accent : theme.border,
+                    borderColor: changing ? theme.gold : on ? theme.accent : theme.border,
                     backgroundColor: on ? theme.accent : 'transparent',
                     alignItems: 'center',
                     justifyContent: 'center',

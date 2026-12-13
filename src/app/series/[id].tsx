@@ -2,14 +2,14 @@ import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 
-import { Button, Card, Chip, ErrorText, Screen, T } from '@/components/ui';
+import { Button, Card, Chip, ErrorText, Label, Screen, T } from '@/components/ui';
 import { SeriesCover } from '@/components/series-cover';
 import { toVolumeInputs } from '@/components/series-card';
 import { CoverFix, type CoverFixTarget } from '@/components/cover-fix';
 import { LookupSettings } from '@/components/lookup-settings';
 import { ReadingCard } from '@/components/reading-card';
 import { GridLegend, VolumeGrid, type GridVolume } from '@/components/volume-grid';
-import { scale, Spacing } from '@/constants/theme';
+import { Colors, Spacing, scale } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
   classifyVolumes,
@@ -289,7 +289,7 @@ export default function SeriesScreen() {
           style={{
             width: scale(130),
             aspectRatio: 2 / 3,
-            borderRadius: 8,
+            borderRadius: 12,
             overflow: 'hidden',
             backgroundColor: series.cover_color ?? theme.backgroundElement,
           }}
@@ -297,7 +297,7 @@ export default function SeriesScreen() {
           <SeriesCover sources={seriesCoverSources(series, detail.volumes)} />
         </View>
         <View style={{ flex: 1, gap: 2 }}>
-          <T size={20} weight="700">
+          <T display size={36}>
             {series.title_display}
           </T>
           {romaji ? (
@@ -305,11 +305,17 @@ export default function SeriesScreen() {
               {romaji}
             </T>
           ) : null}
-          {series.status ? (
-            <T size={12} secondary>
-              {publicationStatus(series.status)}
-            </T>
-          ) : null}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: scale(6), marginTop: scale(6) }}>
+            {series.status ? (
+              <Pill
+                color={STATUS_TONE[series.status] ?? theme.backgroundSelected}
+                label={publicationStatus(series.status) ?? ''}
+              />
+            ) : null}
+            {follow && !follow.wishlist && totals.missingCount > 0 ? (
+              <Pill color={theme.missing} label={`${totals.missingCount} missing`} />
+            ) : null}
+          </View>
         </View>
       </View>
 
@@ -345,9 +351,7 @@ export default function SeriesScreen() {
           ) : null}
           {/* Status */}
           <Card>
-            <T size={18} weight="700">
-              Status
-            </T>
+            <Label>Status</Label>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
               {READING_STATUSES.map((s) => (
                 <Chip
@@ -384,9 +388,7 @@ export default function SeriesScreen() {
 
           {/* Physical collection */}
           <Card>
-            <T size={18} weight="700">
-              Physical collection
-            </T>
+            <Label>Physical collection</Label>
             <>
               <T weight="600">{totalsLine(totals)}</T>
               {totals.gapCount > 0 ? (
@@ -514,5 +516,23 @@ export default function SeriesScreen() {
         }}
       />
     </Screen>
+  );
+}
+
+const STATUS_TONE: Record<string, string> = {
+  FINISHED: Colors.dark.complete,
+  RELEASING: Colors.dark.caughtUp,
+  HIATUS: Colors.dark.hiatus,
+};
+
+function Pill({ color, label }: { color: string; label: string }) {
+  return (
+    <View
+      style={{ backgroundColor: color, borderRadius: 999, paddingHorizontal: scale(10), paddingVertical: scale(2) }}
+    >
+      <T size={12} weight="700" color="#fff">
+        {label}
+      </T>
+    </View>
   );
 }

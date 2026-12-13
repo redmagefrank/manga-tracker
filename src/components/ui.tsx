@@ -71,6 +71,27 @@ export function T({
   );
 }
 
+/** A card's heading: small capitals, spaced out ("COLLECTION COMPLETION"). */
+export function Label({ children, color, style }: { children: ReactNode; color?: string; style?: StyleProp<any> }) {
+  const theme = useTheme();
+  return (
+    <Text
+      style={[
+        {
+          fontFamily: Family.semibold,
+          fontSize: scale(12),
+          letterSpacing: scale(1.6),
+          textTransform: 'uppercase',
+          color: color ?? theme.textSecondary,
+        },
+        style,
+      ]}
+    >
+      {children}
+    </Text>
+  );
+}
+
 const FAMILY_BY_WEIGHT = {
   '400': Family.regular,
   '500': Family.medium,
@@ -105,6 +126,7 @@ export function Button({
         styles.button,
         small && styles.buttonSmall,
         { backgroundColor: bg, opacity: disabled ? 0.5 : pressed ? 0.75 : 1 },
+        kind === 'secondary' && { borderWidth: 1, borderColor: theme.border, backgroundColor: theme.backgroundSelected },
       ]}
     >
       {busy ? (
