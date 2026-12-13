@@ -306,7 +306,7 @@ export default function Stats() {
           </Card>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
             <SeriesList title="Closest to complete" rows={stats.closest} empty="Nothing missing." />
-            <SeriesList title="Biggest gaps" rows={stats.biggestGaps} empty="Nothing missing." />
+            <SeriesList title="Most missing" rows={stats.biggestGaps} empty="Nothing missing." />
           </View>
           <Card>
             <Label>Upcoming releases</Label>

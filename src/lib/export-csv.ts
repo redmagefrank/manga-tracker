@@ -11,7 +11,7 @@ export type ExportSeries = {
 
 const STATE_LABEL: Record<VolumeState, string> = {
   owned: 'Owned',
-  'missing-gap': 'Missing (gap)',
+  'missing-gap': 'Missing',
   missing: 'Missing',
   upcoming: 'Not out yet',
   optional: 'Not owned (optional)',

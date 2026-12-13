@@ -160,11 +160,9 @@ export function VolumeGrid({
         const tone =
           v.state === 'owned'
             ? theme.owned
-            : v.state === 'missing-gap'
-              ? theme.gap
-              : v.state === 'missing'
-                ? theme.missing
-                : theme.textSecondary;
+            : v.state === 'missing' || v.state === 'missing-gap'
+              ? theme.missing
+              : theme.textSecondary;
         const extra = v.preordered ? 'Preordered' : v.wishlist ? 'Wishlist' : null;
         const label =
           v.state === 'upcoming' && v.dateLabel ? v.dateLabel : v.viaOmnibus ? 'In omnibus' : STATE_LABEL[v.state];
@@ -196,9 +194,9 @@ export function VolumeGrid({
                   styles.frame,
                   {
                     borderColor: v.state === 'owned' ? 'transparent' : tone,
-                    borderWidth: v.state === 'missing-gap' ? 2.5 : v.state === 'owned' ? 0 : 1.5,
+                    borderWidth: v.state === 'owned' ? 0 : 1.5,
                     borderStyle: v.state === 'upcoming' ? 'dashed' : 'solid',
-                    margin: v.state === 'missing-gap' ? 0.5 : v.state === 'owned' ? 3 : 1.5,
+                    margin: v.state === 'owned' ? 3 : 1.5,
                   },
                 ]}
               >
@@ -289,7 +287,6 @@ export function GridLegend() {
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.three }}>
       {item('Owned', theme.owned)}
-      {item('Missing, gap in shelf', theme.gap)}
       {item('Missing', theme.missing)}
       {item('Upcoming', theme.textSecondary, true)}
     </View>

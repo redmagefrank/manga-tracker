@@ -66,7 +66,7 @@ export const SeriesCard = memo(function SeriesCard({
                 style={[
                   styles.badge,
                   {
-                    backgroundColor: totals.gapCount ? theme.gap : theme.missing,
+                    backgroundColor: theme.missing,
                   },
                 ]}
               >

@@ -391,19 +391,6 @@ export default function SeriesScreen() {
             <Label>Physical collection</Label>
             <>
               <T weight="600">{totalsLine(totals)}</T>
-              {totals.gapCount > 0 ? (
-                <T size={13} color={theme.gap}>
-                  {totals.gapCount}{' '}
-                  {totals.unitLabel === 'omnibus'
-                    ? totals.gapCount === 1
-                      ? 'omnibus is'
-                      : 'omnibuses are'
-                    : totals.gapCount === 1
-                      ? 'volume is'
-                      : 'volumes are'}{' '}
-                  missing below your highest owned {totals.unitLabel === 'omnibus' ? 'omnibus' : 'volume'}.
-                </T>
-              ) : null}
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flexWrap: 'wrap' }}>
                 <T size={12} secondary style={{ flexShrink: 1 }}>
                   {busy === 'sync'

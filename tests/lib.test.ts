@@ -1048,7 +1048,7 @@ test('the spreadsheet export has one row per volume with what you own', async ()
   assert.equal(lines[0], 'Series,Series status,Edition,Volume,Collects,Release date,Status,Read,ISBN');
   assert.equal(lines[1], 'Alpha,Finished,Standard,1,,,Missing,,');
   assert.equal(lines[2], '"Zeta, ""the"" series",Ongoing,Standard,1,,2020-01-01,Owned,Yes,9781111111111');
-  assert.equal(lines[3], '"Zeta, ""the"" series",Ongoing,Standard,2,,2020-02-01,Missing (gap),,');
+  assert.equal(lines[3], '"Zeta, ""the"" series",Ongoing,Standard,2,,2020-02-01,Missing,,');
   assert.equal(lines[5], '"Zeta, ""the"" series",Ongoing,Standard,4,,2099-01-01,Not out yet,,');
 });
 

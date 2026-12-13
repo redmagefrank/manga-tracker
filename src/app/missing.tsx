@@ -78,16 +78,9 @@ export default function Missing() {
             <Card>
               <T weight="600">{entry.series.title_display}</T>
               <View style={{ gap: Spacing.one }}>
-                {gaps.length ? (
-                  <T size={14} color={theme.gap}>
-                    Gaps: {listLabel(gaps)}
-                  </T>
-                ) : null}
-                {newer.length ? (
-                  <T size={14} color={theme.missing}>
-                    Not yet bought: {listLabel(newer)}
-                  </T>
-                ) : null}
+                <T size={14} color={theme.missing}>
+                  Missing: {listLabel([...gaps, ...newer].sort((a, b) => a.number - b.number))}
+                </T>
               </View>
             </Card>
           </Pressable>
