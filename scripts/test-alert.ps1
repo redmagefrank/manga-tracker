@@ -1,13 +1,14 @@
-# Sends you a sample alert right now (email, plus a phone notification once the Android
-# app is installed), to check that alerts reach you.
+# Sends YOUR account a sample alert right now (email, plus a phone notification on each
+# phone signed in to it), to check that alerts reach you. No one else gets anything: it first
+# lists the accounts (emails shortened), then asks for the email you sign in with.
 # Run it from the project folder, after setup-alerts.ps1:
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\test-alert.ps1
 #
-# The sample lists the newest volume of a few series you follow. Nothing is recorded,
-# so your real alerts carry on as before. Add -SkipUpload to skip re-uploading the job.
+# The sample lists the next announced volume (or else the newest) of a few series you follow. Nothing is recorded,
+# so your real alerts carry on as before. The job is uploaded automatically on every change; -Upload re-uploads it by hand.
 
-param([switch]$SkipUpload)
+param([switch]$Upload, [string]$Email = '')
 
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
@@ -28,7 +29,7 @@ if (Test-Path 'alerts-setup.local.sql') {
 }
 if (-not $secret) { Fail 'alerts-setup.local.sql is missing. Run scripts\setup-alerts.ps1 first.' }
 
-if (-not $SkipUpload) {
+if ($Upload) {
   # Makes sure Supabase has the latest version of the alert job (which includes the test).
   Write-Host '== Uploading the latest alert job' -ForegroundColor Cyan
   & npx --yes supabase functions deploy volume-alerts --no-verify-jwt --use-api --project-ref $ref
@@ -38,16 +39,33 @@ if (-not $SkipUpload) {
   }
 }
 
-Write-Host ''
-Write-Host '== Sending a test email' -ForegroundColor Cyan
-try {
-  $r = Invoke-RestMethod -Method Post -Uri "https://$ref.supabase.co/functions/v1/volume-alerts" `
-    -ContentType 'application/json' -Headers @{ 'x-alerts-secret' = $secret } -Body '{"mode": "test"}' -TimeoutSec 120
-} catch {
-  $detail = $_.ErrorDetails.Message
-  if (-not $detail) { $detail = $_.Exception.Message }
-  Fail "the alert job answered with an error: $detail"
+function CallJob($body) {
+  try {
+    return Invoke-RestMethod -Method Post -Uri "https://$ref.supabase.co/functions/v1/volume-alerts" `
+      -ContentType 'application/json' -Headers @{ 'x-alerts-secret' = $secret } `
+      -Body ($body | ConvertTo-Json -Compress) -TimeoutSec 120
+  } catch {
+    $detail = $_.ErrorDetails.Message
+    if (-not $detail) { $detail = $_.Exception.Message }
+    Fail "the alert job answered with an error: $detail"
+  }
 }
+
+Write-Host ''
+Write-Host '== Accounts in the app' -ForegroundColor Cyan
+$list = CallJob @{ mode = 'accounts' }
+foreach ($a in $list.accounts) {
+  Write-Host ("   {0}   phones: {1}   series with alerts: {2}" -f $a.email, $a.phones, $a.seriesWithAlerts)
+}
+
+Write-Host ''
+if (-not $Email) { $Email = Read-Host 'Type the email you sign in to the app with (only that account gets the test)' }
+if (-not $Email.Trim()) { Fail 'no email typed, so nothing was sent.' }
+
+Write-Host ''
+Write-Host '== Sending a test alert to that account only' -ForegroundColor Cyan
+$r = CallJob @{ mode = 'test'; email = $Email.Trim() }
+Write-Host "   Account: $($r.account)"
 
 foreach ($e in $r.emails) {
   if ($e.emailed) { Write-Host "   Email sent to $($e.to): $($e.subject)" -ForegroundColor Green }
@@ -58,7 +76,7 @@ foreach ($e in $r.emails) {
   elseif (-not $e.phones) { Write-Host '   No phone yet: install the Android app and allow notifications to get these on your phone too.' }
 }
 Write-Host ''
-Write-Host 'How the real alerts are doing:'
+Write-Host 'How the real alerts are doing for that account:'
 Write-Host "   Series with alerts on:           $($r.followed)"
 Write-Host "   Of those, checked at least once: $($r.alertsStarted)  (all of them within about a day of setup)"
 Write-Host "   News waiting for the next email: $($r.waitingForNextEmail)  (sent at 13:00 UTC)"

@@ -352,16 +352,47 @@ async function deliver(
   return entry;
 }
 
+/** Every account, for picking one by email. A small app: one page of 1,000 is plenty. */
+async function allUsers(db: Client) {
+  const { data, error } = await db.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  if (error) throw new Error(error.message);
+  return data.users;
+}
+
+const maskEmail = (e: string | undefined) => (e ? e.replace(/^(.).*@/, '$1…@') : '(no email)');
+
 /**
- * Sends each person a sample digest now: the newest volume of up to three followed series,
- * as "out now" or "announced" depending on its date. Nothing is recorded. Also reports how
- * far the real job has got, so you can see it working.
+ * Lists the accounts (email shortened), each with how many phones get notifications and how
+ * many series it follows, so the person running a test can see which one is theirs.
  */
-async function test(db: Client, summary: Summary) {
+async function accounts(db: Client, summary: Summary) {
+  const users = await allUsers(db);
+  const { data: tokens } = await db.from('push_tokens').select('user_id');
+  const { data: follows } = await db.from('user_series').select('user_id').eq('alerts_enabled', true);
+  const count = (rows: { user_id: string }[] | null, id: string) => (rows ?? []).filter((r) => r.user_id === id).length;
+  summary.accounts = users.map((u) => ({
+    email: maskEmail(u.email),
+    phones: count(tokens, u.id),
+    seriesWithAlerts: count(follows, u.id),
+  }));
+}
+
+/**
+ * Sends one account (picked by its email) a sample alert now, by email and to its phones:
+ * the next announced volume (or else the newest) of up to three followed series, as "out now"
+ * or "announced" depending on its date. Nothing is recorded, and no one else gets anything.
+ */
+async function test(db: Client, email: string, summary: Summary) {
+  // Only the one account with this email gets the sample: never everyone.
+  if (!email) throw new Error('Say whose account to test: pass "email".');
+  const user = (await allUsers(db)).find((u) => u.email?.toLowerCase() === email.trim().toLowerCase());
+  if (!user) throw new Error(`No account signs in with ${maskEmail(email)}.`);
+  summary.account = maskEmail(user.email);
   const { data: follows, error } = await db
     .from('user_series')
     .select('user_id, series_id, alerts_baselined_at, series(title_display)')
-    .eq('alerts_enabled', true);
+    .eq('alerts_enabled', true)
+    .eq('user_id', user.id);
   if (error) throw new Error(error.message);
   type Row = {
     user_id: string;
@@ -378,7 +409,7 @@ async function test(db: Client, summary: Summary) {
     .eq('notify', true)
     .is('sent_at', null);
   summary.waitingForNextEmail = pending ?? 0;
-  if (!rows.length) throw new Error('No followed series with alerts on: add a series in the app first.');
+  if (!rows.length) throw new Error('This account follows no series with alerts on: add a series in the app first.');
 
   const byUser = new Map<string, Row[]>();
   for (const r of rows) byUser.set(r.user_id, [...(byUser.get(r.user_id) ?? []), r]);
@@ -389,14 +420,26 @@ async function test(db: Client, summary: Summary) {
       if (digest.length >= 3) break;
       // The newest English single, or the newest 2-in-1 etc. for a series published only that way.
       const shelf = (await seriesWithSingles(db, [r.series_id])).size ? 'standard' : 'omnibus';
-      const { data: vols } = await db
+      const cols = 'number, edition, release_date, date_approximate, covers_from, covers_to';
+      // The next volume coming out, if one is announced; otherwise the newest one.
+      const { data: next } = await db
         .from('volumes')
-        .select('number, edition, release_date, date_approximate, covers_from, covers_to')
+        .select(cols)
         .eq('series_id', r.series_id)
         .eq('edition', shelf)
-        .order('number', { ascending: false })
+        .gt('release_date', today())
+        .order('release_date', { ascending: true })
         .limit(1);
-      const v = vols?.[0];
+      const { data: newest } = next?.length
+        ? { data: next }
+        : await db
+            .from('volumes')
+            .select(cols)
+            .eq('series_id', r.series_id)
+            .eq('edition', shelf)
+            .order('number', { ascending: false })
+            .limit(1);
+      const v = newest?.[0];
       if (!v) continue;
       digest.push({
         kind: v.release_date && v.release_date > today() ? 'announced' : 'released',
@@ -860,7 +903,8 @@ Deno.serve(async (req) => {
   const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
   const summary: Summary = { mode, dry_run: dry };
   try {
-    if (mode === 'test') await test(db, summary);
+    if (mode === 'test') await test(db, String(url.searchParams.get('email') ?? body.email ?? ''), summary);
+    if (mode === 'accounts') await accounts(db, summary);
     if (mode === 'resync') {
       await resync(
         db,
