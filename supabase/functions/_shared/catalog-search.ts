@@ -2,7 +2,7 @@
 // apart from another edition), and series found in Open Library's book catalogue (for ones
 // AniList doesn't have, like the American manga Devil's Candy).
 
-import { matchKey, openLibraryListings, splitVolume, titleCase } from './volume-parse.ts';
+import { matchKey, OPEN_LIBRARY_FIELDS, openLibraryListings, splitVolume, titleCase } from './volume-parse.ts';
 
 export type KnownEdition = {
   key: string;
@@ -58,7 +58,7 @@ const casingScore = (n: string) => (/[A-Z]/.test(n) && /[a-z]/.test(n) ? 2 : 0);
 export async function searchCatalog(query: string): Promise<CatalogSeries[]> {
   const params = new URLSearchParams({
     q: query,
-    fields: 'title,subtitle,publish_date,isbn,language,cover_i',
+    fields: OPEN_LIBRARY_FIELDS,
     limit: '80',
   });
   const res = await fetch(`https://openlibrary.org/search.json?${params}`);

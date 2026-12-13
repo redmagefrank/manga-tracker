@@ -211,3 +211,46 @@ test('Rosen Maiden (misspelt): the search finds Rozen Maiden', async () => {
   fakeWeb({ 'en.wikipedia.org': () => ({ query: { search: titles.map((title) => ({ title })) } }) });
   assert.equal(await suggestSpelling('rosen maiden'), 'Rozen Maiden');
 });
+
+test('Twisted-Wonderland: The Manga - Anthology: found through the edition subtitle', async () => {
+  // Open Library's work record is just "Disney Twisted-Wonderland"; the volume and the word
+  // "Anthology" are only on the edition it returns alongside.
+  const anthology = {
+    title: 'Disney Twisted-Wonderland',
+    isbn: ['9781974746064'],
+    language: ['eng'],
+    publish_date: ['2025'],
+    editions: {
+      docs: [
+        {
+          title: 'Disney Twisted-Wonderland',
+          subtitle: 'the Manga - Anthology, Vol. 2',
+          isbn: ['9781974746064', '1974746062'],
+          language: ['eng'],
+          publish_date: ['2025'],
+        },
+      ],
+    },
+  };
+  const others = [
+    eng('Disney Twisted-Wonderland: The Manga – Book of Octavinelle, Vol. 1', '9781974755837', '2025'),
+    eng('Disney Twisted-Wonderland: The Manga – Book of Savanaclaw, Vol. 1', '9781974752898', '2025'),
+    eng('Twisted Wonderland Coloring Book', '9781000000001', '2021'),
+  ];
+  fakeWeb({ 'openlibrary.org': () => ({ docs: [anthology, ...others] }) });
+  const { volumes } = await findEnglishVolumes(
+    {
+      title_english: 'Twisted-Wonderland: The Manga—Anthology',
+      title_display: 'Twisted-Wonderland: The Manga—Anthology',
+      title_romaji: 'Disney Twisted-Wonderland Anthology Comic',
+    },
+    [],
+  );
+  assert.deepEqual(
+    volumes.map((v) => [v.number, v.isbn, v.inferred]),
+    [
+      [1, null, true],
+      [2, '9781974746064', false],
+    ],
+  );
+});

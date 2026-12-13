@@ -50,7 +50,21 @@ export function nameKey(s: string): string {
   return norm(s.replace(NAME_NOISE, ' '))
     .replace(/\bmanga$/, '')
     .replace(/^the /, '')
+    // Brand names publishers put in front ("Disney Twisted-Wonderland", "Marvel's ...").
+    .replace(/^(?:disneys?|marvels?) (?=\S)/, '')
     .trim();
+}
+
+/**
+ * A test for special-edition words ("anthology", "novel", ...) that ignores the words
+ * which are part of the series' own name, so "Twisted-Wonderland: The Manga - Anthology"
+ * isn't thrown out as an anthology of some other series.
+ */
+export function editionFilter(re: RegExp, seriesTitles: string[]): (s: string) => boolean {
+  const all = new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`);
+  const own = new Set(seriesTitles.flatMap((t) => (t.match(all) ?? []).map((m) => m.toLowerCase())));
+  if (!own.size) return (s) => re.test(s);
+  return (s) => re.test(s.replace(all, (m) => (own.has(m.toLowerCase()) ? ' ' : m)));
 }
 
 /**
@@ -188,11 +202,13 @@ export function singleVolume(listings: BookListing[], seriesTitles: string[], sh
       // At least two words, so a bare "Dr." or "One" can't stand in for the series.
       if (head && head !== t && head.trim().split(/\s+/).length >= 2) wanted.add(matchKey(head));
     }
+  const notVolume = editionFilter(NOT_A_VOLUME, seriesTitles);
+  const special = editionFilter(SPECIAL_EDITION, seriesTitles);
   let best: ParsedVolume | null = null;
   for (const l of listings) {
     if (!l.isbn13 || !ENGLISH_ISBN.test(l.isbn13)) continue;
     if (l.language && !['en', 'eng'].includes(l.language)) continue;
-    if (NOT_A_VOLUME.test(`${l.title} ${l.subtitle ?? ''}`) || SPECIAL_EDITION.test(l.title)) continue;
+    if (notVolume(`${l.title} ${l.subtitle ?? ''}`) || special(l.title)) continue;
     if (splitVolume(l.title)) continue; // numbered: handled by parseVolumes
     const keys = [...baseKeys(l.title), ...(l.subtitle ? baseKeys(`${l.title} ${l.subtitle}`) : [])];
     if (!keys.some((k) => wanted.has(k))) continue;
@@ -234,13 +250,14 @@ export function parseVolumes(
   // number far beyond it is a different edition or format (e.g. light novels).
   const ceiling = reference.length ? Math.max(...reference.map((v) => v.number)) + 2 : Infinity;
   const isbnsByNumber = new Map<number, { isbn: string; cover: string | null }[]>();
+  const special = editionFilter(SPECIAL_EDITION, seriesTitles);
 
   for (const l of listings) {
     if (l.language && !['en', 'eng'].includes(l.language)) continue;
     if (l.isbn13 && !ENGLISH_ISBN.test(l.isbn13)) continue; // e.g. Brazilian or Spanish editions
     // Subtitles sometimes carry the volume ("Vol. 2"); sometimes a real subtitle follows it.
     const candidates = [l.title, [l.title, l.subtitle].filter(Boolean).join(', ')];
-    if (candidates.some((c) => SPECIAL_EDITION.test(c))) continue;
+    if (candidates.some(special)) continue;
     let split: { base: string; number: number } | null = null;
     for (const c of candidates) {
       const sp = splitVolume(c);
@@ -333,7 +350,15 @@ export type OpenLibraryDoc = {
   isbn?: string[];
   language?: string[];
   cover_i?: number;
+  // The edition that best matches the search. Its subtitle often carries the volume
+  // ("the Manga - Anthology, Vol. 2") when the work record has only the bare title.
+  editions?: { docs?: OpenLibraryDoc[] };
 };
+
+/** Open Library search fields: the work, plus its best-matching edition (needs `key`). */
+export const OPEN_LIBRARY_FIELDS =
+  'key,title,subtitle,publish_date,isbn,language,cover_i,' +
+  'editions,editions.key,editions.title,editions.subtitle,editions.isbn,editions.language,editions.publish_date,editions.cover_i';
 
 /** Open Library dates come as "2023-11-28", "Nov 28, 2023", "May 2004" or "2023". Keeps the earliest, preferring full dates. */
 export function openLibraryDate(dates: string[] | undefined): string | null {
@@ -357,7 +382,12 @@ export function openLibraryDate(dates: string[] | undefined): string | null {
 
 export function openLibraryListings(docs: OpenLibraryDoc[]): BookListing[] {
   const out: BookListing[] = [];
-  for (const d of docs) {
+  const all = docs.flatMap((d) => {
+    const e = d.editions?.docs?.[0];
+    const differs = e?.title && (e.title !== d.title || (e.subtitle ?? '') !== (d.subtitle ?? ''));
+    return differs ? [d, e] : [d];
+  });
+  for (const d of all) {
     if (!d.title) continue;
     const isbns = (d.isbn ?? []).filter((i) => i.length === 13);
     out.push({
@@ -745,11 +775,12 @@ function numberLine(line: CollectedEdition, list: ParsedOmnibus[]): ParsedOmnibu
 export function parseOmnibuses(listings: BookListing[], seriesTitles: string[]): ParsedOmnibus[] {
   const wanted = wantedKeys(seriesTitles);
   const found = new Map<string, ParsedOmnibus>();
+  const notOmnibus = editionFilter(NOT_OMNIBUS, seriesTitles);
   for (const l of listings) {
     if (l.language && !['en', 'eng'].includes(l.language)) continue;
     if (l.isbn13 && !ENGLISH_ISBN.test(l.isbn13)) continue;
     const candidates = [l.title, [l.title, l.subtitle].filter(Boolean).join(', ')];
-    if (candidates.some((c) => NOT_OMNIBUS.test(c))) continue;
+    if (candidates.some(notOmnibus)) continue;
     let parts: OmnibusParts | null = null;
     for (const c of candidates) {
       const p = omnibusParts(c);

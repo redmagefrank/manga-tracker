@@ -861,7 +861,15 @@ test('a one-book series becomes volume 1, including under its name without the s
   // An unnumbered book whose title is the name itself counts without the hint.
   assert.equal(singleVolume([{ title: "Devil's Candy", isbn13: '9781974723522' }], ["Devil's Candy"])?.number, 1);
   // Novels and box sets don't.
-  assert.equal(singleVolume([{ title: 'Model Box Set', isbn13: '9781591827115' }], ['Model Box Set']), null);
+  assert.equal(singleVolume([{ title: 'Model', subtitle: 'Box Set', isbn13: '9781591827115' }], ['Model']), null);
+  // Unless the word is part of the series' own name.
+  assert.equal(
+    singleVolume(
+      [{ title: 'Disney Twisted-Wonderland', subtitle: 'the Manga - Anthology', isbn13: '9781974746064' }],
+      ['Twisted-Wonderland: The Manga - Anthology'],
+    )?.number,
+    1,
+  );
 });
 
 test('volumes filed as "Model (Model), Vol. 1 (Model)" match the series', () => {

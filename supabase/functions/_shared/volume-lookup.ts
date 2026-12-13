@@ -9,6 +9,7 @@ import { mangaUpdatesInfo } from './mangaupdates.ts';
 import { wikipediaVolumes } from './wikipedia.ts';
 import {
   mergeOmnibuses,
+  OPEN_LIBRARY_FIELDS,
   openLibraryListings,
   parseOmnibuses,
   parseVolumes,
@@ -135,7 +136,7 @@ async function fetchOpenLibrary(
     [field]: value,
     ...(publisher ? { publisher } : {}),
     ...(author ? { author } : {}),
-    fields: 'title,subtitle,publish_date,isbn,language,cover_i',
+    fields: OPEN_LIBRARY_FIELDS,
     limit: '200',
   });
   const res = await fetch(`${OPEN_LIBRARY}?${params}`).catch(() => null);
