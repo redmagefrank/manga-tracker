@@ -1,3 +1,4 @@
+import * as Linking from 'expo-linking';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
@@ -6,7 +7,10 @@ import { Spacing } from '@/constants/theme';
 import { useAuthHold } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 
-type Mode = 'sign-in' | 'forgot' | 'code' | 'confirm';
+type Mode = 'sign-in' | 'forgot' | 'code';
+
+// Where the confirmation link in the sign-up email leads: this app's "Account confirmed" page.
+const confirmedUrl = () => Linking.createURL('confirmed');
 
 function Link({ label, onPress }: { label: string; onPress: () => void }) {
   return (
@@ -43,10 +47,12 @@ export default function SignIn() {
     setNotice(null);
     const creds = { email: email.trim(), password };
     const { data, error } =
-      action === 'in' ? await supabase.auth.signInWithPassword(creds) : await supabase.auth.signUp(creds);
+      action === 'in'
+        ? await supabase.auth.signInWithPassword(creds)
+        : await supabase.auth.signUp({ ...creds, options: { emailRedirectTo: confirmedUrl() } });
     setBusy(null);
     if (error) {
-      // Signed up but never confirmed: send a fresh code and ask for it.
+      // Signed up but never confirmed: send a fresh confirmation link.
       if (action === 'in' && /not confirmed/i.test(error.message)) return void confirmAgain();
       return setError(error.message);
     }
@@ -55,35 +61,24 @@ export default function SignIn() {
       // so (and sends nothing); such an answer has no sign-in methods.
       if (data.user && !data.user.identities?.length)
         return setError('That email already has an account. Sign in, or tap "Forgot password?" below.');
-      askForCode();
+      linkSent();
     }
   }
 
-  function askForCode() {
-    setMode('confirm');
-    setCode('');
-    setError(null);
-    setNotice(`We emailed a code to ${email.trim()}. It can take a minute; check spam too.`);
+  function linkSent() {
+    setNotice(
+      `We emailed a link to ${email.trim()}. Open it on this phone to confirm your account (check spam if it hasn't arrived in a minute).`,
+    );
   }
 
   async function confirmAgain() {
-    const { error } = await supabase.auth.resend({ type: 'signup', email: email.trim() });
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: email.trim(),
+      options: { emailRedirectTo: confirmedUrl() },
+    });
     if (error) return setError(error.message);
-    askForCode();
-  }
-
-  async function confirmAccount() {
-    setBusy('confirm');
-    setError(null);
-    const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'signup' });
-    setBusy(null);
-    if (error)
-      setError(
-        /expired|invalid/i.test(error.message)
-          ? 'That code is wrong or has expired. Check it, or send a new one.'
-          : error.message,
-      );
-    // Confirmed: the code signs you in and the app opens.
+    linkSent();
   }
 
   async function sendCode() {
@@ -131,9 +126,7 @@ export default function SignIn() {
             ? 'Track what you read and what is on your shelf.'
             : mode === 'forgot'
               ? "Forgot your password? We'll email you a code to set a new one."
-              : mode === 'confirm'
-                ? 'Enter the code from the email to finish creating your account.'
-                : 'Enter the code from the email and choose a new password.'}
+              : 'Enter the code from the email and choose a new password.'}
         </T>
         {mode === 'sign-in' || mode === 'forgot' ? (
           <Field
@@ -145,7 +138,7 @@ export default function SignIn() {
             autoComplete="email"
           />
         ) : null}
-        {(mode === 'code' && !verified) || mode === 'confirm' ? (
+        {mode === 'code' && !verified ? (
           <Field
             label="Code from the email"
             value={code}
@@ -183,18 +176,6 @@ export default function SignIn() {
         {mode === 'forgot' ? (
           <>
             <Button label="Email me a code" onPress={sendCode} busy={busy === 'send'} disabled={!email.includes('@')} />
-            <Link label="Back to sign in" onPress={() => go('sign-in')} />
-          </>
-        ) : null}
-        {mode === 'confirm' ? (
-          <>
-            <Button
-              label="Confirm account"
-              onPress={confirmAccount}
-              busy={busy === 'confirm'}
-              disabled={code.length < 6}
-            />
-            <Link label="Send a new code" onPress={confirmAgain} />
             <Link label="Back to sign in" onPress={() => go('sign-in')} />
           </>
         ) : null}

@@ -22,6 +22,8 @@ function RootStack() {
 
   return (
     <Stack screenOptions={{ headerTitleStyle: { fontSize: scale(18), fontWeight: '600' } }}>
+      {/* Where the sign-up email's link leads: open whether or not anyone is signed in. */}
+      <Stack.Screen name="confirmed" options={{ title: 'Account confirmed', headerShown: false }} />
       <Stack.Protected guard={!supabaseConfigured}>
         <Stack.Screen name="setup" options={{ title: 'Setup needed' }} />
       </Stack.Protected>
