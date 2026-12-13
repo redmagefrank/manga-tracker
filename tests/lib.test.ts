@@ -342,6 +342,9 @@ test('Wikipedia: "Blue Lock volumes" headings, generic headings and print dates'
   assert.ok(wikiTitleMatches('List of Frieren chapters', ["Frieren: Beyond Journey's End"]));
   assert.ok(wikiTitleMatches('List of YuYu Hakusho chapters', ['Yu Yu Hakusho']));
   assert.ok(!wikiTitleMatches('List of Blue Exorcist chapters', ['Blue Lock']));
+  // A list about a series whose name is just the first word doesn't count.
+  assert.ok(!wikiTitleMatches('List of Monster chapters', ['The Monster & The Ghost', 'Monster and Ghost']));
+  assert.ok(wikiTitleMatches('List of The Monster and the Ghost chapters', ['The Monster & The Ghost']));
 });
 
 test('Wikipedia volumes anchor the list; other sources fill in but cannot run far past it', () => {

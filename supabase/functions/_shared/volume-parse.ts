@@ -636,7 +636,21 @@ export function wikiTitleMatches(pageTitle: string, seriesTitles: string[]): boo
   const subject = wikiListSubject(pageTitle) ?? pageTitle.replace(/\s*\((?:manga|.*series)\)$/i, '');
   const key = matchKey(subject);
   if (key.length < 3) return false;
-  return [...wantedKeys(seriesTitles)].some((w) => w === key || (w.startsWith(key) && key.length >= 5));
+  if (wantedKeys(seriesTitles).has(key)) return true;
+  // A shorter list title counts only when it is the series' name before a subtitle
+  // ("Frieren" for "Frieren: Beyond Journey's End"), never a leading word of the name
+  // ("Monster" for "The Monster & The Ghost").
+  return key.length >= 5 && nameHeads(seriesTitles).has(key);
+}
+
+/** Keys for each name's part before a subtitle: "Frieren: Beyond Journey's End" -> "frieren". */
+function nameHeads(seriesTitles: string[]): Set<string> {
+  const out = new Set<string>();
+  for (const t of seriesTitles.filter(Boolean)) {
+    const head = t.split(/\s*[:\u2013\u2014]\s*|\s+-\s+|\s*\(/)[0];
+    if (head && head.trim() !== t.trim()) out.add(matchKey(head));
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------

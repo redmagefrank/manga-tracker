@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- Series whose name starts with another series' name no longer take its volumes. The
+  Monster & The Ghost had picked up Monster's. Its wrong volumes were cleared and it is
+  looked up again.
 - **"export spreadsheet"**: ☰ menu → Export to spreadsheet saves your collection as a CSV,
   with one row per volume, whether you own it, release date and ISBN. On the web it downloads.
   On the phone it opens the share sheet (Drive, email, Sheets).
