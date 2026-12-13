@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { MaxContentWidth, scale, Spacing } from '@/constants/theme';
+import { Family, MaxContentWidth, scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export function Screen({ children, scroll = true }: { children: ReactNode; scroll?: boolean }) {
@@ -40,10 +40,13 @@ export function T({
   color,
   style,
   numberOfLines,
+  display,
 }: {
   children: ReactNode;
   size?: number;
   weight?: '400' | '500' | '600' | '700';
+  /** The tall heading face (Bebas Neue), in capitals. */
+  display?: boolean;
   secondary?: boolean;
   color?: string;
   style?: StyleProp<any>;
@@ -56,8 +59,8 @@ export function T({
       style={[
         {
           fontSize: scale(size),
-          lineHeight: Math.round(scale(size) * 1.4),
-          fontWeight: weight,
+          lineHeight: Math.round(scale(size) * (display ? 1.1 : 1.4)),
+          fontFamily: display ? Family.display : FAMILY_BY_WEIGHT[weight],
           color: color ?? (secondary ? theme.textSecondary : theme.text),
         },
         style,
@@ -67,6 +70,13 @@ export function T({
     </Text>
   );
 }
+
+const FAMILY_BY_WEIGHT = {
+  '400': Family.regular,
+  '500': Family.medium,
+  '600': Family.semibold,
+  '700': Family.bold,
+} as const;
 
 export function Button({
   label,
@@ -205,6 +215,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: scale(12),
     paddingVertical: scale(10),
     fontSize: scale(16),
+    fontFamily: Family.regular,
   },
-  card: { borderRadius: scale(12), padding: scale(Spacing.three), gap: scale(Spacing.two) },
+  card: {
+    borderRadius: scale(16),
+    padding: scale(Spacing.three),
+    gap: scale(Spacing.two),
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+  },
 });

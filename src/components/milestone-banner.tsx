@@ -55,7 +55,7 @@ export function MilestoneBanner({ library }: { library: LibraryEntry[] | null })
         padding: Spacing.three,
         borderRadius: 14,
         borderWidth: 1.5,
-        borderColor: '#F59E0B',
+        borderColor: theme.gold,
         backgroundColor: theme.backgroundElement,
       }}
     >
@@ -69,7 +69,7 @@ export function MilestoneBanner({ library }: { library: LibraryEntry[] | null })
       >
         <T size={30}>{m.icon}</T>
         <View style={{ flex: 1 }}>
-          <T size={12} weight="700" color="#B45309">
+          <T size={12} weight="700" color={theme.gold}>
             NEW MILESTONE{fresh.length > 1 ? ` · ${fresh.length - 1} more` : ''}
           </T>
           <T weight="700">

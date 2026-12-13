@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { SeriesCover } from '@/components/series-cover';
 import { T } from '@/components/ui';
-import { scale } from '@/constants/theme';
+import { Colors, scale } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDate, readingLine, shelfBadge, seriesTotals, todayIso, totalsLine } from '@/lib/collection';
 import { seriesCoverSources } from '@/lib/covers';
@@ -56,7 +56,7 @@ export const SeriesCard = memo(function SeriesCard({
             <SeriesCover
               sources={covers}
               fallback={
-                <T size={13} secondary style={{ padding: 8 }}>
+                <T display size={24} color="#fff" numberOfLines={3} style={{ padding: 10 }}>
                   {entry.series.title_display}
                 </T>
               }
@@ -75,7 +75,7 @@ export const SeriesCard = memo(function SeriesCard({
                 </T>
               </View>
             ) : shelf ? (
-              <View style={[styles.badge, { backgroundColor: shelf === 'complete' ? '#15803D' : '#2563EB' }]}>
+              <View style={[styles.badge, { backgroundColor: shelf === 'complete' ? theme.complete : theme.caughtUp }]}>
                 <T size={12} weight="700" color="#fff">
                   {shelf === 'complete' ? '✓ Complete' : '✓ Caught up'}
                 </T>
@@ -90,13 +90,13 @@ export const SeriesCard = memo(function SeriesCard({
                   style={{
                     width: `${Math.round((totals.ownedReadCount / totals.readingOwnedCount) * 100)}%`,
                     height: '100%',
-                    backgroundColor: finished ? '#16A34A' : READING_ORANGE,
+                    backgroundColor: finished ? theme.complete : theme.reading,
                   }}
                 />
               </View>
             ) : null}
           </View>
-          <T size={14} weight="600" numberOfLines={2} style={{ marginTop: 6 }}>
+          <T size={14} weight="700" numberOfLines={2} style={{ marginTop: 8 }}>
             {entry.series.title_display}
           </T>
           <T size={12} secondary numberOfLines={2}>
@@ -107,7 +107,7 @@ export const SeriesCard = memo(function SeriesCard({
               : totalsLine(totals, shelf === 'complete')}
           </T>
           {reading ? (
-            <T size={12} numberOfLines={1} color={finished ? '#16A34A' : theme.textSecondary}>
+            <T size={12} numberOfLines={1} color={finished ? theme.complete : theme.textSecondary}>
               {allRead
                 ? 'All read ✓'
                 : totals.nextToRead != null && totals.ownedReadCount > 0
@@ -122,12 +122,12 @@ export const SeriesCard = memo(function SeriesCard({
 });
 
 /** In-progress reading bar; green once complete and all read. */
-export const READING_ORANGE = '#F97316';
+export const READING_ORANGE = Colors.dark.reading;
 
 const styles = StyleSheet.create({
   coverWrap: {
     aspectRatio: 2 / 3,
-    borderRadius: 8,
+    borderRadius: 12,
     overflow: 'hidden',
     justifyContent: 'flex-end',
   },

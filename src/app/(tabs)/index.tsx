@@ -1,5 +1,6 @@
-import { router, Stack, useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { router } from 'expo-router';
+import { Tabs } from 'expo-router/tabs';
+import { useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Platform, Pressable, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -7,11 +8,11 @@ import { AppMenu } from '@/components/app-menu';
 import { FilterButton } from '@/components/filter-sheet';
 import { AUDIENCES, GENRES, genreOptions, matchesGenres, THEMES } from '@/lib/genres';
 import { SeriesCard, toVolumeInputs } from '@/components/series-card';
-import { Button, ErrorText, Field, T } from '@/components/ui';
+import { ErrorText, Field, T } from '@/components/ui';
 import { MaxContentWidth, scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { matchesStatus, seriesTotals, shelfBadge, STATUS_FILTERS, todayIso, type StatusFilter } from '@/lib/collection';
-import { userVolume, wishlistCount, type LibraryEntry } from '@/lib/data';
+import { userVolume, type LibraryEntry } from '@/lib/data';
 import { usePushNotifications } from '@/lib/push';
 import { normalizeTitle } from '@/lib/titles';
 import { useLibrary } from '@/lib/use-library';
@@ -65,14 +66,8 @@ export default function Library() {
     Number(filter !== 'all') + Number(status !== 'any') + audiences.length + topics.length + extras.length;
   const { width } = useWindowDimensions();
   const push = usePushNotifications(true);
-  const [wishCount, setWishCount] = useState(0);
-  useFocusEffect(
-    useCallback(() => {
-      void wishlistCount()
-        .then(setWishCount)
-        .catch(() => undefined);
-    }, []),
-  );
+  // The title filter opens from the ⌕ button in the header.
+  const [searching, setSearching] = useState(false);
 
   const gap = scale(Spacing.three);
   const contentWidth = Math.min(width, MaxContentWidth) - gap * 2;
@@ -128,12 +123,6 @@ export default function Library() {
     return list.map((x) => x.e);
   }, [library, filter, status, sort, query, audiences, topics, extras]);
 
-  const totalMissing = useMemo(() => {
-    if (!library) return 0;
-    const today = todayIso();
-    return library.reduce((sum, e) => sum + seriesTotals(toVolumeInputs(e), today).missingCount, 0);
-  }, [library]);
-
   // How many released volumes have a cover saved by the server, and which don't yet.
   const coverage = useMemo(() => {
     if (!library) return null;
@@ -159,7 +148,33 @@ export default function Library() {
   const pad = scale(Spacing.three);
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} style={{ flex: 1, backgroundColor: theme.background }}>
-      <Stack.Screen options={{ headerRight: () => <AppMenu push={push} /> }} />
+      <Tabs.Screen
+        options={{
+          headerRight: () => (
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Pressable
+                onPress={() => {
+                  if (searching) setQuery('');
+                  setSearching(!searching);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={searching ? 'Close title filter' : 'Filter by title'}
+                hitSlop={10}
+                style={({ pressed }) => ({ paddingHorizontal: scale(6), opacity: pressed ? 0.6 : 1 })}
+              >
+                {searching ? (
+                  <T size={22} weight="600" color={theme.accent}>
+                    ✕
+                  </T>
+                ) : (
+                  <Magnifier color={theme.text} />
+                )}
+              </Pressable>
+              <AppMenu push={push} />
+            </View>
+          ),
+        }}
+      />
       <FlatList
         key={columns}
         data={shown}
@@ -183,45 +198,22 @@ export default function Library() {
         ListHeaderComponent={
           <View style={{ gap: pad, marginBottom: pad }}>
             <MilestoneBanner library={library} />
-            <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
-              <View style={{ flexGrow: 1 }}>
-                <Button label="Add a series" onPress={() => router.push('/search')} />
-              </View>
-              <View style={{ flexGrow: 1 }}>
-                <Button
-                  label={totalMissing ? `Missing volumes (${totalMissing})` : 'Missing volumes'}
-                  kind="secondary"
-                  onPress={() => router.push('/missing')}
-                />
-              </View>
-              <View style={{ flexGrow: 1, flexBasis: '100%' }}>
-                <Button label="Collection stats" kind="secondary" onPress={() => router.push('/stats')} />
-              </View>
-              <View style={{ flexGrow: 1, flexBasis: '100%' }}>
-                <Button label="Recommendations" kind="secondary" onPress={() => router.push('/recommendations')} />
-              </View>
-              <View style={{ flexGrow: 1, flexBasis: '100%' }}>
-                <Button
-                  label={wishCount ? `Wishlist (${wishCount})` : 'Wishlist'}
-                  kind="secondary"
-                  onPress={() => router.push('/wishlist')}
-                />
-              </View>
-            </View>
-
             {attention ? (
               <Pressable onPress={() => router.push('/attention')} accessibilityRole="button">
-                <T size={14} color={theme.gap}>
+                <T size={14} color={theme.gold}>
                   {attention === 1 ? '1 series needs' : `${attention} series need`} attention: tap to see why ›
                 </T>
               </Pressable>
             ) : null}
 
-            <Field
-              placeholder="Filter by any title: English, romaji or Japanese"
-              value={query}
-              onChangeText={setQuery}
-            />
+            {searching ? (
+              <Field
+                autoFocus
+                placeholder="Filter by any title: English, romaji or Japanese"
+                value={query}
+                onChangeText={setQuery}
+              />
+            ) : null}
 
             <FilterButton
               activeCount={activeFilters}
@@ -310,6 +302,28 @@ export default function Library() {
         ListFooterComponentStyle={{ flexGrow: 1 }}
       />
     </SafeAreaView>
+  );
+}
+
+/** A drawn magnifying glass: the ⌕ character is tiny in most fonts. */
+function Magnifier({ color }: { color: string }) {
+  const r = scale(15);
+  return (
+    <View style={{ width: scale(24), height: scale(24) }}>
+      <View style={{ width: r, height: r, borderRadius: r, borderWidth: scale(2.5), borderColor: color }} />
+      <View
+        style={{
+          position: 'absolute',
+          width: scale(9),
+          height: scale(2.5),
+          borderRadius: 2,
+          backgroundColor: color,
+          left: r - scale(3),
+          top: r + scale(1),
+          transform: [{ rotate: '45deg' }],
+        }}
+      />
+    </View>
   );
 }
 

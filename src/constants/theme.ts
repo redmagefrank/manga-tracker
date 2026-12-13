@@ -7,40 +7,31 @@ import '@/global.css';
 
 import { Platform } from 'react-native';
 
-export const Colors = {
-  light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
-    accent: '#2563EB',
-    accentText: '#ffffff',
-    owned: '#15803D',
-    ownedSoft: '#DCFCE7',
-    missing: '#B45309',
-    missingSoft: '#FEF3C7',
-    gap: '#B91C1C',
-    gapSoft: '#FEE2E2',
-    border: '#D9D9E0',
-  },
-  dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
-    accent: '#60A5FA',
-    accentText: '#000000',
-    owned: '#4ADE80',
-    ownedSoft: '#14532D',
-    missing: '#FBBF24',
-    missingSoft: '#451A03',
-    gap: '#F87171',
-    gapSoft: '#450A0A',
-    border: '#3A3D42',
-  },
+// "Night Market": a dark-first look. Light mode isn't offered yet, so both schemes share it.
+const NightMarket = {
+  text: '#F4F4F8',
+  background: '#0D0D12',
+  backgroundElement: '#17171F',
+  backgroundSelected: '#23232E',
+  textSecondary: '#9B9BAB',
+  accent: '#FF4D8D',
+  accentText: '#FFFFFF',
+  owned: '#22C55E',
+  ownedSoft: '#0F2A1A',
+  missing: '#F43F5E',
+  missingSoft: '#3A1320',
+  gap: '#E11D48',
+  gapSoft: '#3A1320',
+  border: '#2A2A36',
+  /** Shelf states, also used by the stats and milestones. */
+  complete: '#22C55E',
+  caughtUp: '#38BDF8',
+  hiatus: '#A78BFA',
+  reading: '#FF8A1F',
+  gold: '#FACC15',
 } as const;
+
+export const Colors = { light: NightMarket, dark: NightMarket } as const;
 
 export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
 
@@ -68,6 +59,15 @@ export const Fonts = Platform.select({
     mono: 'var(--font-mono)',
   },
 });
+
+/** Font families loaded in the root layout (Bebas Neue for headings, Space Grotesk for text). */
+export const Family = {
+  display: 'BebasNeue_400Regular',
+  regular: 'SpaceGrotesk_400Regular',
+  medium: 'SpaceGrotesk_500Medium',
+  semibold: 'SpaceGrotesk_600SemiBold',
+  bold: 'SpaceGrotesk_700Bold',
+} as const;
 
 export const Spacing = {
   half: 2,

@@ -15,7 +15,7 @@ import { supabase } from '@/lib/supabase';
 
 // `push` is kept so the library screen's call stays the same; the status line now lives in
 // Account settings.
-export function AppMenu(_props: { push: PushStatus }) {
+export function AppMenu(_props: { push?: PushStatus }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
@@ -39,7 +39,7 @@ export function AppMenu(_props: { push: PushStatus }) {
             onPress={() => {}}
             style={[
               styles.sheet,
-              { top: insets.top + scale(52), backgroundColor: theme.background, borderColor: theme.border },
+              { top: insets.top + scale(72), backgroundColor: theme.background, borderColor: theme.border },
             ]}
           >
             <Button
