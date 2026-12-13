@@ -203,9 +203,6 @@ export function strayIsbns(
   for (const v of volumes) if (v.isbn) count.set(isbnPublisher(v.isbn), (count.get(isbnPublisher(v.isbn)) ?? 0) + 1);
   const top = Math.max(0, ...count.values());
   const out = new Set<number>();
-  // A library rebind's ISBN, where the series has the publisher's own ISBNs: look again.
-  if (volumes.some((v) => v.isbn && !isRebindIsbn(v.isbn)))
-    for (const v of volumes) if (isRebindIsbn(v.isbn)) out.add(v.number);
   if (top < 2) return out;
   const main = [...count].filter(([, n]) => n === top).map(([p]) => p);
   const lastMain = Math.max(
@@ -263,7 +260,6 @@ export function singleVolume(listings: BookListing[], seriesTitles: string[], sh
     if (l.language && !['en', 'eng'].includes(l.language)) continue;
     if (notVolume(`${l.title} ${l.subtitle ?? ''}`) || special(l.title)) continue;
     if (l.publisher && GUIDE_PUBLISHER.test(l.publisher)) continue;
-    if (isRebindIsbn(l.isbn13)) continue;
     if (splitVolume(l.title)) continue; // numbered: handled by parseVolumes
     const keys = [...baseKeys(l.title), ...(l.subtitle ? baseKeys(`${l.title} ${l.subtitle}`) : [])];
     if (!keys.some((k) => wanted.has(k))) continue;
@@ -307,9 +303,10 @@ export function parseVolumes(
   const isbnsByNumber = new Map<number, { isbn: string; cover: string | null }[]>();
   const special = editionFilter(SPECIAL_EDITION, seriesTitles);
 
-  for (const listing of listings) {
-    // A library rebind still shows the volume is out, but its ISBN and picture aren't wanted.
-    const l = isRebindIsbn(listing.isbn13) ? { ...listing, isbn13: null, thumbnail: null } : listing;
+  // A library rebind's ISBN is a last resort: the publisher's own listing for the same volume
+  // comes first, since the first ISBN found for a volume is the one kept.
+  const ordered = [...listings].sort((a, b) => Number(isRebindIsbn(a.isbn13)) - Number(isRebindIsbn(b.isbn13)));
+  for (const l of ordered) {
     if (l.language && !['en', 'eng'].includes(l.language)) continue;
     if (l.isbn13 && !ENGLISH_ISBN.test(l.isbn13)) continue; // e.g. Brazilian or Spanish editions
     // Subtitles sometimes carry the volume ("Vol. 2"); sometimes a real subtitle follows it.
@@ -376,9 +373,9 @@ export function parseVolumes(
   for (const [n, list] of isbnsByNumber) {
     const v = byNumber.get(n);
     if (!v || fromReference.has(n) || list.length < 2) continue;
-    const best = list.reduce((a, b) =>
-      (prefixCount.get(isbnPublisher(b.isbn)) ?? 0) > (prefixCount.get(isbnPublisher(a.isbn)) ?? 0) ? b : a,
-    );
+    // A library rebind only when nothing else is listed for that volume.
+    const score = (c: { isbn: string }) => (isRebindIsbn(c.isbn) ? -1 : (prefixCount.get(isbnPublisher(c.isbn)) ?? 0));
+    const best = list.reduce((a, b) => (score(b) > score(a) ? b : a));
     if (best.isbn !== v.isbn) {
       v.isbn = best.isbn;
       v.coverUrl = best.cover;

@@ -7,7 +7,8 @@ version line (☰ menu) shows once that change has reached your phone.
 
 - **"rebind covers"**: volumes no longer take the ISBN of a library-binding reprint (Turtleback,
   Paw Prints and the like), which cover sites rarely have a picture for, so those volumes showed
-  blank or grey. Series pick the publisher's own ISBN instead. Every followed series is read
+  blank or grey, when the publisher's own ISBN is listed (a rebind is still used as a last
+  resort). Every followed series is read
   again by the hourly job (8 an hour, oldest first), which also looks up volumes that have no
   ISBN yet, and the cover run then fills in the pictures. Guru Guru Pon-chan has Del Rey's
   ISBNs for vols. 1–4 and 6–9.
