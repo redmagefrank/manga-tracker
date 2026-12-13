@@ -4,3 +4,7 @@ project_id = "manga-tracker"
 [functions.volume-alerts]
 # Called by the scheduler with its own secret header, not a user sign-in.
 verify_jwt = false
+
+[functions.bug-report]
+# Called by the app with the person's sign-in.
+verify_jwt = true

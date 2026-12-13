@@ -24,6 +24,8 @@
   "exclude": [
     "tests",
     "node_modules",
-    "supabase/functions/volume-alerts"
+    "supabase/functions/volume-alerts",
+    "supabase/functions/bug-report",
+    "supabase/functions/_shared/bug-report.ts"
   ]
 }

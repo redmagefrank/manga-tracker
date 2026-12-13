@@ -16,6 +16,12 @@ function when(d: Date | null) {
   return d ? d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 }
 
+/** The same version line as text, for bug reports. */
+export function appVersionLabel(): string {
+  const running = Updates.isEmbeddedLaunch ? 'installed build' : `update ${Updates.updateId?.slice(0, 8) ?? ''}`;
+  return `${Constants.expoConfig?.version ?? ''} · ${CODE_VERSION} · ${running}`;
+}
+
 export function AppVersion() {
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

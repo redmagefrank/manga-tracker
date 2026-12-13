@@ -1,5 +1,5 @@
-// The menu behind the button at the top right of the library: account settings, app
-// updates and version, and signing out.
+// The menu behind the button at the top right of the library: account settings, reporting
+// a bug, app updates and version, and signing out.
 
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -49,6 +49,15 @@ export function AppMenu(_props: { push: PushStatus }) {
               onPress={() => {
                 setOpen(false);
                 router.push('/settings');
+              }}
+            />
+            <Button
+              label="Report a bug"
+              kind="secondary"
+              small
+              onPress={() => {
+                setOpen(false);
+                router.push('/report-bug');
               }}
             />
             <AppVersion />

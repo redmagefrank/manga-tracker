@@ -1,0 +1,85 @@
+// Emails a bug report to the app's owner. Used by the bug-report function (right after a
+// report is sent) and by the hourly alert job (for any report that couldn't be emailed then).
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Client = any;
+
+const env = (k: string) => Deno.env.get(k) ?? '';
+const escapeHtml = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/**
+ * Who gets bug reports: BUG_REPORTS_TO if set, else ALERTS_TO, else the account that signed
+ * up first (the person who set the app up).
+ */
+async function ownerEmail(db: Client): Promise<string> {
+  const set = env('BUG_REPORTS_TO') || env('ALERTS_TO');
+  if (set) return set;
+  const { data } = await db.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  const users = [...(data?.users ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  return users[0]?.email ?? '';
+}
+
+export async function emailBugReport(db: Client, id: string): Promise<{ sent: boolean; error?: string }> {
+  const { data: r, error } = await db.from('bug_reports').select('*').eq('id', id).maybeSingle();
+  if (error || !r) return { sent: false, error: error?.message ?? 'report not found' };
+  if (r.emailed_at) return { sent: true };
+  const to = await ownerEmail(db);
+  if (!to) return { sent: false, error: 'no address to send bug reports to' };
+  if (!env('RESEND_API_KEY')) return { sent: false, error: 'RESEND_API_KEY is not set' };
+
+  const { data: who } = await db.auth.admin.getUserById(r.user_id);
+  const from = who?.user?.email ?? 'unknown account';
+  // A link to the screenshot that works for a week, without making the bucket public.
+  let shot = '';
+  if (r.screenshot_path) {
+    const { data } = await db.storage.from('bug-screenshots').createSignedUrl(r.screenshot_path, 7 * 86400);
+    shot = data?.signedUrl ?? '';
+  }
+  const details = [
+    `From: ${from}`,
+    `App version: ${r.app_version ?? 'unknown'}`,
+    `Phone: ${r.device ?? 'unknown'} (${r.platform ?? '?'})`,
+    `Sent: ${new Date(r.created_at).toUTCString()}`,
+  ];
+  const firstLine = String(r.message).split('\n')[0].slice(0, 60);
+  const subject = `Manga Tracker bug report: ${firstLine}${r.message.length > 60 ? '…' : ''}`;
+  const text = `${r.message}\n\n${details.join('\n')}${shot ? `\nScreenshot (link works for 7 days): ${shot}` : ''}`;
+  const html =
+    `<p style="white-space:pre-wrap;font-size:15px">${escapeHtml(r.message)}</p>` +
+    (shot
+      ? `<p><a href="${escapeHtml(shot)}"><img src="${escapeHtml(shot)}" alt="Screenshot" style="max-width:360px;border:1px solid #ddd;border-radius:8px"></a></p>`
+      : '') +
+    `<p style="color:#666;font-size:13px">${details.map(escapeHtml).join('<br>')}</p>`;
+
+  const res = await fetch(env('RESEND_API_URL') || 'https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env('RESEND_API_KEY')}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: env('ALERTS_FROM') || 'Manga Tracker <onboarding@resend.dev>',
+      to: [to],
+      reply_to: who?.user?.email ? [who.user.email] : undefined,
+      subject,
+      text,
+      html,
+    }),
+  });
+  if (!res.ok) return { sent: false, error: `email failed (${res.status})` };
+  await db.from('bug_reports').update({ emailed_at: new Date().toISOString() }).eq('id', id);
+  return { sent: true };
+}
+
+/** Emails any report that wasn't emailed when it was sent (for example, email was down). */
+export async function emailPendingBugReports(db: Client): Promise<number> {
+  const before = new Date(Date.now() - 10 * 60e3).toISOString();
+  const { data, error } = await db
+    .from('bug_reports')
+    .select('id')
+    .is('emailed_at', null)
+    .lt('created_at', before)
+    .limit(20);
+  if (error) return 0; // before the migration
+  let sent = 0;
+  for (const { id } of data ?? []) if ((await emailBugReport(db, id)).sent) sent++;
+  return sent;
+}

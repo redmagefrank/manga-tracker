@@ -31,6 +31,7 @@ import {
   type DigestItem,
 } from '../_shared/alerts.ts';
 import { coverCandidates, imageSize, isPlaceholderCover, looksBlank } from '../_shared/cover-sources.ts';
+import { emailPendingBugReports } from '../_shared/bug-report.ts';
 import { healthProblems, type HealthVolume } from '../_shared/health.ts';
 import { syncEnglishVolumes } from '../_shared/volume-lookup.ts';
 
@@ -996,6 +997,7 @@ Deno.serve(async (req) => {
     if (mode === 'refresh' || mode === 'all' || mode === 'statuses') await refreshStatuses(db, dry, summary);
     if (mode === 'refresh' || mode === 'all' || mode === 'health') await health(db, dry, summary);
     if (mode === 'refresh' || mode === 'all') await refreshTitleIndex(db, dry, summary);
+    if ((mode === 'refresh' || mode === 'all') && !dry) summary.bugReports = await emailPendingBugReports(db);
     if (mode === 'titles')
       await refreshTitleIndex(
         db,
