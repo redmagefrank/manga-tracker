@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- Tokyo Mew Mew: its Kodansha omnibuses now know which volumes they hold (1: vols. 1–2, 2: vols.
+  3–4, 3: vols. 5–7), so owning one fills in the singles. The weekly check now lists, under Needs
+  attention, any series whose collected books were saved without the volumes they hold.
 - **"omnibus tracking"**: owning an omnibus now shows the volumes it collects greyed out with
   a grey ✓ and "In Omnibus 1". They count as owned, and marking the omnibus read counts them as
   read too ("✓ Read in omnibus"): in the series' reading line, the reading bar, Read everything

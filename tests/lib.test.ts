@@ -1067,6 +1067,14 @@ test('the health check names what is wrong in words', async () => {
     }),
     [],
   );
+  // Tokyo Mew Mew's omnibuses were saved without the volumes they hold.
+  assert.deepEqual(
+    healthProblems({
+      volumes: [v(1, '9781'), v(2, '9782'), v(1, '9781935429876', { edition: 'omnibus' })],
+      today: '2026-12-12',
+    }),
+    ['Not known which volumes are inside the collected books, for vol. 1'],
+  );
 });
 
 test('Complete and Caught up badges', async () => {

@@ -53,6 +53,14 @@ export function healthProblems({ volumes, englishVolumes, today }: HealthInput):
   const collected = books.some((v) => v.edition !== 'standard');
   if (englishVolumes && !collected && highest < englishVolumes)
     out.push(`MangaUpdates lists ${englishVolumes} English volumes; books found up to vol. ${highest}`);
+  // Collected books saved without the volumes they hold: owning one can't fill in the singles.
+  const noRange = standard.length
+    ? volumes
+        .filter((v) => v.edition !== 'standard' && v.covers_from == null)
+        .map((v) => v.number)
+        .sort((a, b) => a - b)
+    : [];
+  if (noRange.length) out.push(`Not known which volumes are inside the collected books, for ${volumeList(noRange)}`);
   // Released books the cover search has looked at and found nothing for.
   const noCover = volumes
     .filter((v) => v.isbn && !v.cover_path && v.cover_checked_at && v.release_date && v.release_date <= today)
