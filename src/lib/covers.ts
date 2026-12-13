@@ -46,9 +46,12 @@ export function seriesCoverSources(
     .filter((v) => v.isbn || v.cover_url || v.cover_path)
     .sort((a, b) => Number(a.edition !== 'standard') - Number(b.edition !== 'standard') || a.number - b.number)
     .slice(0, 3);
-  // The English first volume's cover, once the server has checked and saved it, comes first:
-  // AniList's picture is usually the Japanese cover, which doesn't match the shelf.
-  const english = first[0]?.cover_path ? volumeCoverSources(first[0]).slice(0, 1) : [];
+  // The English first volume's cover comes first, once the server has checked and saved it,
+  // or straight away when its ISBN was set by hand: AniList's picture is usually the
+  // Japanese cover, which doesn't match the shelf.
+  const lead = first[0];
+  const english =
+    lead && (lead.cover_path || (lead.source === 'manual' && lead.isbn)) ? volumeCoverSources(lead).slice(0, 1) : [];
   return [
     ...new Set([...english, ...(series.cover_url ? [series.cover_url] : []), ...first.flatMap(volumeCoverSources)]),
   ];

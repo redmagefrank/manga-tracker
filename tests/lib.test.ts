@@ -883,6 +883,27 @@ test('a one-book series becomes volume 1, including under its name without the s
   );
 });
 
+test('game guides and art books are never a manga volume', () => {
+  const names = ["The Legend of Zelda: Majora's Mask"];
+  const guides = [
+    { title: "The Legend of Zelda: Majora's Mask", subtitle: "Prima's Official Strategy Guide", isbn13: '9780761530817', language: 'en' },
+    { title: "The Legend of Zelda: Majora's Mask", subtitle: 'Collector\'s Edition Guide', isbn13: '9780744017793', publisher: 'Prima Games', language: 'en' },
+    { title: 'The Legend of Zelda', subtitle: 'Hyrule Historia', isbn13: '9781616550417', language: 'en' },
+    { title: 'The Legend of Zelda', subtitle: 'Art & Artifacts', isbn13: '9781506703312', language: 'en' },
+    { title: 'The Legend of Zelda', subtitle: 'Encyclopedia', isbn13: '9781506707389', language: 'en' },
+  ];
+  assert.equal(singleVolume(guides, names, true), null);
+  const manga = { title: "The Legend of Zelda: Majora's Mask", isbn13: '9781421523293', publisher: 'VIZ Media LLC', language: 'en' };
+  assert.equal(singleVolume([...guides, manga], names, true)?.isbn, '9781421523293');
+  // Nor a numbered one.
+  assert.deepEqual(
+    parseVolumes([{ title: 'Pokemon Sun & Moon, Vol. 1', subtitle: 'Official Strategy Guide', isbn13: '9780744017090' }], ['Pokemon Sun & Moon']),
+    [],
+  );
+  // A series whose own name has one of the words keeps its books.
+  assert.equal(singleVolume([{ title: 'Prima Doll', isbn13: '9781975350000' }], ['Prima Doll'])?.number, 1);
+});
+
 test('volumes filed as "Model (Model), Vol. 1 (Model)" match the series', () => {
   const vols = parseVolumes(
     [

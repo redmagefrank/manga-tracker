@@ -21,7 +21,7 @@ export type ParsedVolume = {
 };
 
 const SPECIAL_EDITION =
-  /\b(box ?set|omnibus|\d+-in-\d+|collector'?s|deluxe|complete collection|light novel|novel|artbook|art book|fanbook|guidebook|coloring|anthology|official guide|vols?\.?\s*\d+\s*[-–&]\s*\d+)\b/i;
+  /\b(box ?set|omnibus|strategy guide|game guide|player'?s guide|official (?:strategy |game |collector'?s )?guide|walkthrough|prima|bradygames|hyrule historia|encyclopa?edia|arts? (?:and|&) artifacts|art of|creating a champion|\d+-in-\d+|collector'?s|deluxe|complete collection|light novel|novel|artbook|art book|fanbook|guidebook|coloring|anthology|official guide|vols?\.?\s*\d+\s*[-–&]\s*\d+)\b/i;
 // "Vol. 3", "Volume 03", "Book 3", "#3"
 const VOLUME_KEYWORD = /[,:;]?\s*\b(?:vol(?:ume)?\.?|book|#)\s*0*(\d{1,3})(?!\d)/i;
 // "Title 07", "Title 15 (Manga)"
@@ -220,8 +220,11 @@ export function baseKeys(base: string): string[] {
   return [...new Set([matchKey(base), matchKey(bare)])].filter(Boolean);
 }
 
+// Video game guide and reference publishers: their books share a game's name with its manga.
+const GUIDE_PUBLISHER = /\b(prima|bradygames|brady games|piggyback|future press|dorling kindersley|dk publishing)\b/i;
+
 const NOT_A_VOLUME =
-  /\b(box ?set|light novel|novel|artbook|art book|fanbook|guidebook|coloring|anthology|calendar|poster|sticker|summary of)\b/i;
+  /\b(box ?set|strategy guide|game guide|player'?s guide|official (?:strategy |game |collector'?s )?guide|walkthrough|prima|bradygames|hyrule historia|encyclopa?edia|arts? (?:and|&) artifacts|art of|creating a champion|light novel|novel|artbook|art book|fanbook|guidebook|coloring|anthology|calendar|poster|sticker|summary of)\b/i;
 
 /**
  * For a series printed as one book (a one-shot such as "Dr. STONE Reboot: Byakuya"), whose
@@ -247,6 +250,7 @@ export function singleVolume(listings: BookListing[], seriesTitles: string[], sh
     if (!l.isbn13 || !ENGLISH_ISBN.test(l.isbn13)) continue;
     if (l.language && !['en', 'eng'].includes(l.language)) continue;
     if (notVolume(`${l.title} ${l.subtitle ?? ''}`) || special(l.title)) continue;
+    if (l.publisher && GUIDE_PUBLISHER.test(l.publisher)) continue;
     if (splitVolume(l.title)) continue; // numbered: handled by parseVolumes
     const keys = [...baseKeys(l.title), ...(l.subtitle ? baseKeys(`${l.title} ${l.subtitle}`) : [])];
     if (!keys.some((k) => wanted.has(k))) continue;
@@ -296,6 +300,7 @@ export function parseVolumes(
     // Subtitles sometimes carry the volume ("Vol. 2"); sometimes a real subtitle follows it.
     const candidates = [l.title, [l.title, l.subtitle].filter(Boolean).join(', ')];
     if (candidates.some(special)) continue;
+    if (l.publisher && GUIDE_PUBLISHER.test(l.publisher)) continue;
     let split: { base: string; number: number } | null = null;
     for (const c of candidates) {
       const sp = splitVolume(c);

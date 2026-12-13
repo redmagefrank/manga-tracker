@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"zelda books"**: every Legend of Zelda manga book has VIZ's own ISBN, so Minish Cap and
+  Majora's Mask no longer show a video game guide's cover. Game guides, art books and
+  encyclopedias are no longer taken for manga volumes. A series picture uses a volume 1 you
+  set by hand right away, without waiting for the cover run (Oracle of Ages).
 - **"english covers"**: a series' picture is now its English volume 1 cover (once the server
   has checked and saved it) instead of AniList's, which is usually the Japanese cover, so My
   Manga, the series page and the volumes match (The Legend of Zelda series, for example).
