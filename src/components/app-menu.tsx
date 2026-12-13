@@ -1,21 +1,49 @@
 // The menu behind the button at the top right of the library: app updates and version,
-// phone notifications, and signing out.
+// phone notifications, exporting the collection, and signing out.
 
 import { useState } from 'react';
 import { Linking, Modal, Pressable, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppVersion } from '@/components/app-version';
+import { toVolumeInputs } from '@/components/series-card';
 import { Button, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { todayIso } from '@/lib/collection';
+import { loadLibrary } from '@/lib/data';
+import { libraryCsv } from '@/lib/export-csv';
 import { signOutEverywhere, type PushStatus } from '@/lib/push';
+import { shareTextFile } from '@/lib/share-file';
 import { supabase } from '@/lib/supabase';
 
 export function AppMenu({ push }: { push: PushStatus }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  const exportCollection = async () => {
+    setExporting(true);
+    setExportError(null);
+    try {
+      const library = await loadLibrary();
+      const csv = libraryCsv(
+        library.map((e) => ({
+          title: e.series.title_display,
+          status: e.series.status,
+          volumes: toVolumeInputs(e).map((v, i) => ({ ...v, isbn: e.volumes[i].isbn })),
+        })),
+        todayIso(),
+      );
+      await shareTextFile(`manga-collection-${todayIso()}.csv`, csv, 'text/csv');
+    } catch (e) {
+      setExportError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <>
@@ -52,6 +80,18 @@ export function AppMenu({ push }: { push: PushStatus }) {
               </Pressable>
             ) : null}
             <AppVersion />
+            <Button
+              label={exporting ? 'Preparing spreadsheet…' : 'Export to spreadsheet'}
+              kind="secondary"
+              small
+              disabled={exporting}
+              onPress={() => void exportCollection()}
+            />
+            {exportError ? (
+              <T size={13} color={theme.missing}>
+                Couldn&apos;t export: {exportError}
+              </T>
+            ) : null}
             <Button
               label="Sign out"
               kind="secondary"
