@@ -55,6 +55,22 @@ function CallJob($body) {
   }
 }
 
+# The app's Firebase file and the key uploaded to Expo must come from the same Firebase
+# project, or Google turns phone notifications down. Shows both project names (not secret).
+if (Test-Path 'google-services.json') {
+  $appProject = (Get-Content 'google-services.json' -Raw | ConvertFrom-Json).project_info.project_id
+  Write-Host ''
+  Write-Host "== Firebase project built into the app: $appProject" -ForegroundColor Cyan
+  $keys = Get-ChildItem "$env:USERPROFILE\Downloads" -Filter '*firebase-adminsdk*.json' -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending
+  foreach ($k in $keys) {
+    $keyProject = (Get-Content $k.FullName -Raw | ConvertFrom-Json).project_id
+    $color = if ($keyProject -eq $appProject) { 'Green' } else { 'Red' }
+    Write-Host ("   Key file {0}: project {1}" -f $k.Name, $keyProject) -ForegroundColor $color
+  }
+  if (-not $keys) { Write-Host '   (no firebase-adminsdk key file in Downloads to compare)' }
+}
+
 Write-Host ''
 Write-Host '== Accounts in the app' -ForegroundColor Cyan
 $list = CallJob @{ mode = 'accounts' }
@@ -80,6 +96,10 @@ foreach ($e in $r.emails) {
     foreach ($rc in $e.receipts) {
       $color = if ($rc -like 'handed to Google*') { 'Green' } elseif ($rc -like 'no receipt*') { 'Yellow' } else { 'Red' }
       Write-Host "   Receipt: $rc" -ForegroundColor $color
+    }
+    foreach ($rc in $e.plainReceipts) {
+      $color = if ($rc -like 'handed to Google*') { 'Green' } else { 'Red' }
+      Write-Host "   Plain test notification: $rc" -ForegroundColor $color
     }
   }
   elseif ($e.pushError) { Write-Host "   Phone notification failed: $($e.pushError)" -ForegroundColor Red }

@@ -351,6 +351,25 @@ async function deliver(
       entry.receipts = await pushReceipts(ids).catch((e) => [
         `could not read receipts: ${e instanceof Error ? e.message : e}`,
       ]);
+      // Google refused the request itself: send the plainest possible notification (title and
+      // text only) to tell a problem with our message apart from one with the Firebase setup.
+      if ((entry.receipts as string[]).some((r) => r.startsWith('DeveloperError'))) {
+        const plain = await fetch(env('EXPO_PUSH_URL') || 'https://exp.host/--/api/v2/push/send', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            ...(env('EXPO_ACCESS_TOKEN') ? { Authorization: `Bearer ${env('EXPO_ACCESS_TOKEN')}` } : {}),
+          },
+          body: JSON.stringify(list.map((token) => ({ to: token, title: '[Test] Plain notification', body: 'Test' }))),
+        })
+          .then((r) => r.json())
+          .catch(() => ({}));
+        const plainIds = ((plain?.data ?? []) as Ticket[]).filter((t) => t.status === 'ok' && t.id).map((t) => t.id!);
+        entry.plainReceipts = plainIds.length
+          ? await pushReceipts(plainIds).catch((e) => [`could not read receipts: ${e}`])
+          : [`not accepted: ${JSON.stringify(plain).slice(0, 300)}`];
+      }
     }
   }
   entry.sent = Boolean(entry.emailed) || Boolean(entry.pushed);
