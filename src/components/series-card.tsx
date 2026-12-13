@@ -5,7 +5,7 @@ import { SeriesCover } from '@/components/series-cover';
 import { T } from '@/components/ui';
 import { scale } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { seriesTotals, todayIso, totalsLine } from '@/lib/collection';
+import { shelfBadge, seriesTotals, todayIso, totalsLine } from '@/lib/collection';
 import { seriesCoverSources } from '@/lib/covers';
 import { userVolume, type LibraryEntry } from '@/lib/data';
 
@@ -24,6 +24,7 @@ export function SeriesCard({ entry, width }: { entry: LibraryEntry; width: numbe
   const theme = useTheme();
   const totals = seriesTotals(toVolumeInputs(entry), todayIso());
   const covers = seriesCoverSources(entry.series, entry.volumes);
+  const shelf = shelfBadge(entry.series.status, totals);
 
   return (
     <View style={{ width }}>
@@ -58,11 +59,10 @@ export function SeriesCard({ entry, width }: { entry: LibraryEntry; width: numbe
                   {totals.missingCount} missing
                 </T>
               </View>
-            ) : totals.ownedCount > 0 && totals.ownedCount === totals.releasedCount ? (
-              // Every released volume is on the shelf.
-              <View style={[styles.badge, { backgroundColor: '#15803D' }]}>
+            ) : shelf ? (
+              <View style={[styles.badge, { backgroundColor: shelf === 'complete' ? '#15803D' : '#2563EB' }]}>
                 <T size={12} weight="700" color="#fff">
-                  ✓ Complete
+                  {shelf === 'complete' ? '✓ Complete' : '✓ Caught up'}
                 </T>
               </View>
             ) : null}

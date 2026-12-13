@@ -184,3 +184,16 @@ export function parseVolumeRange(input: string): number[] {
   }
   return [...out].sort((a, b) => a - b);
 }
+
+/**
+ * The badge for a series you own every released volume of: "complete" when the series has
+ * finished and no more English volumes are announced, otherwise "caught-up" (more to come, or
+ * not known to have finished). Preorders and future volumes don't count either way.
+ */
+export function shelfBadge(
+  status: string | null | undefined,
+  t: Pick<SeriesTotals, 'ownedCount' | 'releasedCount' | 'missingCount' | 'nextVolume'>,
+): 'complete' | 'caught-up' | null {
+  if (t.ownedCount === 0 || t.missingCount > 0 || t.ownedCount < t.releasedCount) return null;
+  return status === 'FINISHED' && !t.nextVolume ? 'complete' : 'caught-up';
+}

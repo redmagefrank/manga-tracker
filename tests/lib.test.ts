@@ -921,7 +921,7 @@ test('the health check names what is wrong in words', async () => {
   );
 });
 
-test('a series shows Complete only when every released volume is owned', async () => {
+test('Complete and Caught up badges', async () => {
   const { seriesTotals } = await import('../src/lib/collection.ts');
   const vol = (number: number, owned: boolean, releaseDate = '2020-01-01') => ({
     number,
@@ -939,4 +939,11 @@ test('a series shows Complete only when every released volume is owned', async (
   assert.equal(done.ownedCount, done.releasedCount);
   const notYet = seriesTotals([vol(1, true), vol(2, false)], '2026-12-13');
   assert.notEqual(notYet.ownedCount, notYet.releasedCount);
+  const { shelfBadge } = await import('../src/lib/collection.ts');
+  const allOut = seriesTotals([vol(1, true), vol(2, true)], '2026-12-13');
+  assert.equal(shelfBadge('FINISHED', allOut), 'complete');
+  assert.equal(shelfBadge('RELEASING', allOut), 'caught-up');
+  assert.equal(shelfBadge(null, allOut), 'caught-up'); // not known to have finished
+  assert.equal(shelfBadge('FINISHED', done), 'caught-up'); // vol. 3 still to come in English
+  assert.equal(shelfBadge('FINISHED', notYet), null);
 });
