@@ -347,7 +347,11 @@ async function deliver(
     // A test also waits for the receipts: Expo can accept a notification and then have Google
     // turn it down (a wrong Firebase key, a phone that reinstalled the app, ...).
     const ids = tickets.filter((t) => t.status === 'ok' && t.id).map((t) => t.id!);
-    if (test && ids.length) entry.receipts = await pushReceipts(ids);
+    if (test && ids.length) {
+      entry.receipts = await pushReceipts(ids).catch((e) => [
+        `could not read receipts: ${e instanceof Error ? e.message : e}`,
+      ]);
+    }
   }
   entry.sent = Boolean(entry.emailed) || Boolean(entry.pushed);
   if (!dry && !entry.sent && !entry.error && !entry.pushError) {
@@ -371,7 +375,10 @@ async function pushReceipts(ids: string[]): Promise<string[]> {
       body: JSON.stringify({ ids }),
     }).catch(() => null);
     const out = res?.ok ? await res.json().catch(() => ({})) : {};
-    const data = (out?.data ?? {}) as Record<string, { status: string; message?: string; details?: { error?: string } }>;
+    const data = (out?.data ?? {}) as Record<
+      string,
+      { status: string; message?: string; details?: { error?: string } }
+    >;
     if (!Object.keys(data).length) continue; // not ready yet
     return ids.map((id) => {
       const r = data[id];
@@ -866,7 +873,11 @@ const TITLE_PASS_DAYS = 7;
  * a few pages per hourly run, starting a fresh pass once a week so new series join it.
  */
 async function refreshTitleIndex(db: Client, dry: boolean, summary: Summary, pages = TITLE_PAGES_PER_RUN) {
-  const { data: state, error } = await db.from('title_index_state').select('next_page, pass_started_at').eq('id', 1).maybeSingle();
+  const { data: state, error } = await db
+    .from('title_index_state')
+    .select('next_page, pass_started_at')
+    .eq('id', 1)
+    .maybeSingle();
   // Before the migration that adds the index: skip quietly.
   if (error || !state) return void (summary.titles = `skipped: ${error?.message ?? 'no state row'}`);
   let page = state.next_page as number;
@@ -950,7 +961,12 @@ Deno.serve(async (req) => {
     if (mode === 'refresh' || mode === 'all' || mode === 'health') await health(db, dry, summary);
     if (mode === 'refresh' || mode === 'all') await refreshTitleIndex(db, dry, summary);
     if (mode === 'titles')
-      await refreshTitleIndex(db, dry, summary, Number(url.searchParams.get('batch') ?? body.batch ?? TITLE_PAGES_PER_RUN));
+      await refreshTitleIndex(
+        db,
+        dry,
+        summary,
+        Number(url.searchParams.get('batch') ?? body.batch ?? TITLE_PAGES_PER_RUN),
+      );
     if (mode === 'refresh' || mode === 'all') await cacheCovers(db, 40, dry, summary);
     if (mode === 'inspect')
       await inspect(

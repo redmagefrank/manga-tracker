@@ -46,6 +46,10 @@ function CallJob($body) {
       -Body ($body | ConvertTo-Json -Compress) -TimeoutSec 120
   } catch {
     $detail = $_.ErrorDetails.Message
+    if (-not $detail -and $_.Exception.Response) {
+      # Windows PowerShell 5 leaves the job's own explanation in the response body.
+      try { $detail = (New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())).ReadToEnd() } catch {}
+    }
     if (-not $detail) { $detail = $_.Exception.Message }
     Fail "the alert job answered with an error: $detail"
   }
