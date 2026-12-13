@@ -42,6 +42,23 @@ type Summary = Record<string, unknown>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Client = ReturnType<typeof createClient<any>>;
 
+/**
+ * Every row of a query, a page at a time: Supabase returns at most 1,000 rows per request,
+ * and a few people's libraries easily have more volumes (and alerts) than that.
+ */
+async function everyRow<T>(
+  query: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>,
+): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await query(from, from + 999);
+    if (error) throw new Error(error.message);
+    const rows = (data ?? []) as T[];
+    out.push(...rows);
+    if (rows.length < 1000) return out;
+  }
+}
+
 function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -92,23 +109,29 @@ async function refresh(db: Client, batch: number, dry: boolean, summary: Summary
   // Record what's new for each person.
   const ids = [...series.keys()];
   if (!ids.length) return;
-  const { data: vols, error: vErr } = await db
-    .from('volumes')
-    .select('id, series_id, number, edition, release_date')
-    .in('series_id', ids);
-  if (vErr) throw new Error(vErr.message);
-  const users = [...new Set(rows.map((r) => r.user_id))];
-  const { data: seen, error: sErr } = await db
-    .from('volume_alerts')
-    .select('user_id, volume_id, kind')
-    .in('user_id', users);
-  if (sErr) throw new Error(sErr.message);
-  const known = new Set(
-    (seen ?? []).map(
-      (a: { user_id: string; volume_id: string; kind: string }) => `${a.user_id}|${a.volume_id}|${a.kind}`,
-    ),
+  const vols = await everyRow<AlertVolume>((from, to) =>
+    db
+      .from('volumes')
+      .select('id, series_id, number, edition, release_date')
+      .in('series_id', ids)
+      .order('id')
+      .range(from, to),
   );
-  const events = alertEvents(rows, (vols ?? []) as AlertVolume[], known, today());
+  const users = [...new Set(rows.map((r) => r.user_id))];
+  const seen = await everyRow<{ user_id: string; volume_id: string; kind: string }>((from, to) =>
+    db
+      .from('volume_alerts')
+      .select('user_id, volume_id, kind')
+      .in('user_id', users)
+      .order('user_id')
+      .order('volume_id')
+      .order('kind')
+      .range(from, to),
+  );
+  const known = new Set(
+    seen.map((a: { user_id: string; volume_id: string; kind: string }) => `${a.user_id}|${a.volume_id}|${a.kind}`),
+  );
+  const events = alertEvents(rows, vols, known, today());
   summary.newAlerts = events.filter((e) => e.notify).length;
   summary.recordedQuietly = events.filter((e) => !e.notify).length;
   if (dry) return;
@@ -130,13 +153,17 @@ async function refresh(db: Client, batch: number, dry: boolean, summary: Summary
 /** Series that have English single volumes of their own (so omnibuses are an extra line). */
 async function seriesWithSingles(db: Client, seriesIds: string[]): Promise<Set<string>> {
   if (!seriesIds.length) return new Set();
-  const { data } = await db
-    .from('volumes')
-    .select('series_id')
-    .in('series_id', [...new Set(seriesIds)])
-    .eq('edition', 'standard')
-    .or('isbn.not.is.null,source.eq.manual');
-  return new Set((data ?? []).map((r: { series_id: string }) => r.series_id));
+  const data = await everyRow<{ series_id: string }>((from, to) =>
+    db
+      .from('volumes')
+      .select('series_id')
+      .in('series_id', [...new Set(seriesIds)])
+      .eq('edition', 'standard')
+      .or('isbn.not.is.null,source.eq.manual')
+      .order('id')
+      .range(from, to),
+  );
+  return new Set(data.map((r) => r.series_id));
 }
 
 async function send(db: Client, dry: boolean, summary: Summary) {

@@ -343,6 +343,8 @@ export function libraryMatches(library: LibraryEntry[], m: AniListManga): Librar
 // Reads
 // ---------------------------------------------------------------------------
 
+const VOLUME_PAGE = 1000;
+
 export async function loadLibrary(): Promise<LibraryEntry[]> {
   const follows = check(
     await supabase
@@ -354,18 +356,26 @@ export async function loadLibrary(): Promise<LibraryEntry[]> {
   ) as unknown as (UserSeries & { series: Series })[];
 
   if (!follows.length) return [];
-  const volumes = check(
-    await selectVolumes((c) =>
-      supabase
-        .from('volumes')
-        .select(c)
-        .in(
-          'series_id',
-          follows.map((f) => f.series_id),
-        )
-        .order('number'),
-    ),
-  ) as unknown as Volume[];
+  // Supabase sends at most 1,000 rows per request, and a library easily has more volumes than
+  // that: read them a page at a time, or the last series lose volumes (and their counts go wrong).
+  const ids = follows.map((f) => f.series_id);
+  const volumes: Volume[] = [];
+  for (let from = 0; ; from += VOLUME_PAGE) {
+    const page = check(
+      await selectVolumes((c) =>
+        supabase
+          .from('volumes')
+          .select(c)
+          .in('series_id', ids)
+          .order('series_id')
+          .order('number')
+          .order('id')
+          .range(from, from + VOLUME_PAGE - 1),
+      ),
+    ) as unknown as Volume[];
+    volumes.push(...page);
+    if (page.length < VOLUME_PAGE) break;
+  }
 
   return follows.map((f) => ({
     ...f,
