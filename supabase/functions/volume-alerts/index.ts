@@ -197,8 +197,27 @@ async function send(db: Client, dry: boolean, summary: Summary) {
     ((pending ?? []) as unknown as Pending[]).map((p) => p.volumes.series_id),
   );
 
+  // Each person's alert settings (no row: email on, sent right away).
+  type Settings = { user_id: string; email_alerts: boolean; alert_frequency: string; last_digest_at: string | null };
+  const settingsRes = await db
+    .from('user_settings')
+    .select('user_id, email_alerts, alert_frequency, last_digest_at')
+    .in('user_id', [...byUser.keys()]);
+  // Before the settings migration has run, everyone gets the defaults.
+  const settings = new Map(((settingsRes.data ?? []) as Settings[]).map((s) => [s.user_id, s]));
+
   const sent: Summary[] = [];
   for (const [userId, items] of byUser) {
+    const prefs = settings.get(userId);
+    // Weekly digests: hold the alerts until a week has passed since the last one.
+    if (
+      prefs?.alert_frequency === 'weekly' &&
+      prefs.last_digest_at &&
+      Date.now() - Date.parse(prefs.last_digest_at) < 7 * 864e5
+    ) {
+      sent.push({ held: 'weekly digest', items: items.length });
+      continue;
+    }
     const { data: flags } = await db
       .from('user_volumes')
       .select('volume_id, owned, preordered')
@@ -224,10 +243,13 @@ async function send(db: Client, dry: boolean, summary: Summary) {
       owned: flag.get(i.volume_id)?.owned,
       preordered: flag.get(i.volume_id)?.preordered,
     }));
-    const entry = await deliver(db, userId, digest, dry);
+    const entry = await deliver(db, userId, digest, dry, false, prefs?.email_alerts === false);
+    // Email off and no phone to notify: nothing to deliver, so don't keep retrying.
+    if (prefs?.email_alerts === false && !entry.phones) entry.sent = true;
     sent.push(entry);
     if (!entry.sent || dry) continue; // left pending: retried on the next send
     const now = new Date().toISOString();
+    if (prefs) await db.from('user_settings').update({ last_digest_at: now }).eq('user_id', userId);
     for (const i of items) {
       await db
         .from('volume_alerts')
@@ -244,7 +266,15 @@ async function send(db: Client, dry: boolean, summary: Summary) {
  * Sends one digest to a person: by email (to ALERTS_TO or their account email) and as a
  * notification on each phone where they use the app. `sent` is true if either got through.
  */
-async function deliver(db: Client, userId: string, digest: DigestItem[], dry: boolean, test = false): Promise<Summary> {
+async function deliver(
+  db: Client,
+  userId: string,
+  digest: DigestItem[],
+  dry: boolean,
+  test = false,
+  /** The person turned email alerts off in Account settings: phones only. */
+  noEmail = false,
+): Promise<Summary> {
   const email = digestEmail(digest);
   if (test) email.subject = `[Test] ${email.subject}`;
   const entry: Summary = { subject: email.subject, items: digest.length, sent: false };
@@ -257,7 +287,8 @@ async function deliver(db: Client, userId: string, digest: DigestItem[], dry: bo
   }
   entry.to = to ? to.replace(/^(.).*@/, '$1…@') : null;
   if (dry) entry.text = email.text;
-  if (!to) entry.emailSkipped = 'no email address';
+  if (noEmail) entry.emailSkipped = 'email alerts turned off';
+  else if (!to) entry.emailSkipped = 'no email address';
   else if (!env('RESEND_API_KEY')) entry.emailSkipped = 'RESEND_API_KEY is not set';
   else if (!dry) {
     const res = await fetch(env('RESEND_API_URL') || 'https://api.resend.com/emails', {

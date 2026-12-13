@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"account settings"**: ☰ menu → Account settings. Change your email or password, turn
+  email alerts on or off and choose right away or a weekly digest, see phone notifications,
+  hide adult (18+) titles from search, export to a spreadsheet (moved here from the menu), and
+  delete your account and data.
 - **"clean header"**: the series page shows only the romaji title under the English name
   (no Japanese characters or other alternate names). Status and stats labels start with a
   capital letter (Finished, Ongoing, Series, Volumes owned).

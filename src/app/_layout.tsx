@@ -36,6 +36,7 @@ function RootStack() {
         <Stack.Screen name="missing" options={{ title: 'Missing volumes' }} />
         <Stack.Screen name="attention" options={{ title: 'Needs attention' }} />
         <Stack.Screen name="stats" options={{ title: 'Collection stats' }} />
+        <Stack.Screen name="settings" options={{ title: 'Account settings' }} />
         <Stack.Screen name="series/[id]" options={{ title: '' }} />
       </Stack.Protected>
     </Stack>

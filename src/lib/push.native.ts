@@ -53,6 +53,12 @@ async function register(askIfNeeded: boolean): Promise<PushStatus> {
  * notification is tapped, and reports whether notifications are on. Re-checks when the app
  * comes back to the front, in case they were turned on in the phone's settings.
  */
+let lastStatus: PushStatus = 'unavailable';
+/** The phone notification state last seen by usePushNotifications (for Account settings). */
+export function pushStatus(): PushStatus {
+  return lastStatus;
+}
+
 export function usePushNotifications(signedIn: boolean): PushStatus {
   const [status, setStatus] = useState<PushStatus>('unavailable');
   const response = Notifications.useLastNotificationResponse();
@@ -62,7 +68,10 @@ export function usePushNotifications(signedIn: boolean): PushStatus {
     let asked = false;
     const check = () => {
       register(!asked)
-        .then(setStatus)
+        .then((st) => {
+          lastStatus = st;
+          setStatus(st);
+        })
         .catch((e) => console.warn('Notification setup failed:', e));
       asked = true;
     };

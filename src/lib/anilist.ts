@@ -17,6 +17,7 @@ export type AniListManga = {
   chapters: number | null;
   startDate: { year: number | null } | null;
   externalLinks?: { language: string | null }[] | null;
+  isAdult?: boolean | null;
 };
 
 const FIELDS = `
@@ -31,6 +32,7 @@ const FIELDS = `
   chapters
   startDate { year }
   externalLinks { language }
+  isAdult
 `;
 
 async function query<T>(q: string, variables: Record<string, unknown>): Promise<T> {

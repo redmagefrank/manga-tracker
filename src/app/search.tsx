@@ -11,6 +11,7 @@ import { displayTitle, searchManga, type AniListManga } from '@/lib/anilist';
 import { knownEditions, searchCatalog, type CatalogSeries, type KnownEdition } from '@/lib/catalog-search';
 import { addKnownEdition, addSeriesByName, addSeriesFromAniList, libraryMatches, type LibraryEntry } from '@/lib/data';
 import { rankByQuery, titleKeys } from '@/lib/titles';
+import { loadSettings } from '@/lib/settings';
 import { useLibrary } from '@/lib/use-library';
 
 const FORMAT_LABEL: Record<string, string> = { MANGA: 'Manga', NOVEL: 'Light novel', ONE_SHOT: 'One-shot' };
@@ -115,7 +116,15 @@ export default function Search() {
   }, [query]);
 
   const active = query.trim().length >= 2;
-  const items = useMemo(() => (active && results ? results.items : []), [active, results]);
+  // Adult (18+) titles are left out when Account settings says to hide them.
+  const [hideAdult, setHideAdult] = useState(false);
+  useEffect(() => {
+    void loadSettings().then((s) => setHideAdult(s.hide_adult));
+  }, []);
+  const items = useMemo(
+    () => (active && results ? results.items.filter((m) => !(hideAdult && m.isAdult)) : []),
+    [active, results, hideAdult],
+  );
 
   const { suggestions, byKey } = useMemo(() => {
     const byKey = new Map<string, Target>();
