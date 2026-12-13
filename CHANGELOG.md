@@ -5,6 +5,11 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"title suggestions"**: Add a series now suggests titles from their first few letters:
+  "Naru" brings up Naruto. Titles that start with what you typed come first, then ones where
+  a later word starts with it, then ones that contain it, and ties go to the more popular
+  series. The server keeps a list of the 10,000 most popular manga for this, built over the
+  first several hours and refreshed weekly.
 - **"status filters"**: Recommendations now show each series' volume count and whether it is
   Finished, Ongoing or On hiatus. On hiatus is now tracked across the app (from AniList), so
   series pages in your collection show it too, and the server re-checks every series' status
