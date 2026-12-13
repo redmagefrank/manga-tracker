@@ -13,3 +13,21 @@ four dashboards:
 ## Display and UI tweaks
 After a few weeks of use, revisit how things look: how new volumes and updates are shown,
 and any screens that feel clunky in day-to-day use.
+
+## Feature ideas
+- Barcode scanning to add or mark owned volumes
+- Release calendar with preorder reminders
+- Collection value and stats
+- Wishlist with price-drop alerts
+- Social: share shelves, friends, lending
+- Reading progress and ratings, with recommendations
+- Special edition tracking
+
+## Monetization (very low priority)
+The app is mainly for personal and friend use; these are only worth revisiting if that changes.
+- Freemium extras
+- Affiliate "Buy" links on upcoming volumes
+- One-time supporter unlock
+
+Before charging anything: an iPhone build, and a check that the data sources' terms allow
+commercial use.
