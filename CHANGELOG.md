@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"english covers"**: a series' picture is now its English volume 1 cover (once the server
+  has checked and saved it) instead of AniList's, which is usually the Japanese cover, so My
+  Manga, the series page and the volumes match (The Legend of Zelda series, for example).
+  The Legend of Zelda: Oracle of Ages has its own book again (VIZ vol. 5).
 - Perfect World (Rie Aruga) was linked to a different AniList manga of the same name, so
   its series picture was that manga's. It's relinked, and the hourly job fills in a picture
   from AniList for any series that has none.

@@ -27,8 +27,8 @@ export function volumeCoverSources(v: {
 }
 
 /**
- * Pictures for a series, best first: its own cover (from AniList or the catalogue), then the
- * covers of its first few volumes, for series AniList doesn't have. The picture shown skips
+ * Pictures for a series, best first: the English first volume's saved cover, its own cover
+ * (from AniList or the catalogue), then the covers of its first few volumes. The picture shown skips
  * any that fails to load or is a "Cover Coming Soon" stand-in.
  */
 export function seriesCoverSources(
@@ -46,7 +46,12 @@ export function seriesCoverSources(
     .filter((v) => v.isbn || v.cover_url || v.cover_path)
     .sort((a, b) => Number(a.edition !== 'standard') - Number(b.edition !== 'standard') || a.number - b.number)
     .slice(0, 3);
-  return [...new Set([...(series.cover_url ? [series.cover_url] : []), ...first.flatMap(volumeCoverSources)])];
+  // The English first volume's cover, once the server has checked and saved it, comes first:
+  // AniList's picture is usually the Japanese cover, which doesn't match the shelf.
+  const english = first[0]?.cover_path ? volumeCoverSources(first[0]).slice(0, 1) : [];
+  return [
+    ...new Set([...english, ...(series.cover_url ? [series.cover_url] : []), ...first.flatMap(volumeCoverSources)]),
+  ];
 }
 
 // Some cover services turn away requests without a browser-like User-Agent.
