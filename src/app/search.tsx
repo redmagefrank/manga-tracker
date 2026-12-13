@@ -11,6 +11,7 @@ import { displayTitle, searchManga, type AniListManga } from '@/lib/anilist';
 import { knownEditions, searchCatalog, type CatalogSeries, type KnownEdition } from '@/lib/catalog-search';
 import { addKnownEdition, addSeriesByName, addSeriesFromAniList, libraryMatches, type LibraryEntry } from '@/lib/data';
 import { rankByQuery, titleKeys } from '@/lib/titles';
+import { publicationStatus } from '@/lib/collection';
 import { loadSettings } from '@/lib/settings';
 import { useLibrary } from '@/lib/use-library';
 
@@ -39,7 +40,7 @@ function metaLine(m: AniListManga, withVolumes = false) {
     COUNTRY_LABEL[m.countryOfOrigin ?? ''] ?? m.countryOfOrigin,
     m.startDate?.year,
     withVolumes && m.volumes ? `${m.volumes} vols (JP)` : null,
-    m.status === 'RELEASING' ? 'Ongoing' : m.status === 'FINISHED' ? 'Finished' : m.status?.toLowerCase(),
+    publicationStatus(m.status),
   ]
     .filter(Boolean)
     .join(' · ');

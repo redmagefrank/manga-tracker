@@ -551,3 +551,34 @@ export async function markChaptersRead(seriesId: string, from: number, upTo: num
 export async function reportSeriesProblem(seriesId: string) {
   check(await supabase.from('series').update({ health_requested_at: new Date().toISOString() }).eq('id', seriesId));
 }
+
+/**
+ * English volumes already known for series in the shared catalogue, by AniList id (series
+ * someone has added before). Released books only. Series nobody has added aren't included.
+ */
+export async function knownEnglishVolumes(anilistIds: number[]): Promise<Map<number, number>> {
+  const out = new Map<number, number>();
+  if (!anilistIds.length) return out;
+  const series = check(await supabase.from('series').select('id, anilist_id').in('anilist_id', anilistIds)) as {
+    id: string;
+    anilist_id: number;
+  }[];
+  if (!series.length) return out;
+  const anilistOf = new Map(series.map((s) => [s.id, s.anilist_id]));
+  const today = new Date().toISOString().slice(0, 10);
+  const vols = check(
+    await supabase
+      .from('volumes')
+      .select('series_id, release_date')
+      .in('series_id', [...anilistOf.keys()])
+      .eq('edition', 'standard')
+      .not('isbn', 'is', null)
+      .range(0, 999),
+  ) as { series_id: string; release_date: string | null }[];
+  for (const v of vols) {
+    if (v.release_date && v.release_date > today) continue;
+    const id = anilistOf.get(v.series_id)!;
+    out.set(id, (out.get(id) ?? 0) + 1);
+  }
+  return out;
+}

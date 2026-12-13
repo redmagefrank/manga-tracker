@@ -5,7 +5,7 @@
 export type AniListInfo = { authors: string[]; volumes: number | null; format: string | null; status: string | null };
 
 const QUERY = `query ($id: Int) { Media(id: $id, type: MANGA) {
-  volumes format status staff(perPage: 10) { edges { role node { name { full last } } } } } }`;
+  volumes format status(version: 2) staff(perPage: 10) { edges { role node { name { full last } } } } } }`;
 
 type Edge = { role?: string; node?: { name?: { full?: string | null; last?: string | null } } };
 

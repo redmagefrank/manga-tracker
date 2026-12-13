@@ -7,9 +7,32 @@ import { Button, Card, ErrorText, Screen, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { displayTitle, recommendationsFor } from '@/lib/anilist';
-import { addSeriesFromAniList, loadLibrary } from '@/lib/data';
+import { publicationStatus } from '@/lib/collection';
+import { addSeriesFromAniList, knownEnglishVolumes, loadLibrary } from '@/lib/data';
 import { becauseLine, recommend, topGenres, type Recommendation } from '@/lib/recommend';
 import { loadSettings } from '@/lib/settings';
+
+const STATUS_COLOR: Record<string, string> = { FINISHED: '#15803D', RELEASING: '#2563EB', HIATUS: '#B45309' };
+
+/** "30 volumes · Finished", "18 volumes so far · Ongoing", "On hiatus". */
+function SeriesFacts({ media, englishVolumes }: { media: Recommendation['media']; englishVolumes: number | null }) {
+  const finished = media.status === 'FINISHED';
+  const count = finished ? (media.volumes ?? englishVolumes) : englishVolumes;
+  const volumes = count ? `${count} ${count === 1 ? 'volume' : 'volumes'}${finished ? '' : ' so far'}` : null;
+  const status = publicationStatus(media.status);
+  if (!volumes && !status) return null;
+  return (
+    <T size={13} weight="600">
+      {volumes ? <T size={13}>{volumes}</T> : null}
+      {volumes && status ? <T size={13}> · </T> : null}
+      {status ? (
+        <T size={13} weight="600" color={STATUS_COLOR[media.status ?? '']}>
+          {status}
+        </T>
+      ) : null}
+    </T>
+  );
+}
 
 /** Series AniList readers recommend for the ones you collect, that are out in English. */
 export default function Recommendations() {
@@ -18,6 +41,7 @@ export default function Recommendations() {
   const [genres, setGenres] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState<number | null>(null);
+  const [english, setEnglish] = useState<Map<number, number>>(new Map());
 
   useEffect(() => {
     let cancelled = false;
@@ -36,14 +60,17 @@ export default function Recommendations() {
         }));
         if (cancelled) return;
         setGenres(topGenres(sources));
-        setRecs(
-          recommend(sources, new Set(titleOf.keys()), {
-            hideAdult: settings.hide_adult,
-            ownedTitles: library
-              .flatMap((e) => [e.series.title_display, e.series.title_english, e.series.title_romaji])
-              .filter((t): t is string => Boolean(t)),
-          }),
-        );
+        const list = recommend(sources, new Set(titleOf.keys()), {
+          hideAdult: settings.hide_adult,
+          ownedTitles: library
+            .flatMap((e) => [e.series.title_display, e.series.title_english, e.series.title_romaji])
+            .filter((t): t is string => Boolean(t)),
+        });
+        // English volume counts we already know, for ongoing series AniList has no count for.
+        const known = await knownEnglishVolumes(list.map((r) => r.media.id)).catch(() => new Map<number, number>());
+        if (cancelled) return;
+        setEnglish(known);
+        setRecs(list);
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
       }
@@ -109,6 +136,7 @@ export default function Recommendations() {
                 {r.media.genres.slice(0, 3).join(' · ')}
               </T>
             ) : null}
+            <SeriesFacts media={r.media} englishVolumes={english.get(r.media.id) ?? null} />
             <T size={13}>{becauseLine(r.because)}</T>
             <View style={{ alignSelf: 'flex-start', marginTop: Spacing.one }}>
               <Button small label="Add to my library" busy={adding === r.media.id} onPress={() => add(r)} />

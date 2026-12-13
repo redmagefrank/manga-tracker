@@ -25,7 +25,7 @@ const FIELDS = `
   title { romaji english native }
   synonyms
   coverImage { extraLarge large color }
-  status
+  status(version: 2)
   format
   countryOfOrigin
   volumes

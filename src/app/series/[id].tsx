@@ -12,6 +12,7 @@ import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
   classifyVolumes,
+  publicationStatus,
   EDITION_LABEL,
   formatDate,
   isCollected,
@@ -51,14 +52,6 @@ const STATUS_LABEL: Record<ReadingStatus, string> = {
   paused: 'Paused',
   completed: 'Completed',
   dropped: 'Dropped',
-};
-
-const PUBLICATION_STATUS: Record<string, string> = {
-  RELEASING: 'Ongoing',
-  FINISHED: 'Finished',
-  HIATUS: 'On hiatus',
-  NOT_YET_RELEASED: 'Not yet released',
-  CANCELLED: 'Cancelled',
 };
 
 export default function SeriesScreen() {
@@ -283,7 +276,7 @@ export default function SeriesScreen() {
           ) : null}
           {series.status ? (
             <T size={12} secondary>
-              {PUBLICATION_STATUS[series.status] ?? series.status.charAt(0) + series.status.slice(1).toLowerCase()}
+              {publicationStatus(series.status)}
             </T>
           ) : null}
         </View>

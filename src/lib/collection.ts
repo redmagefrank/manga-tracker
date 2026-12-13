@@ -199,3 +199,17 @@ export function shelfBadge(
   if (t.ownedCount === 0 || t.missingCount > 0 || t.ownedCount < t.releasedCount) return null;
   return status === 'FINISHED' && !t.nextVolume ? 'complete' : 'caught-up';
 }
+
+const PUBLICATION_STATUS: Record<string, string> = {
+  RELEASING: 'Ongoing',
+  FINISHED: 'Finished',
+  HIATUS: 'On hiatus',
+  NOT_YET_RELEASED: 'Not yet released',
+  CANCELLED: 'Cancelled',
+};
+
+/** AniList's publication status in words: "Ongoing", "Finished", "On hiatus"… */
+export function publicationStatus(status: string | null | undefined): string | null {
+  if (!status) return null;
+  return PUBLICATION_STATUS[status] ?? status.charAt(0) + status.slice(1).toLowerCase();
+}
