@@ -739,6 +739,50 @@ async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Sum
   };
 }
 
+const STATUS_BATCH = 50; // series per hourly run: one AniList request
+const STATUS_EVERY_HOURS = 24;
+
+/**
+ * Re-reads the publication status (ongoing, finished, on hiatus, ...) of the series least
+ * recently checked, from AniList in one request. AniList's newer status field is the one
+ * that tells hiatus apart from ongoing.
+ */
+async function refreshStatuses(db: Client, dry: boolean, summary: Summary) {
+  const before = new Date(Date.now() - STATUS_EVERY_HOURS * 3600e3).toISOString();
+  const { data, error } = await db
+    .from('series')
+    .select('id, anilist_id, status')
+    .not('anilist_id', 'is', null)
+    .or(`status_checked_at.is.null,status_checked_at.lt.${before}`)
+    .order('status_checked_at', { ascending: true, nullsFirst: true })
+    .limit(STATUS_BATCH);
+  // Before the migration that adds status_checked_at: skip quietly.
+  if (error) return void (summary.statuses = `skipped: ${error.message}`);
+  const rows = (data ?? []) as { id: string; anilist_id: number; status: string | null }[];
+  if (!rows.length) return void (summary.statuses = { checked: 0 });
+  const res = await fetch('https://graphql.anilist.co', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({
+      query: 'query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: MANGA) { id status(version: 2) } } }',
+      variables: { ids: rows.map((r) => r.anilist_id) },
+    }),
+  }).catch(() => null);
+  if (!res?.ok) return void (summary.statuses = `AniList unavailable (${res?.status ?? 'no answer'})`);
+  const json = await res.json();
+  const statusOf = new Map(
+    ((json.data?.Page?.media ?? []) as { id: number; status: string | null }[]).map((m) => [m.id, m.status]),
+  );
+  const now = new Date().toISOString();
+  const changed: Record<string, string> = {};
+  for (const r of rows) {
+    const status = statusOf.get(r.anilist_id) ?? r.status;
+    if (status !== r.status) changed[r.id] = `${r.status} → ${status}`;
+    if (!dry) await db.from('series').update({ status, status_checked_at: now }).eq('id', r.id);
+  }
+  summary.statuses = { checked: rows.length, changed: Object.keys(changed).length };
+}
+
 Deno.serve(async (req) => {
   if (!env('ALERTS_SECRET') || req.headers.get('x-alerts-secret') !== env('ALERTS_SECRET')) {
     return new Response('Forbidden', { status: 403 });
@@ -762,6 +806,7 @@ Deno.serve(async (req) => {
       );
     }
     if (mode === 'refresh' || mode === 'all') await refresh(db, batch, dry, summary);
+    if (mode === 'refresh' || mode === 'all' || mode === 'statuses') await refreshStatuses(db, dry, summary);
     if (mode === 'refresh' || mode === 'all' || mode === 'health') await health(db, dry, summary);
     if (mode === 'refresh' || mode === 'all') await cacheCovers(db, 40, dry, summary);
     if (mode === 'inspect')

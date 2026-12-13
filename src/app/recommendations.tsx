@@ -3,11 +3,11 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 
-import { Button, Card, ErrorText, Screen, T } from '@/components/ui';
+import { Button, Card, Chip, ErrorText, Screen, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { displayTitle, recommendationsFor } from '@/lib/anilist';
-import { publicationStatus } from '@/lib/collection';
+import { matchesStatus, publicationStatus, STATUS_FILTERS, type StatusFilter } from '@/lib/collection';
 import { addSeriesFromAniList, knownEnglishVolumes, loadLibrary } from '@/lib/data';
 import { becauseLine, recommend, topGenres, type Recommendation } from '@/lib/recommend';
 import { loadSettings } from '@/lib/settings';
@@ -42,6 +42,8 @@ export default function Recommendations() {
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState<number | null>(null);
   const [english, setEnglish] = useState<Map<number, number>>(new Map());
+  const [status, setStatus] = useState<StatusFilter>('any');
+  const shown = recs?.filter((r) => matchesStatus(r.media.status, status)) ?? null;
 
   useEffect(() => {
     let cancelled = false;
@@ -111,10 +113,21 @@ export default function Recommendations() {
           </T>
         </Card>
       ) : null}
+      {recs?.length ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, alignItems: 'center' }}>
+          <T size={13} secondary>
+            Status
+          </T>
+          {STATUS_FILTERS.map((f) => (
+            <Chip key={f.key} label={f.label} selected={status === f.key} onPress={() => setStatus(f.key)} />
+          ))}
+        </View>
+      ) : null}
       {recs && !recs.length ? (
         <T secondary>No recommendations yet. Add a few series you collect and check back.</T>
       ) : null}
-      {recs?.map((r) => (
+      {recs?.length && shown && !shown.length ? <T secondary>None with that status.</T> : null}
+      {shown?.map((r) => (
         <Card key={r.media.id} style={{ flexDirection: 'row', gap: Spacing.three }}>
           <View
             style={{

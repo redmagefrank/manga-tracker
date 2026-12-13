@@ -7,7 +7,7 @@ import { SeriesCard, toVolumeInputs } from '@/components/series-card';
 import { Button, Chip, ErrorText, Field, Screen, T } from '@/components/ui';
 import { MaxContentWidth, scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { seriesTotals, shelfBadge, todayIso } from '@/lib/collection';
+import { matchesStatus, seriesTotals, shelfBadge, STATUS_FILTERS, todayIso, type StatusFilter } from '@/lib/collection';
 import type { LibraryEntry } from '@/lib/data';
 import { usePushNotifications } from '@/lib/push';
 import { normalizeTitle } from '@/lib/titles';
@@ -34,6 +34,7 @@ export default function Library() {
   const theme = useTheme();
   const { library, error } = useLibrary();
   const [filter, setFilter] = useState<Filter>('all');
+  const [status, setStatus] = useState<StatusFilter>('any');
   const [sort, setSort] = useState<Sort>('recent');
   const [query, setQuery] = useState('');
   const { width } = useWindowDimensions();
@@ -55,6 +56,7 @@ export default function Library() {
         const names = [e.series.title_display, e.series.title_romaji, e.series.title_english, e.series.title_native];
         if (!names.some((n) => n && normalizeTitle(n).includes(q))) return false;
       }
+      if (!matchesStatus(e.series.status, status)) return false;
       switch (filter) {
         case 'missing':
           return t.missingCount > 0;
@@ -77,7 +79,7 @@ export default function Library() {
       );
     }
     return list.map((x) => x.e);
-  }, [library, filter, sort, query]);
+  }, [library, filter, status, sort, query]);
 
   const totalMissing = useMemo(() => {
     if (!library) return 0;
@@ -140,6 +142,14 @@ export default function Library() {
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
         {FILTERS.map((f) => (
           <Chip key={f.key} label={f.label} selected={filter === f.key} onPress={() => setFilter(f.key)} />
+        ))}
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, alignItems: 'center' }}>
+        <T size={13} secondary>
+          Status
+        </T>
+        {STATUS_FILTERS.map((f) => (
+          <Chip key={f.key} label={f.label} selected={status === f.key} onPress={() => setStatus(f.key)} />
         ))}
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, alignItems: 'center' }}>

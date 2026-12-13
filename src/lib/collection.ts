@@ -213,3 +213,15 @@ export function publicationStatus(status: string | null | undefined): string | n
   if (!status) return null;
   return PUBLICATION_STATUS[status] ?? status.charAt(0) + status.slice(1).toLowerCase();
 }
+
+/** Publication-status filter: every series, or only ongoing, finished or on-hiatus ones. */
+export type StatusFilter = 'any' | 'RELEASING' | 'FINISHED' | 'HIATUS';
+export const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
+  { key: 'any', label: 'Any' },
+  { key: 'RELEASING', label: 'Ongoing' },
+  { key: 'FINISHED', label: 'Finished' },
+  { key: 'HIATUS', label: 'On hiatus' },
+];
+export function matchesStatus(status: string | null | undefined, filter: StatusFilter): boolean {
+  return filter === 'any' || status === filter;
+}
