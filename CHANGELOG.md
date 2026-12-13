@@ -5,6 +5,8 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- Filled in Tokyo Aliens 9 and 11, which the free catalogues don't list yet. Their covers
+  follow from the ISBNs.
 - **"air gear 15-17"**: Air Gear's 3-in-1 book shows as one entry, "Vol. 15–17", between
   Vol. 14 and Vol. 18, instead of three empty volumes plus an Omnibus row. Tapping it marks
   all three owned. This is a one-off for Air Gear; other series are unchanged.
