@@ -832,6 +832,10 @@ test('MangaUpdates English volume counts are read from publisher notes', async (
     }),
     18,
   );
+  const { englishComplete } = await import('../supabase/functions/_shared/mangaupdates.ts');
+  assert.equal(englishComplete({ publishers: [{ type: 'English', notes: '12 Volumes (Complete)' }] }), true);
+  assert.equal(englishComplete({ publishers: [{ type: 'English', notes: '5 Volumes (Ongoing)' }] }), false);
+  assert.equal(englishComplete({ publishers: [{ type: 'Original', notes: '18 Volumes (Complete)' }] }), false);
 });
 
 test('catalogue series names get proper capitals', async () => {

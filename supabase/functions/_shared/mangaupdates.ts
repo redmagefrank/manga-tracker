@@ -12,6 +12,8 @@ export type MangaUpdatesInfo = {
   names: string[];
   /** Volumes in the longest English edition, when MangaUpdates gives a count. */
   englishVolumes: number | null;
+  /** An English edition is marked complete ("12 Volumes (Complete)"). */
+  englishComplete?: boolean;
   failed?: boolean;
 };
 
@@ -34,6 +36,10 @@ export function englishVolumes(detail: Detail): number | null {
     .map((p) => volumesInNote(p.notes))
     .filter((n): n is number => n !== null);
   return counts.length ? Math.max(...counts) : null;
+}
+
+export function englishComplete(detail: Detail): boolean {
+  return (detail.publishers ?? []).some((p) => /english/i.test(p.type ?? '') && /\bcomplete/i.test(p.notes ?? ''));
 }
 
 export async function mangaUpdatesInfo(names: string[]): Promise<MangaUpdatesInfo> {
@@ -62,7 +68,11 @@ export async function mangaUpdatesInfo(names: string[]): Promise<MangaUpdatesInf
       const other = [detail.title, ...(detail.associated ?? []).map((a) => a.title)]
         .filter((t): t is string => Boolean(t && LATIN.test(t)))
         .filter((t) => !wanted.has(matchKey(t)));
-      return { names: [...new Set(other)].slice(0, 6), englishVolumes: englishVolumes(detail) };
+      return {
+        names: [...new Set(other)].slice(0, 6),
+        englishVolumes: englishVolumes(detail),
+        englishComplete: englishComplete(detail),
+      };
     }
     return { names: [], englishVolumes: null };
   } catch {

@@ -2,10 +2,10 @@
 // book catalogues by author when a series' name alone is too common to find its books
 // ("Model"). Works in the app and on the server. Never throws.
 
-export type AniListInfo = { authors: string[]; volumes: number | null; format: string | null };
+export type AniListInfo = { authors: string[]; volumes: number | null; format: string | null; status: string | null };
 
 const QUERY = `query ($id: Int) { Media(id: $id, type: MANGA) {
-  volumes format staff(perPage: 10) { edges { role node { name { full last } } } } } }`;
+  volumes format status staff(perPage: 10) { edges { role node { name { full last } } } } } }`;
 
 type Edge = { role?: string; node?: { name?: { full?: string | null; last?: string | null } } };
 
@@ -38,7 +38,12 @@ export async function aniListInfo(id: number | null | undefined): Promise<AniLis
     }
     const m = (await res.json())?.data?.Media;
     if (!m) return null;
-    return { authors: creatorSurnames(m.staff?.edges ?? []), volumes: m.volumes ?? null, format: m.format ?? null };
+    return {
+      authors: creatorSurnames(m.staff?.edges ?? []),
+      volumes: m.volumes ?? null,
+      format: m.format ?? null,
+      status: m.status ?? null,
+    };
   } catch {
     return null;
   }

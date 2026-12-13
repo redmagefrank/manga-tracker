@@ -13,6 +13,8 @@ export type KnownEdition = {
   names: string[];
   /** Volume ISBNs in order, volume 1 first. */
   isbns: string[];
+  /** 'FINISHED' when the edition is complete (no more volumes coming). */
+  status: string;
 };
 
 export const KNOWN_EDITIONS: KnownEdition[] = [
@@ -21,6 +23,7 @@ export const KNOWN_EDITIONS: KnownEdition[] = [
     title: 'Pretty Guardian Sailor Moon',
     note: 'Kodansha edition, 12 volumes (2011–2013)',
     publisher: 'Kodansha',
+    status: 'FINISHED',
     names: ['Pretty Guardian Sailor Moon', 'Sailor Moon', 'Bishoujo Senshi Sailor Moon', 'Pretty Soldier Sailor Moon'],
     isbns: [
       '9781935429746',

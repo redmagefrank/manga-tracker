@@ -150,6 +150,7 @@ test('Pretty Guardian Sailor Moon: the 12-volume Kodansha edition is offered and
   assert.equal(edition?.title, 'Pretty Guardian Sailor Moon');
   assert.equal(edition?.isbns.length, 12);
   assert.equal(edition?.isbns[0], '9781935429746');
+  assert.equal(edition?.status, 'FINISHED'); // so a full shelf shows Complete, not Caught up
   // Saved as a list of ISBNs, it is never looked up again (so the 1990s Mixx edition can't mix in).
   const seen = fakeWeb({});
   const db = { from: () => assert.fail('nothing should be saved') };

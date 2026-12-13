@@ -495,6 +495,11 @@ export async function syncEnglishVolumes(
     }
   }
   const al = await aniListInfo(series.anilist_id);
+  // Keep the publishing status current (a series can finish after it was added), so the
+  // Complete badge is right. Series AniList doesn't have go by MangaUpdates' English edition.
+  const status = al?.status ?? (mu?.englishComplete ? 'FINISHED' : null);
+  if (status && status !== (series as { status?: string | null }).status)
+    await db.from('series').update({ status }).eq('id', series.id);
   const { volumes, omnibuses, wikipediaFailed, problems, fromWikipedia } = await findEnglishVolumes(
     series,
     otherNames,

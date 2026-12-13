@@ -7,20 +7,20 @@ import { SeriesCard, toVolumeInputs } from '@/components/series-card';
 import { Button, Chip, ErrorText, Field, Screen, T } from '@/components/ui';
 import { MaxContentWidth, scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { seriesTotals, todayIso } from '@/lib/collection';
+import { seriesTotals, shelfBadge, todayIso } from '@/lib/collection';
 import type { LibraryEntry } from '@/lib/data';
 import { usePushNotifications } from '@/lib/push';
 import { normalizeTitle } from '@/lib/titles';
 import { useLibrary } from '@/lib/use-library';
 
-type Filter = 'all' | 'missing' | 'complete' | 'reading';
+type Filter = 'all' | 'missing' | 'caught-up' | 'complete';
 type Sort = 'recent' | 'title' | 'missing';
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'missing', label: 'Missing volumes' },
-  { key: 'complete', label: 'Complete on shelf' },
-  { key: 'reading', label: 'Reading' },
+  { key: 'caught-up', label: 'Caught up' },
+  { key: 'complete', label: 'Complete' },
 ];
 
 const SORTS: { key: Sort; label: string }[] = [
@@ -55,12 +55,12 @@ export default function Library() {
         if (!names.some((n) => n && normalizeTitle(n).includes(q))) return false;
       }
       switch (filter) {
-        case 'reading':
-          return e.reading_status === 'reading' || e.reading_status === 'caught_up';
         case 'missing':
           return t.missingCount > 0;
+        // The same as the badges on the covers.
+        case 'caught-up':
         case 'complete':
-          return t.releasedCount > 0 && t.missingCount === 0;
+          return shelfBadge(e.series.status, t) === filter;
         default:
           return true;
       }
