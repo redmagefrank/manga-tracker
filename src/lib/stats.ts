@@ -1,9 +1,25 @@
 // Collection stats: totals, the unread backlog, series closest to complete and with the
 // biggest gaps, and upcoming releases by month. Pure, so it can be unit tested.
 
-import { classifyVolumes, seriesTotals, type VolumeInput } from './collection.ts';
+import { classifyVolumes, seriesTotals, shelfBadge, type VolumeInput } from './collection.ts';
+import { AUDIENCES, GENRES, THEMES } from './genres.ts';
 
-export type StatsSeries = { id: string; title: string; volumes: VolumeInput[] };
+export type StatsSeries = {
+  id: string;
+  title: string;
+  volumes: VolumeInput[];
+  status?: string | null;
+  genres?: string[] | null;
+  tags?: string[] | null;
+};
+
+/** Where each series stands on the shelf; every series is in exactly one. */
+export type ShelfMix = { complete: number; caughtUp: number; hiatus: number; missing: number };
+export type NameCount = { name: string; count: number };
+export type BigSeries = { id: string; title: string; owned: number; released: number };
+
+/** Roughly how thick a manga volume is, for the shelf length. */
+export const CM_PER_VOLUME = 1.8;
 
 export type SeriesCount = { id: string; title: string; missing: number };
 export type Upcoming = { id: string; title: string; number: number; date: string; preordered: boolean };
@@ -18,6 +34,23 @@ export type CollectionStats = {
   unreadPercent: number;
   /** Volumes owned as themselves (not through a separate omnibus): what unread counts against. */
   readable: number;
+  /** Released volumes on the main shelves, and the share of them owned, 0–100. */
+  released: number;
+  completionPercent: number;
+  shelfMix: ShelfMix;
+  /** Read share of `readable`, 0–100, and series with every released volume read. */
+  readPercent: number;
+  read: number;
+  fullyRead: number;
+  topGenres: NameCount[];
+  audiences: NameCount[];
+  biggest: BigSeries[];
+  /** Owned volumes laid side by side, in metres. */
+  shelfMetres: number;
+  /** Different genres and themes across the collection. */
+  genreVariety: number;
+  /** Most volumes owned in one series. */
+  longestRun: number;
   closest: SeriesCount[];
   biggestGaps: SeriesCount[];
   /** "2027-03" → releases that month, soonest first. */
@@ -30,6 +63,10 @@ export function collectionStats(list: StatsSeries[], today: string, top = 5): Co
   let preordered = 0;
   let unread = 0;
   let readable = 0;
+  let released = 0;
+  let fullyRead = 0;
+  const mix: ShelfMix = { complete: 0, caughtUp: 0, hiatus: 0, missing: 0 };
+  const big: BigSeries[] = [];
   const incomplete: SeriesCount[] = [];
   const upcoming: Upcoming[] = [];
   for (const s of list) {
@@ -54,6 +91,14 @@ export function collectionStats(list: StatsSeries[], today: string, top = 5): Co
           });
       }
     }
+    released += t.releasedCount;
+    if (t.allRead && t.readingOwnedCount > 0) fullyRead++;
+    const shelf = shelfBadge(s.status, t);
+    if (t.missingCount > 0 || !shelf) mix.missing++;
+    else if (shelf === 'complete') mix.complete++;
+    else if (s.status === 'HIATUS') mix.hiatus++;
+    else mix.caughtUp++;
+    if (t.ownedCount) big.push({ id: s.id, title: s.title, owned: t.ownedCount, released: t.releasedCount });
     missing += t.missingCount;
     if (t.missingCount > 0) incomplete.push({ id: s.id, title: s.title, missing: t.missingCount });
   }
@@ -63,7 +108,29 @@ export function collectionStats(list: StatsSeries[], today: string, top = 5): Co
     const m = u.date.slice(0, 7);
     months.set(m, [...(months.get(m) ?? []), u]);
   }
+  const count = (names: string[]) =>
+    names
+      .map((name) => ({
+        name,
+        count: list.filter((s) => (s.genres ?? []).includes(name) || (s.tags ?? []).includes(name)).length,
+      }))
+      .filter((c) => c.count > 0)
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  const topics = count([...GENRES, ...THEMES]);
+  const read = readable - unread;
   return {
+    released,
+    completionPercent: released ? Math.round((owned / released) * 100) : 0,
+    shelfMix: mix,
+    read,
+    readPercent: readable ? Math.round((read / readable) * 100) : 0,
+    fullyRead,
+    topGenres: topics.slice(0, top),
+    audiences: count(AUDIENCES),
+    biggest: big.sort((a, b) => b.owned - a.owned || a.title.localeCompare(b.title)).slice(0, top),
+    shelfMetres: Math.round((owned * CM_PER_VOLUME) / 10) / 10,
+    genreVariety: topics.length,
+    longestRun: big.reduce((m, b) => Math.max(m, b.owned), 0),
     series: list.length,
     owned,
     missing,

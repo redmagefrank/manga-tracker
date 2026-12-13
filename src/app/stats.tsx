@@ -2,15 +2,17 @@ import { Link } from 'expo-router';
 import { useMemo } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 
-import { toVolumeInputs } from '@/components/series-card';
+import { READING_ORANGE } from '@/components/series-card';
 import { Card, ErrorText, Screen, T } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { shortDate, todayIso } from '@/lib/collection';
-import { collectionStats, monthName, type SeriesCount } from '@/lib/stats';
+import { shortDate } from '@/lib/collection';
+import { milestoneCount, milestones, type Milestone } from '@/lib/milestones';
+import { libraryStats } from '@/lib/library-stats';
+import { monthName, type NameCount, type SeriesCount } from '@/lib/stats';
 import { useLibrary } from '@/lib/use-library';
 
-function Tile({ value, label }: { value: string | number; label: string }) {
+function Tile({ value, label, sub }: { value: string | number; label: string; sub?: string }) {
   return (
     <Card style={{ flexGrow: 1, flexBasis: 140, alignItems: 'center' }}>
       <T size={28} weight="700">
@@ -19,7 +21,155 @@ function Tile({ value, label }: { value: string | number; label: string }) {
       <T size={13} secondary>
         {label}
       </T>
+      {sub ? (
+        <T size={11} secondary style={{ textAlign: 'center' }}>
+          {sub}
+        </T>
+      ) : null}
     </Card>
+  );
+}
+
+function Bar({ pct, color, height = 10 }: { pct: number; color: string; height?: number }) {
+  const theme = useTheme();
+  return (
+    <View
+      style={{
+        height: scale(height),
+        borderRadius: scale(height) / 2,
+        overflow: 'hidden',
+        backgroundColor: theme.backgroundSelected,
+      }}
+    >
+      <View style={{ width: `${Math.min(100, Math.max(0, pct))}%`, height: '100%', backgroundColor: color }} />
+    </View>
+  );
+}
+
+/** One bar split into the shelf states, with a legend underneath. */
+function ShelfMixCard({ mix }: { mix: { label: string; count: number; color: string }[] }) {
+  const theme = useTheme();
+  const total = mix.reduce((n, m) => n + m.count, 0) || 1;
+  return (
+    <Card>
+      <T weight="600">Where your series stand</T>
+      <View
+        style={{
+          flexDirection: 'row',
+          height: scale(14),
+          borderRadius: scale(7),
+          overflow: 'hidden',
+          backgroundColor: theme.backgroundSelected,
+        }}
+      >
+        {mix
+          .filter((m) => m.count)
+          .map((m) => (
+            <View key={m.label} style={{ flex: m.count / total, backgroundColor: m.color }} />
+          ))}
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: Spacing.three, rowGap: Spacing.one }}>
+        {mix.map((m) => (
+          <View key={m.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: m.color }} />
+            <T size={13}>
+              {m.label} <T weight="700">{m.count}</T>
+            </T>
+          </View>
+        ))}
+      </View>
+    </Card>
+  );
+}
+
+function CountBars({ title, rows, color, note }: { title: string; rows: NameCount[]; color: string; note?: string }) {
+  const max = rows[0]?.count ?? 1;
+  return (
+    <Card style={{ flexGrow: 1, flexBasis: 280 }}>
+      <T weight="600">{title}</T>
+      {rows.length ? (
+        rows.map((r) => (
+          <View key={r.name} style={{ gap: 3 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <T size={14}>{r.name}</T>
+              <T size={14} secondary>
+                {r.count} series
+              </T>
+            </View>
+            <Bar pct={(r.count / max) * 100} color={color} height={6} />
+          </View>
+        ))
+      ) : (
+        <T size={14} secondary>
+          Genres fill in as you open My Manga.
+        </T>
+      )}
+      {note ? (
+        <T size={12} secondary>
+          {note}
+        </T>
+      ) : null}
+    </Card>
+  );
+}
+
+function Badge({ m }: { m: Milestone }) {
+  const theme = useTheme();
+  const earned = m.level > 0;
+  const done = m.next === null;
+  const pct = m.next ? (m.value / m.next) * 100 : 100;
+  return (
+    <View
+      style={{
+        flexGrow: 1,
+        flexBasis: '45%',
+        borderRadius: 12,
+        padding: Spacing.two,
+        gap: 4,
+        borderWidth: 1.5,
+        borderColor: done ? theme.owned : earned ? '#F59E0B' : theme.border,
+        backgroundColor: earned ? theme.background : 'transparent',
+        opacity: earned ? 1 : 0.75,
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <T size={20} style={{ opacity: earned ? 1 : 0.4 }}>
+          {m.icon}
+        </T>
+        <View style={{ flexShrink: 1 }}>
+          <T size={14} weight="700">
+            {m.title}
+          </T>
+          <T size={11} secondary>
+            {done ? 'All tiers earned' : earned ? `Tier ${m.level} of ${m.tiers}` : 'Not earned yet'}
+          </T>
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 3 }}>
+        {Array.from({ length: m.tiers }, (_, i) => (
+          <View
+            key={i}
+            style={{
+              flex: 1,
+              height: 4,
+              borderRadius: 2,
+              backgroundColor: i < m.level ? (done ? theme.owned : '#F59E0B') : theme.backgroundSelected,
+            }}
+          />
+        ))}
+      </View>
+      <T size={12} secondary>
+        {done ? m.goal : `Next: ${m.goal}`}
+      </T>
+      {!done ? (
+        <>
+          <Bar pct={pct} color={READING_ORANGE} height={5} />
+          <T size={11} secondary>
+            {m.value} / {m.next}
+          </T>
+        </>
+      ) : null}
+    </View>
   );
 }
 
@@ -52,17 +202,9 @@ function SeriesList({ title, rows, empty }: { title: string; rows: SeriesCount[]
 
 /** Collection stats: totals, the unread backlog, nearly complete series and upcoming releases. */
 export default function Stats() {
+  const theme = useTheme();
   const { library, error } = useLibrary();
-  const stats = useMemo(
-    () =>
-      library
-        ? collectionStats(
-            library.map((e) => ({ id: e.series_id, title: e.series.title_display, volumes: toVolumeInputs(e) })),
-            todayIso(),
-          )
-        : null,
-    [library],
-  );
+  const stats = useMemo(() => (library ? libraryStats(library) : null), [library]);
 
   return (
     <Screen>
@@ -70,21 +212,95 @@ export default function Stats() {
       {!stats && !error ? <ActivityIndicator /> : null}
       {stats ? (
         <>
+          <Card>
+            <T weight="600">Collection completion</T>
+            <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: Spacing.two }}>
+              <T size={40} weight="700" color={theme.owned}>
+                {stats.completionPercent}%
+              </T>
+              <T size={14} secondary style={{ flexShrink: 1 }}>
+                of released volumes owned ({stats.owned} of {stats.released})
+              </T>
+            </View>
+            <Bar pct={stats.completionPercent} color={theme.owned} />
+          </Card>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
             <Tile value={stats.series} label="Series" />
             <Tile value={stats.owned} label="Volumes owned" />
             <Tile value={stats.missing} label="Missing" />
-            <Tile value={stats.preordered} label="Pre-ordered" />
+            <Tile
+              value={`${stats.shelfMetres} m`}
+              label="Of shelf"
+              sub={`about ${Math.max(1, Math.round(stats.shelfMetres / 0.8))} bookcase shelves`}
+            />
+          </View>
+          <ShelfMixCard
+            mix={[
+              { label: 'Complete', count: stats.shelfMix.complete, color: '#15803D' },
+              { label: 'Caught up', count: stats.shelfMix.caughtUp, color: '#2563EB' },
+              { label: 'On hiatus', count: stats.shelfMix.hiatus, color: '#7C3AED' },
+              { label: 'Missing volumes', count: stats.shelfMix.missing, color: theme.missing },
+            ]}
+          />
+          <Card>
+            <T weight="600">Reading</T>
+            <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: Spacing.two }}>
+              <T size={28} weight="700" color={READING_ORANGE}>
+                {stats.readPercent}%
+              </T>
+              <T size={14} secondary style={{ flexShrink: 1 }}>
+                of your volumes read ({stats.read} of {stats.readable})
+              </T>
+            </View>
+            <Bar pct={stats.readPercent} color={READING_ORANGE} />
+            <T size={13} secondary>
+              {stats.readable === 0
+                ? 'No volumes owned yet.'
+                : `${stats.unread === 0 ? 'Nothing unread' : `${stats.unread} unread`} · ${stats.fullyRead} ${stats.fullyRead === 1 ? 'series' : 'series'} fully read`}
+            </T>
+          </Card>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
+            <CountBars
+              title="Top genres and themes"
+              rows={stats.topGenres}
+              color="#2563EB"
+              note={
+                stats.audiences.length
+                  ? `Audience: ${stats.audiences.map((a) => `${a.name} ${a.count}`).join(' · ')}`
+                  : undefined
+              }
+            />
+            <Card style={{ flexGrow: 1, flexBasis: 280 }}>
+              <T weight="600">Biggest series</T>
+              {stats.biggest.map((b) => (
+                <Link key={b.id} href={{ pathname: '/series/[id]', params: { id: b.id } }} asChild>
+                  <Pressable style={{ flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.two }}>
+                    <T size={14} numberOfLines={1} style={{ flexShrink: 1 }}>
+                      {b.title}
+                    </T>
+                    <T size={14} secondary style={{ flexShrink: 0 }}>
+                      {b.owned} {b.owned === 1 ? 'volume' : 'volumes'}
+                    </T>
+                  </Pressable>
+                </Link>
+              ))}
+            </Card>
           </View>
           <Card>
-            <T weight="600">Reading backlog</T>
-            <T size={14} secondary>
-              {stats.owned === 0
-                ? 'No volumes owned yet.'
-                : stats.unread === 0
-                  ? 'You have read every volume you own.'
-                  : `${stats.unread} of your ${stats.readable} volumes are unread (${stats.unreadPercent}%).`}
-            </T>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
+              <T weight="600">Milestones</T>
+              <T size={13} secondary>
+                {(() => {
+                  const c = milestoneCount(milestones(stats));
+                  return `${c.earned} of ${c.total} tiers earned`;
+                })()}
+              </T>
+            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
+              {milestones(stats).map((m) => (
+                <Badge key={m.key} m={m} />
+              ))}
+            </View>
           </Card>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
             <SeriesList title="Closest to complete" rows={stats.closest} empty="Nothing missing." />

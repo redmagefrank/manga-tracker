@@ -5,6 +5,11 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"stats and milestones"**: Collection stats gains collection completion, where your
+  series stand (Complete, Caught up, On hiatus, Missing volumes), reading completion, top
+  genres and themes with the audience split, biggest series, shelf length and milestone
+  badges with tiers; a banner on My Manga announces each newly earned tier. The Pre-ordered
+  tile is gone.
 - **"share wishlist"**: Share my wishlist on the Wishlist page sends a text list through the
   phone's share menu: the series you want to start (with notes) and the volumes missing from
   series you collect.

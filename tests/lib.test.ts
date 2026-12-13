@@ -8,7 +8,14 @@ import {
   totalsLine,
   type VolumeInput,
 } from '../src/lib/collection.ts';
-import { buildTitleEntries, kanaToRomaji, normalizeTitle, likeFragment, rankByQuery, titleKeys } from '../src/lib/titles.ts';
+import {
+  buildTitleEntries,
+  kanaToRomaji,
+  normalizeTitle,
+  likeFragment,
+  rankByQuery,
+  titleKeys,
+} from '../src/lib/titles.ts';
 
 test('kana romanizes with Hepburn, sokuon and long vowel marks', () => {
   assert.equal(kanaToRomaji('ちょっと'), 'chotto');
@@ -1234,4 +1241,22 @@ test('reading progress counts only volumes owned as themselves, not via a separa
   assert.equal(t.ownedReadCount, 1);
   assert.equal(t.allRead, false);
   assert.equal(t.nextToRead, 2);
+});
+
+test('milestones: tiers reached and the next target', async () => {
+  const { milestones, milestoneCount } = await import('../src/lib/milestones.ts');
+  const stats = {
+    owned: 121,
+    series: 7,
+    read: 102,
+    fullyRead: 2,
+    genreVariety: 15,
+    longestRun: 27,
+    shelfMetres: 2.2,
+    shelfMix: { complete: 1, caughtUp: 2, hiatus: 0, missing: 4 },
+  } as unknown as import('../src/lib/stats.ts').CollectionStats;
+  const list = milestones(stats);
+  const collector = list.find((m) => m.key === 'volumes')!;
+  assert.deepEqual([collector.level, collector.next, collector.goal], [3, 250, 'Own 250 volumes']);
+  assert.deepEqual(milestoneCount(list), { earned: 13, total: 37 });
 });

@@ -15,6 +15,7 @@ import { userVolume, wishlistCount, type LibraryEntry } from '@/lib/data';
 import { usePushNotifications } from '@/lib/push';
 import { normalizeTitle } from '@/lib/titles';
 import { useLibrary } from '@/lib/use-library';
+import { MilestoneBanner } from '@/components/milestone-banner';
 
 type Filter = 'all' | 'missing' | 'caught-up' | 'complete';
 type Sort = 'recent' | 'added' | 'title' | 'missing' | 'fewest' | 'next' | 'volumes';
@@ -181,6 +182,7 @@ export default function Library() {
         }}
         ListHeaderComponent={
           <View style={{ gap: pad, marginBottom: pad }}>
+            <MilestoneBanner library={library} />
             <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
               <View style={{ flexGrow: 1 }}>
                 <Button label="Add a series" onPress={() => router.push('/search')} />
