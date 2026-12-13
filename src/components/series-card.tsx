@@ -6,7 +6,7 @@ import { SeriesCover } from '@/components/series-cover';
 import { T } from '@/components/ui';
 import { scale } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { formatDate, shelfBadge, seriesTotals, todayIso, totalsLine } from '@/lib/collection';
+import { formatDate, readingLine, shelfBadge, seriesTotals, todayIso, totalsLine } from '@/lib/collection';
 import { seriesCoverSources } from '@/lib/covers';
 import { userVolume, type LibraryEntry } from '@/lib/data';
 
@@ -36,6 +36,8 @@ export const SeriesCard = memo(function SeriesCard({
   const totals = seriesTotals(toVolumeInputs(entry), todayIso());
   const covers = seriesCoverSources(entry.series, entry.volumes);
   const shelf = shelfBadge(entry.series.status, totals);
+  const reading = readingLine(totals);
+  const allRead = totals.ownedCount > 0 && totals.ownedReadCount === totals.ownedCount;
 
   return (
     <View style={{ width }}>
@@ -77,6 +79,20 @@ export const SeriesCard = memo(function SeriesCard({
                 </T>
               </View>
             ) : null}
+            {totals.ownedCount ? (
+              <View
+                accessibilityLabel={reading ?? undefined}
+                style={[styles.readTrack, { backgroundColor: 'rgba(0,0,0,0.35)' }]}
+              >
+                <View
+                  style={{
+                    width: `${Math.round((totals.ownedReadCount / totals.ownedCount) * 100)}%`,
+                    height: '100%',
+                    backgroundColor: allRead ? '#16A34A' : theme.accent,
+                  }}
+                />
+              </View>
+            ) : null}
           </View>
           <T size={14} weight="600" numberOfLines={2} style={{ marginTop: 6 }}>
             {entry.series.title_display}
@@ -88,6 +104,15 @@ export const SeriesCard = memo(function SeriesCard({
                 : 'No upcoming volume known'
               : totalsLine(totals, shelf === 'complete')}
           </T>
+          {reading ? (
+            <T size={12} numberOfLines={1} color={allRead ? '#16A34A' : theme.textSecondary}>
+              {allRead
+                ? 'All read ✓'
+                : totals.nextToRead != null && totals.ownedReadCount > 0
+                  ? `${reading} · next ${totals.nextToRead}`
+                  : reading}
+            </T>
+          ) : null}
         </Pressable>
       </Link>
     </View>
@@ -101,6 +126,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     justifyContent: 'flex-end',
   },
+  readTrack: { position: 'absolute', left: 0, right: 0, bottom: 0, height: scale(5) },
   badge: {
     position: 'absolute',
     top: scale(6),

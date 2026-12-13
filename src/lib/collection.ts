@@ -39,6 +39,10 @@ export type SeriesTotals = {
   missingCount: number;
   gapCount: number;
   readCount: number;
+  /** Owned, released volumes marked read (the reading bar: ownedReadCount of ownedCount). */
+  ownedReadCount: number;
+  /** The volume after the highest one read (or the first), when it is out and not read yet. */
+  nextToRead: number | null;
   latestReleased: number | null;
   nextVolume: { number: number; releaseDate: string | null } | null;
   /** "vol." or "omnibus": what the numbers in the totals count. */
@@ -117,6 +121,19 @@ export function classifyVolumes(volumes: VolumeInput[], today: string): VolumeVi
     });
 }
 
+function nextToRead(released: { number: number; read: boolean }[]): number | null {
+  const highestRead = released.reduce((max, v) => (v.read && v.number > max ? v.number : max), -Infinity);
+  return released.find((v) => v.number > highestRead && !v.read)?.number ?? null;
+}
+
+/** "Read 7 of 12", "All read" or "Not started" for the owned volumes; null when none are owned. */
+export function readingLine(t: SeriesTotals): string | null {
+  if (!t.ownedCount) return null;
+  if (t.ownedReadCount === t.ownedCount) return 'All read';
+  if (t.ownedReadCount === 0 && t.readCount === 0) return 'Not started';
+  return `Read ${t.ownedReadCount} of ${t.ownedCount}`;
+}
+
 export function seriesTotals(volumes: VolumeInput[], today: string): SeriesTotals {
   const views = classifyVolumes(volumes, today).filter((v) => v.unit);
   const released = views.filter((v) => v.released);
@@ -129,6 +146,8 @@ export function seriesTotals(volumes: VolumeInput[], today: string): SeriesTotal
     missingCount: views.filter((v) => v.state === 'missing' || v.state === 'missing-gap').length,
     gapCount: views.filter((v) => v.state === 'missing-gap').length,
     readCount: views.filter((v) => v.read).length,
+    ownedReadCount: released.filter((v) => v.state === 'owned' && v.read).length,
+    nextToRead: nextToRead(released),
     latestReleased: released.length ? released[released.length - 1].number : null,
     nextVolume: next ? { number: next.number, releaseDate: next.releaseDate ?? null } : null,
     // A main omnibus line that is the shelf unit is numbered like volumes ("Vol. 2").

@@ -10,7 +10,7 @@ import { Button, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 
 // Bumped with app changes worth confirming on the phone (shown in the version line).
-const CODE_VERSION = 'clean titles';
+const CODE_VERSION = 'reading progress';
 
 function when(d: Date | null) {
   return d ? d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';

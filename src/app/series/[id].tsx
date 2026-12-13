@@ -7,6 +7,7 @@ import { SeriesCover } from '@/components/series-cover';
 import { toVolumeInputs } from '@/components/series-card';
 import { CoverFix, type CoverFixTarget } from '@/components/cover-fix';
 import { LookupSettings } from '@/components/lookup-settings';
+import { ReadingCard } from '@/components/reading-card';
 import { GridLegend, VolumeGrid, type GridVolume } from '@/components/volume-grid';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -248,6 +249,34 @@ export default function SeriesScreen() {
     saveQueue.current.set(volumeId, next);
   };
 
+  /** "Read up to…": the released main-shelf volumes up to `upTo` become read, the rest unread. */
+  const readUpTo = (upTo: number) => {
+    const changes = grid
+      .filter((g) => g.state !== 'upcoming' && g.read !== g.number <= upTo)
+      .map((g) => detail.volumes.find((v) => v.id === g.id))
+      .filter((v): v is NonNullable<typeof v> => Boolean(v));
+    if (!changes.length) return;
+    const ids = new Set(changes.map((v) => v.id));
+    setDetail((d) =>
+      d
+        ? {
+            ...d,
+            volumes: d.volumes.map((v) =>
+              ids.has(v.id) ? { ...v, user_volumes: [{ ...userVolume(v), read: !userVolume(v).read }] } : v,
+            ),
+          }
+        : d,
+    );
+    const toRead = changes.filter((v) => !userVolume(v).read);
+    const toUnread = changes.filter((v) => userVolume(v).read);
+    Promise.all([setVolumeFlags(toRead, { read: true }), setVolumeFlags(toUnread, { read: false })]).catch(
+      async (e) => {
+        setError(e instanceof Error ? e.message : String(e));
+        await reload();
+      },
+    );
+  };
+
   return (
     <Screen>
       <Stack.Screen options={{ title: series.title_display }} />
@@ -339,6 +368,17 @@ export default function SeriesScreen() {
               </T>
             </View>
           </Card>
+
+          {!follow.wishlist ? (
+            <ReadingCard
+              totals={totals}
+              units={grid
+                .filter((g) => g.state !== 'upcoming')
+                .map((g) => ({ id: g.id, number: g.number, read: g.read, owned: g.state === 'owned' }))}
+              onFinished={(u) => flip(u.id, 'read')}
+              onReadUpTo={readUpTo}
+            />
+          ) : null}
 
           {/* Physical collection */}
           <Card>

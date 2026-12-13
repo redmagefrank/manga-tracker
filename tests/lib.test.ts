@@ -1188,3 +1188,35 @@ test('genre filter: any of the audiences, and any of the genres or themes', asyn
   assert.equal(matchesGenres(shounenIsekai, ['Seinen', 'Shounen'], ['Isekai']), true);
   assert.equal(matchesGenres(seinenAction, [], []), true);
 });
+
+import { numberRanges, wishlistText } from '../src/lib/share-text.ts';
+
+test('wishlist share text: ranges, notes and missing volumes', () => {
+  assert.equal(numberRanges([7, 1, 2, 3, 5, 8]), '1–3, 5, 7–8');
+  assert.equal(numberRanges([4]), '4');
+  const text = wishlistText(
+    [
+      { title: 'Chainsaw Man', note: 'Viz editions', releasedCount: 21 },
+      { title: 'Dandadan', note: '  ', releasedCount: 0 },
+    ],
+    [
+      { title: 'My Hero Academia', numbers: [13, 14, 15, 20], word: 'Vol.' },
+      { title: 'Berserk', numbers: [3], word: 'Omnibus' },
+    ],
+  );
+  assert.equal(
+    text,
+    [
+      '📚 My manga wishlist',
+      '',
+      'Series I want to start:',
+      '• Chainsaw Man (21 volumes out, start at Vol. 1)',
+      '   Note: Viz editions',
+      '• Dandadan',
+      '',
+      'Missing from series I collect:',
+      '• My Hero Academia: Vols. 13–15, 20',
+      '• Berserk: Omnibus 3',
+    ].join('\n'),
+  );
+});

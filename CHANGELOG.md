@@ -5,6 +5,11 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"reading progress"**: a Reading card on each series page shows how many owned volumes
+  you've read, with a one-tap "Finished Vol. N" and "Read up to…" (tap the last volume you've
+  read to mark everything before it). Series cards on My Manga get a thin reading bar and a
+  "Read 7 of 12 · next 8" line.
+- **"clean titles"**: Add a series shows only the English title with the romaji underneath.
 - **"genre picks"**: genres and tags now fill in from AniList the first time My Manga or
   the Wishlist opens (they were waiting on the server's slow backfill, so the genre filter
   found nothing). Several audiences, genres and themes can be picked at once: a series shows
