@@ -1,0 +1,67 @@
+# Changelog
+
+What changed in Manga Tracker, newest first. The label in quotes is what the app's
+version line (☰ menu) shows once that change has reached your phone.
+
+## December 13, 2026
+
+- **"missing page search"**: the Missing volumes page lists series A to Z and has a title search.
+- **"complete card text"**: on My Manga, Complete series show only "Owned N of N" under the cover.
+- **"edition subtitles"**: series with long titles find their volumes, for example
+  Twisted-Wonderland: The Manga - Anthology. Volume numbers that live only in an edition's
+  subtitle are now read. Brand words in front (Disney, Marvel) are ignored. Words like
+  "Anthology" no longer drop a series' own books.
+- **"caught up filter"**: My Manga can be filtered by Caught up and Complete, and the Reading
+  filter is gone. Finished series show Complete, not Caught up. This fixed Pretty Guardian
+  Sailor Moon.
+- **"caught up badge"**: the shelf badge splits in two. Complete means a finished series you
+  own in full. Caught up means you own every volume out so far and more are coming.
+- **"complete badge"**: there's a badge for owning every volume. Misspelt titles are found
+  (Rosen Maiden finds Rozen Maiden). Volume numbers like "09" are searched too.
+- **"counts fix"**: the missing counts on My Manga covers match the series page. Large
+  libraries had been read only up to their first 1,000 volumes.
+- **"signup link"**: sign-up sends a confirmation link that opens an "Account confirmed" page
+  in the app. The emailed code is only for Forgot password.
+- Added the future ideas list (ROADMAP.md): admin stats, UI tweaks, low-priority monetization.
+
+## December 12, 2026
+
+- **"signup code"**: sign-up says when an email already has an account.
+- Added a script to send sign-in and alert emails from your own domain.
+- **"health 1"**: added a weekly health check for every series, a "Needs attention" list, and
+  a Report a problem button. Saved test cases cover past problem series. Every change now
+  ships to the app automatically.
+- **"search 3"**: one-book series (Dr. STONE Reboot: Byakuya) and series with common-word
+  names (Model) are found. "Cover Coming Soon" pictures are skipped. Lowercase names are tidied.
+- **"search 2"**: there's one clean search list with proper titles and pictures.
+- **"search 1"**: search finds built-in English editions and series AniList doesn't have.
+- The background job uses MangaUpdates for other names and English volume counts.
+- **"menu 2"**: a series added by name can take a list of volume ISBNs.
+- **"menu 1"**: sign out, app updates and notifications moved into the ☰ menu.
+- **"covers 12"**: an edition of a series printed more than once (such as Sailor Moon) is
+  tracked as its own series.
+- **"covers 11"**: series kept in a related list are found. Series can be added by name. The
+  app says when a source is limited.
+- **"covers 10"**: the add-series suggestions scroll on phones.
+- Series printed two volumes to a book are detected from Wikipedia.
+- **"covers 9"**: volume lookups keep working when Google Books hits its daily limit.
+- **"covers 8"**: sign out only signs out this device.
+- **"covers 7"**: covers are checked and fixed automatically.
+- **"covers 6"**: saved covers reload fresh on every device.
+- **"covers 5"**: long-press a cover to see where it came from. The version line shows a code label.
+- Added a cover inspector. Grey "no image" covers are rejected. Missing ISBNs are looked up
+  one volume at a time.
+
+## December 11, 2026
+
+- Fixed missing covers across the library. 2-in-1 books are labelled like the publisher's.
+  Singles with no data borrow their omnibus's cover.
+- Every volume's cover is saved and checked, and phones and the web load it first.
+- Added Forgot password by emailed code and over-the-air updates for the Android app.
+- Added the Android app, with phone notifications for new volumes.
+- Added email alerts for new English volumes, with a test digest.
+- Volumes come from Wikipedia volume lists, Open Library and Google Books. Omnibus, deluxe and
+  other collected editions are tracked as their own lines. Other spellings of a name are searched.
+- Added type-ahead search, one-tap volume toggles and cover thumbnails, plus a larger layout
+  on the web.
+- First version: track the series you collect and the volumes you own.
