@@ -6,6 +6,7 @@ import { displayTitle } from './anilist';
 import { buildTitleEntries, titleKeys } from './titles';
 import { withCombinedBooks } from './combined-books';
 import { supabase } from './supabase';
+import { stillProblems } from '@shared/health.ts';
 import { titleCase } from '@shared/volume-parse.ts';
 
 export type Series = {
@@ -72,15 +73,16 @@ export type Volume = {
   covers_to: number | null;
   /** The cover copied into Supabase Storage by the alert job (null until it has run). */
   cover_path?: string | null;
+  cover_checked_at?: string | null;
   user_volumes: UserVolume[];
 };
 
 export type LibraryEntry = UserSeries & { series: Series; volumes: Volume[] };
 
 const VOLUME_COLUMNS =
-  'id, series_id, number, edition, isbn, release_date, date_approximate, cover_url, source, first_chapter, last_chapter, covers_from, covers_to, cover_path, user_volumes(owned, read, wishlist, preordered)';
+  'id, series_id, number, edition, isbn, release_date, date_approximate, cover_url, source, first_chapter, last_chapter, covers_from, covers_to, cover_path, cover_checked_at, user_volumes(owned, read, wishlist, preordered)';
 // Before the cover and omnibus migrations have been run, those columns don't exist yet.
-const VOLUME_COLUMNS_V2 = VOLUME_COLUMNS.replace(', cover_path', '');
+const VOLUME_COLUMNS_V2 = VOLUME_COLUMNS.replace(', cover_path, cover_checked_at', '');
 const VOLUME_COLUMNS_V1 = VOLUME_COLUMNS_V2.replace(', covers_from, covers_to', '');
 
 /** Loads volumes, still working on a database without the newer columns. */
@@ -385,13 +387,44 @@ export async function loadLibrary(): Promise<LibraryEntry[]> {
     if (page.length < VOLUME_PAGE) break;
   }
 
-  return follows.map((f) => ({
-    ...f,
-    volumes: withCombinedBooks(
+  return follows.map((f) => {
+    const own = withCombinedBooks(
       f.series.anilist_id,
       withoutHollowSingles(volumes.filter((v) => v.series_id === f.series_id)),
-    ),
-  }));
+    );
+    return { ...f, series: withCurrentProblems(f.series, own), volumes: own };
+  });
+}
+
+/**
+ * Drops warnings from the weekly health check whose cause has since been fixed (a book or
+ * cover found, a fix shipped), and saves the shorter list, so they clear right away.
+ */
+function withCurrentProblems(series: Series, volumes: Volume[]): Series {
+  const stored = series.health_problems ?? [];
+  if (!stored.length) return series;
+  const today = new Date().toISOString().slice(0, 10);
+  const current = stillProblems(stored, {
+    today,
+    volumes: volumes.map((v) => ({
+      number: v.number,
+      edition: v.edition,
+      isbn: v.isbn,
+      source: v.source,
+      release_date: v.release_date,
+      cover_path: v.cover_path ?? null,
+      cover_checked_at: v.cover_checked_at ?? null,
+      covers_from: v.covers_from,
+      covers_to: v.covers_to,
+    })),
+  });
+  if (current.join('\n') === stored.join('\n')) return series;
+  void supabase
+    .from('series')
+    .update({ health_problems: current })
+    .eq('id', series.id)
+    .then(() => undefined);
+  return { ...series, health_problems: current };
 }
 
 export type SeriesDetail = { series: Series; follow: UserSeries | null; volumes: Volume[]; titles: string[] };
@@ -409,13 +442,14 @@ export async function loadSeries(seriesId: string): Promise<SeriesDetail> {
     selectVolumes((c) => supabase.from('volumes').select(c).eq('series_id', seriesId).order('number')),
     supabase.from('series_titles').select('title').eq('series_id', seriesId),
   ]);
+  const own = withCombinedBooks(
+    (check(series) as Series).anilist_id,
+    withoutHollowSingles(check(volumes) as unknown as Volume[]),
+  );
   return {
-    series: check(series) as Series,
+    series: withCurrentProblems(check(series) as Series, own),
     follow: check(follow) as UserSeries | null,
-    volumes: withCombinedBooks(
-      (check(series) as Series).anilist_id,
-      withoutHollowSingles(check(volumes) as unknown as Volume[]),
-    ),
+    volumes: own,
     titles: [...new Set((check(titles) as { title: string }[]).map((t) => t.title))],
   };
 }

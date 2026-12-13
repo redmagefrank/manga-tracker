@@ -73,3 +73,24 @@ export function volumeList(numbers: number[]): string {
   }
   return `vol. ${parts.slice(0, 6).join(', ')}${parts.length > 6 ? '…' : ''}`;
 }
+
+/**
+ * The stored problems that the series' volumes still show now. Used when the app loads a
+ * series, so a warning goes away as soon as its cause is fixed, not at the next weekly check.
+ * Never adds a problem the check didn't report.
+ */
+export function stillProblems(stored: string[], input: HealthInput): string[] {
+  if (!stored.length) return stored;
+  const now = healthProblems(input);
+  const kind = (p: string) => p.replace(/ for .*$/, '');
+  const highest = Math.max(
+    0,
+    ...input.volumes.filter((v) => v.edition === 'standard' && (v.isbn || v.source === 'manual')).map((v) => v.number),
+  );
+  return stored.flatMap((p) => {
+    const count = p.match(/^MangaUpdates lists (\d+)/);
+    if (count) return highest < Number(count[1]) ? [p] : [];
+    const fresh = now.find((n) => kind(n) === kind(p));
+    return fresh ? [fresh] : [];
+  });
+}

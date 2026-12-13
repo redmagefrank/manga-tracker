@@ -5,6 +5,8 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"warnings clear live"**: a "Needs attention" warning disappears as soon as its cause is
+  fixed (a book or cover found, a fix shipped). It no longer waits for the weekly check.
 - Filled in Tokyo Aliens 9 and 11, which the free catalogues don't list yet. Their covers
   follow from the ISBNs.
 - **"air gear 15-17 v2"** (the first try, "air gear 15-17", still showed it with the omnibus editions): Air Gear's 3-in-1 book shows as one entry, "Vol. 15–17", between

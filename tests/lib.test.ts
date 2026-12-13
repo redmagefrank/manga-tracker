@@ -1026,3 +1026,29 @@ test('Air Gear 15/16/17: one book among the singles, in place of vols. 15-17', a
   // Any other series is left alone.
   assert.equal(withCombinedBooks(1, [v(15), v(1, 'omnibus', 15, 17)]).length, 2);
 });
+
+test('a fixed problem stops being shown right away', async () => {
+  const { stillProblems } = await import('../supabase/functions/_shared/health.ts');
+  const v = (number: number, isbn: string | null, extra: Record<string, unknown> = {}) => ({
+    number,
+    edition: 'standard',
+    isbn,
+    source: isbn ? 'imported' : 'inferred',
+    release_date: '2020-01-01',
+    cover_path: 'x.jpg',
+    cover_checked_at: '2026-01-01',
+    ...extra,
+  });
+  const stored = [
+    'No book found for vol. 9, 11',
+    'No cover found for vol. 3',
+    'MangaUpdates lists 12 English volumes; books found up to vol. 10',
+  ];
+  // Vol. 9 found since; 11 still missing; the cover is in; MangaUpdates' 12 still not reached.
+  const now = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    .map((n) => v(n, `97810000000${n}`))
+    .concat([v(11, null), v(12, '978100000012')]);
+  assert.deepEqual(stillProblems(stored, { volumes: now, today: '2026-12-13' }), ['No book found for vol. 11']);
+  // Nothing stored stays nothing, even if the volumes look wrong.
+  assert.deepEqual(stillProblems([], { volumes: [v(1, null)], today: '2026-12-13' }), []);
+});
