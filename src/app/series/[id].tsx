@@ -293,11 +293,24 @@ export default function SeriesScreen() {
               <T size={14} secondary>
                 It isn&apos;t counted in My Manga, Missing volumes or your stats until you start collecting.
               </T>
-              <Button
-                label="Start collecting"
-                busy={busy === 'start'}
-                onPress={() => run('start', () => startCollecting(series.id))}
-              />
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
+                <Button
+                  label="Start collecting"
+                  busy={busy === 'start'}
+                  onPress={() => run('start', () => startCollecting(series.id))}
+                />
+                <Button
+                  label="★ Remove from wishlist"
+                  kind="secondary"
+                  busy={busy === 'unwish'}
+                  onPress={() =>
+                    run('unwish', async () => {
+                      await removeFromLibrary(series.id);
+                      router.back();
+                    })
+                  }
+                />
+              </View>
             </Card>
           ) : null}
           {/* Status */}

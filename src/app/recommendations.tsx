@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, Pressable, View } from 'react-native';
 
 import { FilterButton } from '@/components/filter-sheet';
 import { Button, Card, ErrorText, Screen, T } from '@/components/ui';
@@ -9,7 +9,7 @@ import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { displayTitle, recommendationsFor } from '@/lib/anilist';
 import { matchesStatus, publicationStatus, STATUS_FILTERS, type StatusFilter } from '@/lib/collection';
-import { addSeriesFromAniList, knownEnglishVolumes, loadLibrary, loadWishlist } from '@/lib/data';
+import { addSeriesFromAniList, knownEnglishVolumes, loadLibrary, loadWishlist, removeFromLibrary } from '@/lib/data';
 import { becauseLine, recommend, topGenres, type Recommendation } from '@/lib/recommend';
 import { loadSettings } from '@/lib/settings';
 
@@ -42,8 +42,9 @@ export default function Recommendations() {
   const [genres, setGenres] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState<number | null>(null);
-  // Series put on the wishlist from this page (they stay listed, marked, until the next visit).
+  // Series put on the wishlist from this page: taken off the list, with an Undo for the last one.
   const [wished, setWished] = useState<Set<number>>(new Set());
+  const [lastWished, setLastWished] = useState<{ id: number; seriesId: string; title: string } | null>(null);
   const [english, setEnglish] = useState<Map<number, number>>(new Map());
   const [status, setStatus] = useState<StatusFilter>('any');
   const [genre, setGenre] = useState('any');
@@ -52,7 +53,8 @@ export default function Recommendations() {
   const volumesOf = (r: Recommendation) => r.media.volumes ?? english.get(r.media.id) ?? 0;
   const shown =
     recs
-      ?.filter((r) => matchesStatus(r.media.status, status))
+      ?.filter((r) => !wished.has(r.media.id))
+      .filter((r) => matchesStatus(r.media.status, status))
       .filter((r) => genre === 'any' || (r.media.genres ?? []).includes(genre))
       .sort((a, b) =>
         sort === 'volumes'
@@ -105,8 +107,10 @@ export default function Recommendations() {
     setAdding(r.media.id);
     try {
       const { seriesId } = await addSeriesFromAniList(r.media, { wishlist });
-      if (wishlist) setWished((w) => new Set(w).add(r.media.id));
-      else router.push({ pathname: '/series/[id]', params: { id: seriesId } });
+      if (wishlist) {
+        setWished((w) => new Set(w).add(r.media.id));
+        setLastWished({ id: r.media.id, seriesId, title: displayTitle(r.media) });
+      } else router.push({ pathname: '/series/[id]', params: { id: seriesId } });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -114,9 +118,37 @@ export default function Recommendations() {
     }
   };
 
+  const undoWishlist = async () => {
+    if (!lastWished) return;
+    const { id, seriesId } = lastWished;
+    setLastWished(null);
+    try {
+      await removeFromLibrary(seriesId);
+      setWished((w) => {
+        const next = new Set(w);
+        next.delete(id);
+        return next;
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   return (
     <Screen>
       <ErrorText error={error} />
+      {lastWished ? (
+        <Card style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.three }}>
+          <T size={14} style={{ flex: 1 }}>
+            ★ Added {lastWished.title} to your wishlist.
+          </T>
+          <Pressable onPress={() => void undoWishlist()} accessibilityRole="button" hitSlop={10}>
+            <T size={14} weight="600" color={theme.accent}>
+              Undo
+            </T>
+          </Pressable>
+        </Card>
+      ) : null}
       {!recs && !error ? (
         <View style={{ gap: Spacing.two, alignItems: 'center' }}>
           <ActivityIndicator />
@@ -199,13 +231,7 @@ export default function Recommendations() {
             <T size={13}>{becauseLine(r.because)}</T>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.one }}>
               <Button small label="Add to my library" busy={adding === r.media.id} onPress={() => add(r)} />
-              {wished.has(r.media.id) ? (
-                <T size={14} weight="600" color={theme.owned} style={{ alignSelf: 'center' }}>
-                  ★ On your wishlist
-                </T>
-              ) : (
-                <Button small kind="secondary" label="☆ Wishlist" onPress={() => add(r, true)} />
-              )}
+              <Button small kind="secondary" label="☆ Wishlist" onPress={() => add(r, true)} />
             </View>
           </View>
         </Card>

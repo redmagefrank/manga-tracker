@@ -15,6 +15,7 @@ import {
   addSeriesFromAniList,
   libraryMatches,
   loadWishlist,
+  removeFromLibrary,
   titleIndexMatches,
   type LibraryEntry,
 } from '@/lib/data';
@@ -371,7 +372,21 @@ function ResultCard({
       .catch(() => setWishlist([]));
   }, []);
   const onWishlist = wishlist ? libraryMatches(wishlist, m) : undefined;
-  const [wished, setWished] = useState(false);
+  // The wishlisted series' id while it's on the wishlist (tapping the star again takes it off).
+  const [wished, setWished] = useState<string | null>(null);
+  const wishedId = wished ?? onWishlist?.series_id ?? null;
+  async function unwish() {
+    if (!wishedId) return;
+    setAdding(true);
+    try {
+      await removeFromLibrary(wishedId);
+      setWished(null);
+      setWishlist((w) => (w ?? []).filter((e) => e.series_id !== wishedId));
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    }
+    setAdding(false);
+  }
   const names = [...new Set([m.title.english, m.title.romaji, m.title.native].filter(Boolean) as string[])];
   const [main, ...others] = names;
 
@@ -380,7 +395,7 @@ function ResultCard({
     try {
       const result = await addSeriesFromAniList(m, { wishlist: toWishlist });
       if (toWishlist) {
-        setWished(true);
+        setWished(result.seriesId);
         setAdding(false);
         return;
       }
@@ -431,10 +446,8 @@ function ResultCard({
           ) : (
             <>
               <Button label="Add to my library" small onPress={() => void add()} busy={adding} />
-              {onWishlist || wished ? (
-                <T size={14} weight="600" color={theme.owned} style={{ alignSelf: 'center' }}>
-                  ★ On your wishlist
-                </T>
+              {wishedId ? (
+                <Button label="★ On your wishlist" kind="secondary" small onPress={() => void unwish()} />
               ) : (
                 <Button label="☆ Wishlist" kind="secondary" small onPress={() => void add(true)} />
               )}
