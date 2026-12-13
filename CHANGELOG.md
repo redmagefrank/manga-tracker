@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"air gear 15-17"**: Air Gear's 3-in-1 book shows as one entry, "Vol. 15–17", between
+  Vol. 14 and Vol. 18, instead of three empty volumes plus an Omnibus row. Tapping it marks
+  all three owned. This is a one-off for Air Gear; other series are unchanged.
 - The health check no longer flags volumes printed in English only inside a collected book
   (Air Gear 15-17 came out as one 3-in-1) as "No book found".
 - **"export documents"**: the export's folder picker opens in Documents, because Android

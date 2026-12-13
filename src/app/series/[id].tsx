@@ -32,6 +32,7 @@ import {
   type SeriesDetail,
   type UserVolume,
 } from '@/lib/data';
+import { combinedBooks } from '@/lib/combined-books';
 import { seriesCoverSources, volumeCoverSources } from '@/lib/covers';
 import { needsVolumeSync, syncEnglishVolumes } from '@/lib/volumes';
 
@@ -156,8 +157,15 @@ export default function SeriesScreen() {
   const today = todayIso();
   const follow = detail?.follow ?? null;
 
-  const { grid, editionGrids } = useMemo(() => {
-    if (!detail) return { grid: [] as GridVolume[], editionGrids: [] as { edition: string; volumes: GridVolume[] }[] };
+  const { grid, editionGrids, combinedIds } = useMemo(() => {
+    // Combined book id → its own volume id and those of the volumes inside, flipped together.
+    const combinedIds = new Map<string, string[]>();
+    if (!detail)
+      return {
+        grid: [] as GridVolume[],
+        editionGrids: [] as { edition: string; volumes: GridVolume[] }[],
+        combinedIds,
+      };
     const byKey = new Map(detail.volumes.map((v) => [`${v.number}|${v.edition}`, v]));
     const views = classifyVolumes(toVolumeInputs(detail), today).map((cv): GridVolume & { unit: boolean } => {
       const v = byKey.get(`${cv.number}|${cv.edition}`)!;
@@ -185,10 +193,40 @@ export default function SeriesScreen() {
     });
     // Singles (or the main omnibus line, for omnibus-only series) form the main grid;
     // each other line of collected editions gets its own row.
-    const others = views.filter((v) => !v.unit && isCollected(v.edition));
+    let main = views.filter((v) => v.unit);
+    let others = views.filter((v) => !v.unit && isCollected(v.edition));
+    // One-off books that hold a run of volumes (Air Gear 15/16/17): one entry in the main
+    // grid, in the place of the volumes inside it, and out of the omnibus row.
+    for (const { from, to } of combinedBooks(detail.series.anilist_id)) {
+      const book = others.find((v) => {
+        const cv = byKey.get(`${v.number}|${v.edition}`);
+        return cv?.covers_from === from && cv?.covers_to === to;
+      });
+      const inside = main.filter((v) => v.edition === 'standard' && v.number >= from && v.number <= to);
+      if (!book || !inside.length) continue;
+      const first = inside[0];
+      const entry = {
+        ...book,
+        label: `Vol. ${from}–${to}`,
+        sublabel: null,
+        coverKind: undefined,
+        // Missing, owned or a gap, as the volumes inside are.
+        state: inside.every((v) => v.state === 'owned')
+          ? ('owned' as const)
+          : first.state === 'owned'
+            ? 'missing'
+            : first.state,
+        viaOmnibus: false,
+        number: from,
+      };
+      main = main.flatMap((v) => (v === first ? [entry] : inside.includes(v) ? [] : [v]));
+      others = others.filter((v) => v !== book);
+      combinedIds.set(book.id, [book.id, ...inside.map((v) => v.id)]);
+    }
     const editions = [...new Set(others.map((v) => v.edition))];
     return {
-      grid: views.filter((v) => v.unit),
+      combinedIds,
+      grid: main,
       editionGrids: editions.map((edition) => ({ edition, volumes: others.filter((v) => v.edition === edition) })),
     };
   }, [detail, today]);
@@ -217,17 +255,22 @@ export default function SeriesScreen() {
     const current = userVolume(volume);
     const patch: Partial<UserVolume> = { [field]: !current[field] };
     if (field === 'owned' && patch.owned) Object.assign(patch, { wishlist: false, preordered: false });
+    // A combined book (Air Gear 15/16/17) sets the volumes inside it the same way.
+    const ids = new Set(combinedIds.get(volumeId) ?? [volumeId]);
+    const targets = detail.volumes.filter((v) => ids.has(v.id));
     setDetail((d) =>
       d
         ? {
             ...d,
-            volumes: d.volumes.map((v) => (v.id === volumeId ? { ...v, user_volumes: [{ ...current, ...patch }] } : v)),
+            volumes: d.volumes.map((v) =>
+              ids.has(v.id) ? { ...v, user_volumes: [{ ...userVolume(v), ...patch }] } : v,
+            ),
           }
         : d,
     );
     const previous = saveQueue.current.get(volumeId) ?? Promise.resolve();
     const next = previous
-      .then(() => setVolumeFlags([{ ...volume, user_volumes: [current] }], patch))
+      .then(() => setVolumeFlags(targets, patch))
       .catch(async (e) => {
         setError(e instanceof Error ? e.message : String(e));
         await reload();
