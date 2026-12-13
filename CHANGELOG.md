@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"collection stats"**: a Collection stats button on My Manga opens a page with totals
+  (series, owned, missing, pre-ordered), your unread backlog, the series closest to complete
+  and with the biggest gaps, and upcoming releases by month. My Manga has a new Next release
+  sort, which shows each series' next volume and date under its cover.
 - **"warnings clear live"**: a "Needs attention" warning disappears as soon as its cause is
   fixed (a book or cover found, a fix shipped). It no longer waits for the weekly check.
 - Filled in Tokyo Aliens 9 and 11, which the free catalogues don't list yet. Their covers
