@@ -5,7 +5,7 @@ import { SeriesCover } from '@/components/series-cover';
 import { T } from '@/components/ui';
 import { scale } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { shelfBadge, seriesTotals, todayIso, totalsLine } from '@/lib/collection';
+import { formatDate, shelfBadge, seriesTotals, todayIso, totalsLine } from '@/lib/collection';
 import { seriesCoverSources } from '@/lib/covers';
 import { userVolume, type LibraryEntry } from '@/lib/data';
 
@@ -20,7 +20,16 @@ export function toVolumeInputs(entry: Pick<LibraryEntry, 'volumes'>) {
   }));
 }
 
-export function SeriesCard({ entry, width }: { entry: LibraryEntry; width: number }) {
+export function SeriesCard({
+  entry,
+  width,
+  showNext = false,
+}: {
+  entry: LibraryEntry;
+  width: number;
+  /** Show when the next volume comes out instead of the totals (the Next release sort). */
+  showNext?: boolean;
+}) {
   const theme = useTheme();
   const totals = seriesTotals(toVolumeInputs(entry), todayIso());
   const covers = seriesCoverSources(entry.series, entry.volumes);
@@ -71,7 +80,11 @@ export function SeriesCard({ entry, width }: { entry: LibraryEntry; width: numbe
             {entry.series.title_display}
           </T>
           <T size={12} secondary numberOfLines={2}>
-            {totalsLine(totals, shelf === 'complete')}
+            {showNext
+              ? totals.nextVolume
+                ? `Next: ${totals.unitLabel} ${totals.nextVolume.number}${totals.nextVolume.releaseDate ? ` · ${formatDate(totals.nextVolume.releaseDate)}` : ''}`
+                : 'No upcoming volume known'
+              : totalsLine(totals, shelf === 'complete')}
           </T>
         </Pressable>
       </Link>

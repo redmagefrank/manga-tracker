@@ -1,6 +1,7 @@
 // The menu behind the button at the top right of the library: app updates and version,
-// phone notifications, exporting the collection, and signing out.
+// phone notifications, collection stats, exporting the collection, and signing out.
 
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Linking, Modal, Pressable, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -81,6 +82,15 @@ export function AppMenu({ push }: { push: PushStatus }) {
                 </T>
               </Pressable>
             ) : null}
+            <Button
+              label="Collection stats"
+              kind="secondary"
+              small
+              onPress={() => {
+                setOpen(false);
+                router.push('/stats');
+              }}
+            />
             <AppVersion />
             <Button
               label={exporting ? 'Preparing spreadsheet…' : 'Export to spreadsheet'}

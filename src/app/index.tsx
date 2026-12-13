@@ -14,7 +14,7 @@ import { normalizeTitle } from '@/lib/titles';
 import { useLibrary } from '@/lib/use-library';
 
 type Filter = 'all' | 'missing' | 'caught-up' | 'complete';
-type Sort = 'recent' | 'title' | 'missing';
+type Sort = 'recent' | 'title' | 'missing' | 'next';
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: 'all', label: 'All' },
@@ -27,6 +27,7 @@ const SORTS: { key: Sort; label: string }[] = [
   { key: 'recent', label: 'Recent' },
   { key: 'title', label: 'Title' },
   { key: 'missing', label: 'Most missing' },
+  { key: 'next', label: 'Next release' },
 ];
 
 export default function Library() {
@@ -68,6 +69,13 @@ export default function Library() {
     const list = withTotals.filter(matches);
     if (sort === 'title') list.sort((a, b) => a.e.series.title_display.localeCompare(b.e.series.title_display));
     if (sort === 'missing') list.sort((a, b) => b.t.missingCount - a.t.missingCount || b.t.gapCount - a.t.gapCount);
+    // Soonest dated next volume first; series with nothing dated coming last, by title.
+    if (sort === 'next') {
+      const next = (x: (typeof list)[number]) => x.t.nextVolume?.releaseDate ?? '9999';
+      list.sort(
+        (a, b) => next(a).localeCompare(next(b)) || a.e.series.title_display.localeCompare(b.e.series.title_display),
+      );
+    }
     return list.map((x) => x.e);
   }, [library, filter, sort, query]);
 
@@ -146,7 +154,7 @@ export default function Library() {
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap }}>
         {shown.map((entry) => (
-          <SeriesCard key={entry.series_id} entry={entry} width={cardWidth} />
+          <SeriesCard key={entry.series_id} entry={entry} width={cardWidth} showNext={sort === 'next'} />
         ))}
       </View>
 

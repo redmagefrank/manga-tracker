@@ -1052,3 +1052,41 @@ test('a fixed problem stops being shown right away', async () => {
   // Nothing stored stays nothing, even if the volumes look wrong.
   assert.deepEqual(stillProblems([], { volumes: [v(1, null)], today: '2026-12-13' }), []);
 });
+
+test('collection stats: totals, backlog, closest to complete and upcoming by month', async () => {
+  const { collectionStats } = await import('../src/lib/stats.ts');
+  const vol = (number: number, owned: boolean, extra: Record<string, unknown> = {}) => ({
+    number,
+    releaseDate: '2020-01-01',
+    owned,
+    read: false,
+    ...extra,
+  });
+  const s = collectionStats(
+    [
+      { id: 'a', title: 'Alpha', volumes: [vol(1, true, { read: true }), vol(2, true), vol(3, false)] },
+      {
+        id: 'b',
+        title: 'Beta',
+        volumes: [vol(1, false), vol(2, false), vol(3, false, { releaseDate: '2027-03-05', preordered: true })],
+      },
+    ],
+    '2026-12-13',
+  );
+  assert.deepEqual([s.series, s.owned, s.missing, s.preordered, s.unread, s.unreadPercent], [2, 2, 3, 1, 1, 50]);
+  assert.deepEqual(
+    s.closest.map((c) => [c.title, c.missing]),
+    [
+      ['Alpha', 1],
+      ['Beta', 2],
+    ],
+  );
+  assert.deepEqual(
+    s.biggestGaps.map((c) => c.title),
+    ['Beta', 'Alpha'],
+  );
+  assert.deepEqual(
+    s.upcomingByMonth.map((m) => [m.month, m.releases.map((r) => [r.title, r.number, r.preordered])]),
+    [['2027-03', [['Beta', 3, true]]]],
+  );
+});
