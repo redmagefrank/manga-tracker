@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"tips and pinned search"**: More gains Tips & symbols, a legend for every mark on the covers
+  (missing count, the ✓s, 📖, NEW, the reading bar) plus a few handy tricks. On My Manga the title
+  filter now opens pinned under the header wherever you are and stays there while you scroll.
 - **"zelda part 2s"**: The Legend of Zelda: Four Swords and Ocarina of Time get their Part 2
   (VIZ numbers all its Zelda books in one run, so the lookup couldn't place them). The volume
   count cap for finished series now only trims volumes past Wikipedia's English list, so it

@@ -190,6 +190,29 @@ export default function Library() {
           ),
         }}
       />
+      {/* The title filter sits above the list, so it opens where you are and stays put as you scroll. */}
+      {searching ? (
+        <View
+          style={{
+            width: '100%',
+            maxWidth: MaxContentWidth,
+            alignSelf: 'center',
+            paddingHorizontal: pad,
+            paddingTop: scale(Spacing.two),
+            paddingBottom: scale(Spacing.two),
+            backgroundColor: theme.background,
+            borderBottomWidth: 1,
+            borderBottomColor: 'rgba(255,255,255,0.06)',
+          }}
+        >
+          <Field
+            autoFocus
+            placeholder="Filter by any title: English, romaji or Japanese"
+            value={query}
+            onChangeText={setQuery}
+          />
+        </View>
+      ) : null}
       <FlatList
         key={columns}
         data={shown}
@@ -219,15 +242,6 @@ export default function Library() {
                   {attention === 1 ? '1 series needs' : `${attention} series need`} attention: tap to see why ›
                 </T>
               </Pressable>
-            ) : null}
-
-            {searching ? (
-              <Field
-                autoFocus
-                placeholder="Filter by any title: English, romaji or Japanese"
-                value={query}
-                onChangeText={setQuery}
-              />
             ) : null}
 
             <FilterButton

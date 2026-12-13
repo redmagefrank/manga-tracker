@@ -113,6 +113,12 @@ export default function More() {
           tone={theme.gold}
           href="/attention"
         />
+        <Row
+          icon="💡"
+          title="Tips & symbols"
+          detail="What the marks on the covers mean, and handy tricks"
+          href="/tips"
+        />
       </View>
     </Screen>
   );

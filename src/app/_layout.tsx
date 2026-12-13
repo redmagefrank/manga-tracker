@@ -90,6 +90,7 @@ function RootStack() {
         <Stack.Screen name="settings" options={{ title: 'Account settings' }} />
         <Stack.Screen name="report-bug" options={{ title: 'Report a bug' }} />
         <Stack.Screen name="recommendations" options={{ title: 'Recommendations' }} />
+        <Stack.Screen name="tips" options={{ title: 'Tips & symbols' }} />
         <Stack.Screen name="series/[id]" options={{ title: '' }} />
       </Stack.Protected>
     </Stack>
