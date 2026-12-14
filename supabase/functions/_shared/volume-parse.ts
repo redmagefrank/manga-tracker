@@ -33,16 +33,20 @@ const NAME_NOISE = /\s*\((?:manga|graphic novel|comic)\)|\s+(?:the\s+)?manga$/gi
 const ENGLISH_ISBN = /^(?:9780|9781|9798)/;
 
 function norm(s: string): string {
-  return s
-    .normalize('NFKC')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/['’‘`]/g, '')
-    .replace(/&/g, ' and ')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return (
+    s
+      .normalize('NFKC')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/['’‘`]/g, '')
+      .replace(/&/g, ' and ')
+      // "+" is part of some names: .hack//G.U.+ is not .hack//G.U., +Anima is not Anima.
+      .replace(/\+/g, ' plus ')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
 }
 
 /** Normalized series-name key used for matching listings, ignoring "The" and "(Manga)". */

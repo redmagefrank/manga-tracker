@@ -22,7 +22,13 @@ function toIsbn10(isbn13: string): string {
   return core + (check === 10 ? 'X' : String(check));
 }
 
-/** Cover image URLs for a volume, best first. */
+/**
+ * Cover image URLs for a volume, best first. Only official pictures: a link you set yourself,
+ * then the publisher scans Amazon and Penguin Random House serve by ISBN. Google Books and Open
+ * Library are never used: their pictures are sometimes photos of a reader's copy, scans of a
+ * different edition, or a white "image not available" card. A volume with none of these shows
+ * its numbered tile (and Fix this cover) instead of a wrong picture.
+ */
 export function coverCandidates(v: { cover_url: string | null; isbn: string | null; source?: string }): string[] {
   const out: string[] = [];
   // A cover link you added yourself comes first.
@@ -38,14 +44,22 @@ export function coverCandidates(v: { cover_url: string | null; isbn: string | nu
   // Seven Seas and others, and carries VIZ and Yen Press covers too), at 400 pixels tall.
   if (isbn) out.push(`https://images.penguinrandomhouse.com/cover/${isbn}`);
   if (isbn10) out.push(`https://m.media-amazon.com/images/P/${isbn10}.01._SCLZZZZZZZ_.jpg`);
-  if (v.cover_url) out.push(v.cover_url.includes('books.google') ? cleanGoogleCover(v.cover_url) : v.cover_url);
-  // Google Books by ISBN, without an API key: publisher pictures too, if small.
-  if (isbn)
-    out.push(`https://books.google.com/books/content?vid=ISBN${isbn}&printsec=frontcover&img=1&zoom=1${GOOGLE_SIZE}`);
-  // Open Library last: anyone can upload its covers, and some are photos of a reader's own
-  // copy (stickers, glare). default=false returns 404 instead of a blank image.
-  if (isbn) out.push(`https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`);
   return [...new Set(out)];
+}
+
+/**
+ * Covers the server saved before Dec 14, 2026 may have come from Google Books or Open Library.
+ * The app skips those saved copies (and goes straight to the publisher pictures) until the
+ * server has checked the volume again under the official-only rule.
+ */
+export const OFFICIAL_COVERS_SINCE = Date.parse('2026-12-14T15:00:00Z');
+
+/** When a saved cover was stored, from its file name ("<volume id>-<base-36 time>.jpg"). */
+export function savedAt(path: string): number | null {
+  const m = path.match(/-([0-9a-z]{7,9})\.[a-z]+$/);
+  if (!m) return null;
+  const t = parseInt(m[1], 36);
+  return Number.isFinite(t) && t > 1.6e12 && t < 4e12 ? t : null;
 }
 
 /**

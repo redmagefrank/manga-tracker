@@ -3,7 +3,7 @@
 
 import { Platform } from 'react-native';
 
-import { coverCandidates } from '@shared/cover-sources.ts';
+import { coverCandidates, OFFICIAL_COVERS_SINCE, savedAt } from '@shared/cover-sources.ts';
 
 export { cleanGoogleCover, isPlaceholderCover } from '@shared/cover-sources.ts';
 
@@ -19,8 +19,10 @@ export function volumeCoverSources(v: {
   isbn: string | null;
   cover_path?: string | null;
 }): string[] {
+  // A copy saved before the official-only rule is skipped until the server checks it again.
+  const fresh = v.cover_path ? (savedAt(v.cover_path) ?? 0) >= OFFICIAL_COVERS_SINCE : false;
   const saved =
-    v.cover_path && SUPABASE_URL
+    v.cover_path && fresh && SUPABASE_URL
       ? [`${SUPABASE_URL}/storage/v1/object/public/covers/${v.cover_path}?${SAVED_COVER_VERSION}`]
       : [];
   return [...saved, ...coverCandidates(v)];
@@ -47,13 +49,19 @@ export function seriesCoverSources(
     .sort((a, b) => Number(a.edition !== 'standard') - Number(b.edition !== 'standard') || a.number - b.number)
     .slice(0, 3);
   // The English first volume's cover always comes first: its saved copy, then the publisher
-  // pictures (Penguin Random House, Amazon, Google Books). AniList's picture, usually the
-  // Japanese cover, is only a fallback when none of those loads. Open Library is left out
-  // here, since its covers are sometimes readers' photos.
+  // pictures (Amazon, Penguin Random House). AniList's picture, usually the Japanese cover,
+  // is only a fallback when none of those loads.
   const lead = first[0];
-  const english = lead ? volumeCoverSources(lead).filter((u) => !u.includes('openlibrary.org')) : [];
+  const english = lead ? volumeCoverSources(lead) : [];
   return [
-    ...new Set([...english, ...(series.cover_url ? [series.cover_url] : []), ...first.flatMap(volumeCoverSources)]),
+    ...new Set([
+      ...english,
+      // Not a Google Books or Open Library picture: those can be photos or blank cards.
+      ...(series.cover_url && !/books\.google|googleusercontent|openlibrary\.org/.test(series.cover_url)
+        ? [series.cover_url]
+        : []),
+      ...first.flatMap(volumeCoverSources),
+    ]),
   ];
 }
 

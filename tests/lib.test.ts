@@ -657,6 +657,20 @@ test('reads cover image sizes from file headers', async () => {
   assert.ok(!isPlaceholderCover('https://images.penguinrandomhouse.com/cover/1', 284, 400));
 });
 
+test('saved covers from before the official-only rule are skipped; "+" counts in names', async () => {
+  const { savedAt, OFFICIAL_COVERS_SINCE } = await import('../supabase/functions/_shared/cover-sources.ts');
+  const { matchKey } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+  const before = Date.parse('2026-12-13T20:00:00Z');
+  const after = OFFICIAL_COVERS_SINCE + 60_000;
+  assert.equal(savedAt(`${id}-${before.toString(36)}.jpg`), before);
+  assert.ok((savedAt(`${id}-${after.toString(36)}.jpg`) ?? 0) >= OFFICIAL_COVERS_SINCE);
+  assert.equal(savedAt(`${id}.jpg`), null); // the oldest naming, no time
+  assert.notEqual(matchKey('.hack//G.U.+'), matchKey('.hack//G.U.'));
+  assert.equal(matchKey('.hack//G.U.+'), matchKey('.hack//G.U. Plus'));
+  assert.notEqual(matchKey('+Anima'), matchKey('Anima'));
+});
+
 test('a finished series stops at its volume count: no sequel volumes (The Cain Saga, Dec 2026)', () => {
   const L = (title: string, isbn13: string) => ({ title, language: 'en', publishedDate: '2006', isbn13 });
   const names = ['The Cain Saga', 'Count Cain', 'Godchild'];
@@ -705,7 +719,9 @@ test('cover choice: publisher scans first, then the sharpest (Sgt. Frog, Dec 202
   const urls = coverCandidates({ cover_url: null, isbn: '9781427810397' });
   assert.match(urls[0], /images\/P\/1427810397\.01\._SCRMZZZZZZ_SX900_\.jpg$/);
   assert.match(urls[1], /penguinrandomhouse/);
-  assert.ok(urls.at(-1)?.includes('-L.jpg'));
+  // Official pictures only: no Google Books or Open Library.
+  assert.equal(urls.length, 3);
+  assert.ok(urls.every((u) => /media-amazon|penguinrandomhouse/.test(u)));
   const opt = (url: string, width: number, height: number, saved = false) => ({ url, width, height, bytes: 1, saved });
   const amazonL = opt(urls[0], 900, 1339);
   const amazonS = opt(urls[2], 336, 500);
