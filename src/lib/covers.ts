@@ -3,7 +3,7 @@
 
 import { Platform } from 'react-native';
 
-import { coverCandidates, isCurrentSavedCover } from '@shared/cover-sources.ts';
+import { coverCandidates, isCurrentSavedCover, isGoogleCover } from '@shared/cover-sources.ts';
 
 export { cleanGoogleCover, isPlaceholderCover } from '@shared/cover-sources.ts';
 
@@ -18,6 +18,7 @@ export function volumeCoverSources(v: {
   cover_url: string | null;
   isbn: string | null;
   cover_path?: string | null;
+  cover_checked_at?: string | null;
 }): string[] {
   // A copy saved under older rules is skipped until the server checks it again.
   const fresh = v.cover_path ? isCurrentSavedCover(v.cover_path) : false;
@@ -25,7 +26,11 @@ export function volumeCoverSources(v: {
     v.cover_path && fresh && SUPABASE_URL
       ? [`${SUPABASE_URL}/storage/v1/object/public/covers/${v.cover_path}?${SAVED_COVER_VERSION}`]
       : [];
-  return [...saved, ...coverCandidates(v)];
+  // Google Books sometimes sends a title page, back cover or contents page instead of the
+  // cover, which only the server can spot. So the app uses Google's picture only until the
+  // server has checked the volume: after that, a good one is the saved copy above.
+  const checked = Boolean(v.cover_checked_at);
+  return [...saved, ...coverCandidates(v).filter((u) => !(checked && isGoogleCover(u)))];
 }
 
 /**
@@ -41,6 +46,7 @@ export function seriesCoverSources(
     cover_url: string | null;
     isbn: string | null;
     cover_path?: string | null;
+    cover_checked_at?: string | null;
     source?: string;
   }[],
 ): string[] {

@@ -5,6 +5,12 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"cover sweep"**: Google Books sometimes sends a title page, back cover or contents page as a
+  book's cover (+Anima, Othello 4, Tokyo Mew Mew 4, Guru Guru Pon-chan 9). The server now checks
+  every Google picture for that and skips it, and the app only uses Google's picture until the
+  server has checked the volume. Karneval shows its 14 English two-in-one books instead of 28
+  Japanese volumes, with your marks moved to the book that holds them. +Anima, Othello, Tokyo
+  Mew Mew, Guru Guru Pon-chan and Goong 26 are set to their English print ISBNs.
 - **"developer covers"**: covers are fixed on our side, never by people using the app. Found why
   the Zelda books and others went back to a guide book or a reader's photo: a refresh filled the
   empty cover link of hand-entered volumes with a listing's thumbnail (often an Open Library

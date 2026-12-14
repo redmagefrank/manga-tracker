@@ -621,6 +621,8 @@ export function shelfIsbn(main: string | undefined, note: string | undefined): s
   return isbn13(printed ?? main);
 }
 
+const PART_OF = /\b(?:part of|included in|collected in|contained in)\b[^)]*\b(?:omnibus|vol(?:ume)?\.?|book|edition)/i;
+
 const NOT_RELEASED = /^\s*(?:[-—–]|n\/?a|tba|tbd|none|unreleased)?\s*$/i;
 
 /**
@@ -644,8 +646,11 @@ export function wikiSections(wikitext: string): WikiSection[] {
     const relText = rel
       .replace(/\{\{\s*(?:start date|dts|date)[^}]*\}\}/gi, 'DATE')
       .replace(/<[^>]+>|\{\{[^}]*\}\}/g, '');
-    if (NOT_RELEASED.test(relText) && !isbn) continue;
-    const { date, approximate } = wikiDate(rel);
+    // A volume printed inside the previous one's English book ("N/A (Part of omnibus volume
+    // 1)", Karneval's 2-in-1s): it shares that book's ISBN and date, which marks the omnibus.
+    const partOf = !isbn && PART_OF.test(relText);
+    if (NOT_RELEASED.test(relText) && !isbn && !partOf) continue;
+    const { date, approximate } = partOf ? { date: null, approximate: false } : wikiDate(rel);
     // Section path: the nearest heading of each level above this template.
     const above = headings.filter((h) => h.at < m.index!);
     const path: string[] = [];
@@ -664,6 +669,11 @@ export function wikiSections(wikitext: string): WikiSection[] {
       sections.set(headAt, sec);
     }
     if (sec.volumes.some((v) => v.number === number)) continue;
+    if (partOf) {
+      const prev = sec.volumes.find((v) => v.number === number - 1);
+      if (prev?.isbn) sec.volumes.push({ ...prev, number });
+      continue;
+    }
     sec.volumes.push({
       number,
       releaseDate: date,

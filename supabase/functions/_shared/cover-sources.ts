@@ -52,6 +52,32 @@ export function coverCandidates(v: { cover_url: string | null; isbn: string | nu
   return [...new Set(out)];
 }
 
+/** A Google Books picture: the server checks these for a printed page before using one. */
+export const isGoogleCover = (url: string) => /books\.google|googleusercontent/.test(url);
+
+/**
+ * True when decoded pixels look like a printed page rather than a cover: Google Books sometimes
+ * sends a book's title page, back cover or contents page as its "front cover". Those are almost
+ * all white and colourless (measured: 84-96% white, no colour), while real covers, even
+ * black-and-white ones on a white background, came out at 42% white at most. Takes RGBA bytes.
+ */
+export function looksLikePrintedPage(rgba: Uint8Array | Uint8ClampedArray): boolean {
+  let n = 0;
+  let white = 0;
+  let colour = 0;
+  // Every 4th pixel is plenty for a 300x450 picture.
+  for (let i = 0; i + 2 < rgba.length; i += 16) {
+    const r = rgba[i];
+    const g = rgba[i + 1];
+    const b = rgba[i + 2];
+    n++;
+    if (r > 225 && g > 225 && b > 225) white++;
+    colour += Math.max(r, g, b) - Math.min(r, g, b);
+  }
+  if (!n) return false;
+  return white / n > 0.7 && colour / n < 12;
+}
+
 /**
  * Covers the server saved before Dec 14, 2026 were picked without today's checks (some are
  * readers' photos or white cards). The app skips those saved copies, and goes straight to the
@@ -63,7 +89,7 @@ export const OFFICIAL_COVERS_SINCE = Date.parse('2026-12-14T15:00:00Z');
  * The mark in the file name of covers the server saves under today's rules (no Open Library
  * picks): "<volume id>-c3-<base-36 time>.jpg". The app shows only saved copies with it.
  */
-export const SAVED_COVER_MARK = 'c3';
+export const SAVED_COVER_MARK = 'c4';
 export const isCurrentSavedCover = (path: string) => path.includes(`-${SAVED_COVER_MARK}-`);
 
 /** When a saved cover was stored, from its file name ("<volume id>-<base-36 time>.jpg"). */

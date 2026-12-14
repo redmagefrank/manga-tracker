@@ -667,7 +667,8 @@ test('saved covers from before the official-only rule are skipped; "+" counts in
   assert.ok((savedAt(`${id}-${after.toString(36)}.jpg`) ?? 0) >= OFFICIAL_COVERS_SINCE);
   assert.equal(savedAt(`${id}.jpg`), null); // the oldest naming, no time
   const { isCurrentSavedCover } = await import('../supabase/functions/_shared/cover-sources.ts');
-  assert.ok(isCurrentSavedCover(`${id}-c3-${after.toString(36)}.jpg`));
+  assert.ok(isCurrentSavedCover(`${id}-c4-${after.toString(36)}.jpg`));
+  assert.ok(!isCurrentSavedCover(`${id}-c3-${after.toString(36)}.jpg`)); // saved before the printed-page check
   assert.ok(!isCurrentSavedCover(`${id}-${after.toString(36)}.jpg`));
   assert.notEqual(matchKey('.hack//G.U.+'), matchKey('.hack//G.U.'));
   assert.equal(matchKey('.hack//G.U.+'), matchKey('.hack//G.U. Plus'));
@@ -1535,4 +1536,45 @@ test("library rebinds (Turtleback, Paw Prints) are never taken for the publisher
     ['Guru Guru Pon-chan'],
   );
   assert.equal(only.find((v) => v.number === 9)?.isbn, '9781435249400');
+});
+
+test("Google's printed pages aren't covers (+Anima 2, Tokyo Mew Mew 4, Dec 2026)", async () => {
+  const { looksLikePrintedPage, isGoogleCover } = await import('../supabase/functions/_shared/cover-sources.ts');
+  const fill = (pick: (i: number) => [number, number, number]) => {
+    const px = new Uint8Array(300 * 450 * 4);
+    for (let i = 0; i < 300 * 450; i++) px.set([...pick(i), 255], i * 4);
+    return px;
+  };
+  // A contents page: white with thin black text lines.
+  assert.ok(looksLikePrintedPage(fill((i) => (i % 300 < 200 && Math.floor(i / 300) % 15 === 0 ? [0, 0, 0] : [250, 250, 250]))));
+  // A colour cover, and a black-and-white cover with a white background but large dark art.
+  assert.ok(!looksLikePrintedPage(fill(() => [200, 40, 90])));
+  assert.ok(!looksLikePrintedPage(fill((i) => (i % 300 < 150 ? [10, 10, 10] : [255, 255, 255]))));
+  assert.ok(isGoogleCover('https://books.google.com/books/content?vid=ISBN1&img=1'));
+  assert.ok(!isGoogleCover('https://m.media-amazon.com/images/P/1.jpg'));
+});
+
+test('Karneval: volumes marked "Part of omnibus volume N" go in that 2-in-1 (Dec 2026)', async () => {
+  const { wikiEditions } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const row = (n: number, rel: string, isbn: string) =>
+    `{{Graphic novel list\n | VolumeNumber    = ${n}\n | OriginalISBN    = 978-4-7580-5341-9\n | LicensedRelDate = ${rel}\n | LicensedISBN    = ${isbn}\n | ChapterList     = \n* Score 1\n}}`;
+  const text = [
+    '====Volume list====',
+    row(1, 'March 24, 2015<ref name=eng_vol1/>', '978-0-316-38309-7'),
+    row(2, 'N/A (Part of omnibus volume 1)', ''),
+    row(3, 'July 21, 2015', '978-0-316-26347-4'),
+    row(4, 'N/A (Part of omnibus volume 2)', ''),
+    row(5, 'November 17, 2015', '978-0-316-26348-1'),
+    row(6, 'N/A (Part of omnibus volume 3)', ''),
+  ].join('\n');
+  const eds = wikiEditions(text, ['Karneval']);
+  assert.equal(eds.volumes.length, 0);
+  assert.deepEqual(
+    eds.omnibuses.map((o) => [o.number, o.coversFrom, o.coversTo, o.isbn, o.releaseDate]),
+    [
+      [1, 1, 2, '9780316383097', '2015-03-24'],
+      [2, 3, 4, '9780316263474', '2015-07-21'],
+      [3, 5, 6, '9780316263481', '2015-11-17'],
+    ],
+  );
 });

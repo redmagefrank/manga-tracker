@@ -21,6 +21,7 @@
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import jpeg from 'npm:jpeg-js@0.4.4';
 
 import {
   alertEvents,
@@ -32,6 +33,8 @@ import {
 } from '../_shared/alerts.ts';
 import {
   coverCandidates,
+  isGoogleCover,
+  looksLikePrintedPage,
   imageSize,
   isPlaceholderCover,
   looksBlank,
@@ -752,6 +755,17 @@ async function inspect(db: Client, title: string, number: number, summary: Summa
  * "retry" when a source couldn't be
  * reached, so a network hiccup never throws away a good saved cover.
  */
+/** Google's "front cover" that is really a title, contents or back page (see looksLikePrintedPage). */
+function printedPage(bytes: Uint8Array, type: string): boolean {
+  if (type !== 'image/jpeg') return false;
+  try {
+    const img = jpeg.decode(bytes, { useTArray: true, maxResolutionInMP: 4, formatAsRGBA: true });
+    return looksLikePrintedPage(img.data);
+  } catch {
+    return false;
+  }
+}
+
 async function findCover(v: { cover_url: string | null; isbn: string | null; source?: string }) {
   let unreachable = false;
   const found = await Promise.all(
@@ -769,7 +783,8 @@ async function findCover(v: { cover_url: string | null; isbn: string | null; sou
           !size ||
           bytes.length < 1000 ||
           isPlaceholderCover(url, size.width, size.height) ||
-          looksBlank(bytes.length, size.width, size.height)
+          looksBlank(bytes.length, size.width, size.height) ||
+          (isGoogleCover(url) && printedPage(bytes, size.type))
         )
           return null;
         return { url, data: bytes, bytes: bytes.length, ...size };
