@@ -5,6 +5,8 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"back to top"**: scroll down My Manga and a round ^ button appears at the bottom right; tap it
+  to glide back to the top. It hides again once you're there.
 - **"a to z skips the"**: A to Z lists (My Manga, Wishlist, Missing volumes, Needs attention)
   ignore a leading "The", so The Cain Saga sorts under C. Only the order changes; titles are
   shown and matched as before.

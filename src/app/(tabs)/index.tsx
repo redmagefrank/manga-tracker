@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { Tabs } from 'expo-router/tabs';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Platform, Pressable, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -79,6 +79,9 @@ export default function Library() {
   const push = usePushNotifications(true);
   // The title filter opens from the ⌕ button in the header.
   const [searching, setSearching] = useState(false);
+  // The back-to-top button shows once you've scrolled about a screen's worth of covers.
+  const list = useRef<FlatList<LibraryEntry>>(null);
+  const [showTop, setShowTop] = useState(false);
 
   const gap = scale(Spacing.three);
   const contentWidth = Math.min(width, MaxContentWidth) - gap * 2;
@@ -215,6 +218,12 @@ export default function Library() {
         </View>
       ) : null}
       <FlatList
+        ref={list}
+        onScroll={(e) => {
+          const away = e.nativeEvent.contentOffset.y > 400;
+          if (away !== showTop) setShowTop(away);
+        }}
+        scrollEventThrottle={100}
         key={columns}
         data={shown}
         keyExtractor={(e) => e.series_id}
@@ -331,11 +340,58 @@ export default function Library() {
         }
         ListFooterComponentStyle={{ flexGrow: 1 }}
       />
+      {showTop ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back to top"
+          onPress={() => list.current?.scrollToOffset({ offset: 0, animated: true })}
+          hitSlop={8}
+          style={({ pressed }) => ({
+            position: 'absolute',
+            right: scale(Spacing.three),
+            bottom: scale(Spacing.three),
+            width: scale(46),
+            height: scale(46),
+            borderRadius: 999,
+            backgroundColor: 'rgba(23,23,31,0.92)',
+            borderWidth: 1,
+            borderColor: 'rgba(255,255,255,0.14)',
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: pressed ? 0.7 : 1,
+            shadowColor: '#000',
+            shadowOpacity: 0.4,
+            shadowRadius: 8,
+            shadowOffset: { width: 0, height: 3 },
+            elevation: 6,
+          })}
+        >
+          <UpArrow color={theme.text} />
+        </Pressable>
+      ) : null}
     </SafeAreaView>
   );
 }
 
 /** A drawn magnifying glass: the ⌕ character is tiny in most fonts. */
+/** A drawn up chevron, so it looks the same on every phone. */
+function UpArrow({ color }: { color: string }) {
+  const size = scale(13);
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        marginTop: size * 0.45,
+        borderLeftWidth: scale(2.5),
+        borderTopWidth: scale(2.5),
+        borderColor: color,
+        transform: [{ rotate: '45deg' }],
+      }}
+    />
+  );
+}
+
 function Magnifier({ color }: { color: string }) {
   const r = scale(15);
   return (
