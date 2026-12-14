@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
@@ -12,7 +12,9 @@ import { appVersionLabel } from '@/components/app-version';
 /** Report a bug: what went wrong, an optional screenshot, and the app version and phone. */
 export default function ReportBug() {
   const theme = useTheme();
-  const [message, setMessage] = useState('');
+  // A report started from another screen (Report this cover) comes with its text filled in.
+  const { message: prefill } = useLocalSearchParams<{ message?: string }>();
+  const [message, setMessage] = useState(typeof prefill === 'string' ? prefill : '');
   const [shot, setShot] = useState<Screenshot | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

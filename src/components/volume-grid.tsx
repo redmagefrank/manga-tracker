@@ -224,6 +224,8 @@ export function VolumeGrid({
                 ]}
               >
                 <VolumeCover
+                  // A new list of pictures (after a refresh) starts over from the first one.
+                  key={v.covers.join('|')}
                   sources={v.covers}
                   number={v.number}
                   kind={v.coverKind ?? (isCollected(v.edition) ? (EDITION_LABEL[v.edition] ?? 'Edition') : 'Vol.')}
@@ -353,7 +355,7 @@ function CoverViewer({
               {viewing.volume.label}
             </T>
             <View style={{ flexDirection: 'row', gap: scale(Spacing.two) }}>
-              {onFix ? <Button small kind="secondary" label="Fix this cover" onPress={onFix} /> : null}
+              {onFix ? <Button small kind="secondary" label="Report this cover" onPress={onFix} /> : null}
               <Button small label="Close" onPress={onClose} />
             </View>
           </>

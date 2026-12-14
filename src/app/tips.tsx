@@ -143,7 +143,7 @@ export default function Tips() {
           <Tip
             icon="👆"
             title="Press and hold a cover"
-            detail="See a volume's cover large. Wrong or poor picture? Tap Fix this cover and pick the right one from every source."
+            detail="See a volume's cover large. Wrong or poor picture? Tap Report this cover and it gets fixed for everyone."
           />
           <Tip
             icon="🔍"

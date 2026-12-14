@@ -22,22 +22,15 @@ function toIsbn10(isbn13: string): string {
   return core + (check === 10 ? 'X' : String(check));
 }
 
-const isOpenLibrary = (url: string) => url.includes('openlibrary.org');
-
 /**
- * Cover image URLs for a volume, best first: a link a person set (Fix this cover), then the
- * publisher scans Amazon and Penguin Random House serve by ISBN. With `fallbacks` (the server
- * only), Google Books follows for books the publishers' services don't have; its pictures are
- * sometimes a white "image not available" card, so the app never shows them directly, only the
- * server's saved copy after its checks (see pickBestCover). Open Library is never picked
- * automatically: it's only offered in Fix this cover (see pictureChoices).
+ * Cover image URLs for a volume, best first: a link set for the volume in the database, then
+ * the publisher scans Amazon and Penguin Random House serve by ISBN, then Google Books. Open
+ * Library is never used: anyone can upload its covers, and many are photos of a reader's copy
+ * or the wrong book. The server saves the best of these after its checks (see pickBestCover).
  */
-export function coverCandidates(
-  v: { cover_url: string | null; isbn: string | null; source?: string },
-  fallbacks = false,
-): string[] {
+export function coverCandidates(v: { cover_url: string | null; isbn: string | null; source?: string }): string[] {
   const out: string[] = [];
-  // A cover link you added yourself comes first.
+  // A cover link set for this volume by the developer (a database fix) comes first.
   if (v.source === 'manual' && v.cover_url) out.push(v.cover_url);
   const isbn = v.isbn?.replace(/[^\dX]/gi, '') || null;
   // Amazon's image service by ISBN-10 (only 978 ISBNs have one). Its pictures come from the
@@ -50,26 +43,13 @@ export function coverCandidates(
   // Seven Seas and others, and carries VIZ and Yen Press covers too), at 400 pixels tall.
   if (isbn) out.push(`https://images.penguinrandomhouse.com/cover/${isbn}`);
   if (isbn10) out.push(`https://m.media-amazon.com/images/P/${isbn10}.01._SCLZZZZZZZ_.jpg`);
-  if (fallbacks) {
-    // The listing's own thumbnail, then Google's by ISBN. Never Open Library: anyone can upload
-    // its covers, and many are photos of a reader's copy or the wrong book.
-    if (v.cover_url && v.source !== 'manual' && !isOpenLibrary(v.cover_url))
-      out.push(v.cover_url.includes('books.google') ? cleanGoogleCover(v.cover_url) : v.cover_url);
-    if (isbn)
-      out.push(`https://books.google.com/books/content?vid=ISBN${isbn}&printsec=frontcover&img=1&zoom=1${GOOGLE_SIZE}`);
-  }
+  // Google Books last: the book listing's own thumbnail, then Google's picture by ISBN. Needed
+  // for ebook-only ISBNs (979-8…), which Amazon and Penguin Random House don't have.
+  if (v.cover_url && v.source !== 'manual' && v.cover_url.includes('books.google'))
+    out.push(cleanGoogleCover(v.cover_url));
+  if (isbn)
+    out.push(`https://books.google.com/books/content?vid=ISBN${isbn}&printsec=frontcover&img=1&zoom=1${GOOGLE_SIZE}`);
   return [...new Set(out)];
-}
-
-/** Every picture to offer in Fix this cover, Open Library included, for a person to choose. */
-export function pictureChoices(v: { cover_url: string | null; isbn: string | null; source?: string }): string[] {
-  const isbn = v.isbn?.replace(/[^\dX]/gi, '') || null;
-  return [
-    ...new Set([
-      ...coverCandidates(v, true),
-      ...(isbn ? [`https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`] : []),
-    ]),
-  ];
 }
 
 /**

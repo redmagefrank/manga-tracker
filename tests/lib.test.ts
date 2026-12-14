@@ -722,19 +722,13 @@ test('cover choice: publisher scans first, then the sharpest (Sgt. Frog, Dec 202
   const urls = coverCandidates({ cover_url: null, isbn: '9781427810397' });
   assert.match(urls[0], /images\/P\/1427810397\.01\._SCRMZZZZZZ_SX900_\.jpg$/);
   assert.match(urls[1], /penguinrandomhouse/);
-  // Official pictures only: no Google Books or Open Library.
-  assert.equal(urls.length, 3);
-  assert.ok(urls.every((u) => /media-amazon|penguinrandomhouse/.test(u)));
-  // The server adds Google Books as a checked fallback; Open Library is only offered to pick.
-  const server = coverCandidates(
-    { cover_url: 'https://covers.openlibrary.org/b/id/1-M.jpg', isbn: '9781427810397' },
-    true,
-  );
-  assert.equal(server.length, 4);
-  assert.match(server[3], /books\.google/);
-  assert.ok(!server.some((u) => u.includes('openlibrary')));
-  const { pictureChoices } = await import('../supabase/functions/_shared/cover-sources.ts');
-  assert.match(pictureChoices({ cover_url: null, isbn: '9781427810397' }).at(-1)!, /openlibrary/);
+  // Publisher scans, then Google Books; never Open Library.
+  assert.equal(urls.length, 4);
+  assert.match(urls[3], /books\.google/);
+  const withOl = coverCandidates({ cover_url: 'https://covers.openlibrary.org/b/id/1-M.jpg', isbn: '9781427810397' });
+  assert.ok(!withOl.some((u) => u.includes('openlibrary')));
+  // An ebook-only ISBN (979-8) still gets Google's picture.
+  assert.match(coverCandidates({ cover_url: null, isbn: '9798889330417' }).at(-1)!, /books\.google/);
   const opt = (url: string, width: number, height: number, saved = false) => ({ url, width, height, bytes: 1, saved });
   const amazonL = opt(urls[0], 900, 1339);
   const amazonS = opt(urls[2], 336, 500);

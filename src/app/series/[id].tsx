@@ -37,7 +37,7 @@ import {
   type UserVolume,
 } from '@/lib/data';
 import { normalizeTitle } from '@/lib/titles';
-import { pictureChoices, seriesCoverSources, volumeCoverSources } from '@/lib/covers';
+import { seriesCoverSources, volumeCoverSources } from '@/lib/covers';
 import { needsVolumeSync, syncEnglishVolumes } from '@/lib/volumes';
 
 const EDITION_TITLE: Record<string, string> = {
@@ -62,14 +62,14 @@ export default function SeriesScreen() {
   const theme = useTheme();
   const [detail, setDetail] = useState<SeriesDetail | null>(null);
   const [fixing, setFixing] = useState<CoverFixTarget | null>(null);
-  // The fix sheet for a volume, with every picture the sources have for it to pick from.
+  // The cover details sheet for a volume (what each source gave, and Report this cover).
   const fixTarget = (v: GridVolume, reasons: string[]): CoverFixTarget => {
     const row = detail?.volumes.find((x) => x.id === v.id);
     return {
       volumeId: v.id,
-      title: v.label,
+      title: `${detail?.series.title_display ?? ''} ${v.label}`.trim(),
       reasons,
-      options: row ? pictureChoices({ cover_url: row.cover_url, isbn: row.isbn, source: row.source }) : [],
+      isbn: row?.isbn ?? null,
     };
   };
   const [error, setError] = useState<string | null>(null);
@@ -458,7 +458,7 @@ export default function SeriesScreen() {
                 <>
                   <T size={13} secondary>
                     Tap a cover to add it to or remove it from your collection (upcoming ones toggle Preordered). Press
-                    and hold to see it larger, or to fix the cover: tap Fix this cover and pick the right picture.
+                    and hold to see it larger, or to report a wrong cover.
                   </T>
                   <VolumeGrid
                     volumes={grid}
@@ -504,15 +504,7 @@ export default function SeriesScreen() {
           />
         </>
       )}
-      <CoverFix
-        key={fixing?.volumeId ?? 'closed'}
-        target={fixing}
-        onClose={() => setFixing(null)}
-        onSaved={() => {
-          setFixing(null);
-          reload();
-        }}
-      />
+      <CoverFix key={fixing?.volumeId ?? 'closed'} target={fixing} onClose={() => setFixing(null)} />
     </Screen>
   );
 }

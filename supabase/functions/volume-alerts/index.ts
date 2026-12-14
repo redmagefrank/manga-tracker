@@ -738,7 +738,7 @@ async function inspect(db: Client, title: string, number: number, summary: Summa
         coverPath: v.cover_path,
         coverCheckedAt: v.cover_checked_at,
         saved: storageUrl ? await probeImage(storageUrl) : null,
-        sources: await Promise.all(coverCandidates(v, true).map(probeImage)),
+        sources: await Promise.all(coverCandidates(v).map(probeImage)),
       });
     }
   }
@@ -747,15 +747,15 @@ async function inspect(db: Client, title: string, number: number, summary: Summa
 
 /**
  * Downloads every source's picture for a volume and keeps the best one (see pickBestCover): a
- * link you set yourself, then the sharpest publisher scan, then a checked Google Books or Open
- * Library picture. Null when no source has one (the volume shows its numbered tile), or
+ * link set in the database, then the sharpest publisher scan, then a checked Google Books
+ * picture. Null when no source has one (the volume shows its numbered tile), or
  * "retry" when a source couldn't be
  * reached, so a network hiccup never throws away a good saved cover.
  */
 async function findCover(v: { cover_url: string | null; isbn: string | null; source?: string }) {
   let unreachable = false;
   const found = await Promise.all(
-    coverCandidates(v, true).map(async (url) => {
+    coverCandidates(v).map(async (url) => {
       try {
         const res = await fetch(url, { headers: { 'User-Agent': BROWSER_UA }, signal: AbortSignal.timeout(12000) });
         if (!res.ok) {

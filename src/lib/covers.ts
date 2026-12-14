@@ -5,7 +5,7 @@ import { Platform } from 'react-native';
 
 import { coverCandidates, isCurrentSavedCover } from '@shared/cover-sources.ts';
 
-export { cleanGoogleCover, isPlaceholderCover, pictureChoices } from '@shared/cover-sources.ts';
+export { cleanGoogleCover, isPlaceholderCover } from '@shared/cover-sources.ts';
 
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
 // Covers saved before Dec 12 reused one file name per volume, so a phone could keep showing
