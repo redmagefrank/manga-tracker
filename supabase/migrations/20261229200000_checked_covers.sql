@@ -1,7 +1,7 @@
--- Covers are now official only (a link set by hand, or the publisher scans Amazon and Penguin
--- Random House serve by ISBN). Every volume is checked again under that rule: a saved cover
--- from Google Books or Open Library is replaced by the publisher's, or removed when there is
--- none (the volume then shows its numbered tile). The app already skips older saved copies.
+-- Covers are picked with stricter checks: a link set by hand, then the publisher scans Amazon
+-- and Penguin Random House serve by ISBN, and only when those have nothing a Google Books or
+-- Open Library picture that is shaped like a cover and big enough to be a real scan. Every
+-- volume is checked again under these rules; the app skips older saved copies meanwhile.
 update public.volumes set cover_checked_at = null;
 
 -- Sgt. Frog (Tokyopop): each volume's ISBN from Wikipedia's English list. Vol. 10 had another

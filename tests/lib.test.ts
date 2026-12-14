@@ -722,6 +722,11 @@ test('cover choice: publisher scans first, then the sharpest (Sgt. Frog, Dec 202
   // Official pictures only: no Google Books or Open Library.
   assert.equal(urls.length, 3);
   assert.ok(urls.every((u) => /media-amazon|penguinrandomhouse/.test(u)));
+  // The server adds Google Books and Open Library as checked fallbacks.
+  const server = coverCandidates({ cover_url: null, isbn: '9781427810397' }, true);
+  assert.equal(server.length, 5);
+  assert.match(server[3], /books\.google/);
+  assert.match(server[4], /openlibrary/);
   const opt = (url: string, width: number, height: number, saved = false) => ({ url, width, height, bytes: 1, saved });
   const amazonL = opt(urls[0], 900, 1339);
   const amazonS = opt(urls[2], 336, 500);
@@ -739,6 +744,9 @@ test('cover choice: publisher scans first, then the sharpest (Sgt. Frog, Dec 202
   assert.equal(pickBestCover([amazonL, manual], manual.url)?.url, manual.url);
   assert.equal(pickBestCover([opt(urls[0], 900, 900), amazonS], null)?.url, amazonS.url);
   assert.equal(pickBestCover([], null), null);
+  // A fallback that isn't cover-shaped (a photo of a book on a table) or is a thumbnail is dropped.
+  assert.equal(pickBestCover([opt(ol.url, 640, 480)], null), null);
+  assert.equal(pickBestCover([opt(google.url, 128, 192)], null), null);
   // Google's "image not available" card at the larger size counts as a placeholder.
   assert.ok(isPlaceholderCover('https://books.google.com/books/content?vid=ISBN1&fife=w800', 800, 1115));
 });

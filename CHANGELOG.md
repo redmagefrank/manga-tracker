@@ -5,13 +5,14 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
-- **"official covers only"**: covers come only from a link you set yourself or the publisher
-  scans Amazon and Penguin Random House serve by ISBN. Google Books and Open Library are no longer
-  used anywhere (they let in readers' camera photos, other editions and white "no image" cards).
-  A volume with no official picture shows its numbered tile with Fix this cover. Saved covers
-  from before today are skipped until the server re-checks them (80 an hour). Sgt. Frog gets
-  each volume's ISBN from Wikipedia's list (vol. 10 had another book's), .hack//G.U.+ vol. 1 no
-  longer shows .hack//G.U., and a "+" in a name now counts when matching books (+Anima, G.U.+).
+- **"checked covers"**: the app shows only the server's checked cover or the publisher scans
+  (Amazon, Penguin Random House); it never loads Google Books or Open Library pictures itself,
+  which is how readers' camera photos and white "no image" cards got in. The server still uses
+  those two as a fallback for books the publishers' services don't have, but only a picture
+  shaped like a cover and big enough to be a real scan. Saved covers from before today are
+  skipped until re-checked (80 an hour). Sgt. Frog gets each volume's ISBN from Wikipedia's list
+  (vol. 10 had another book's), .hack//G.U.+ vol. 1 no longer shows .hack//G.U., and a "+" in a
+  name now counts when matching books (+Anima, G.U.+).
 - **"back to top"**: scroll down My Manga and a round ^ button appears at the bottom right; tap it
   to glide back to the top. It hides again once you're there. The "Covers saved for…" note at
   the bottom of My Manga is gone.
