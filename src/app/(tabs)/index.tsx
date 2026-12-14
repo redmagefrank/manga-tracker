@@ -19,6 +19,7 @@ import {
   STATUS_FILTERS,
   todayIso,
   type StatusFilter,
+  compareTitles,
 } from '@/lib/collection';
 import { userVolume, type LibraryEntry } from '@/lib/data';
 import { usePushNotifications } from '@/lib/push';
@@ -119,9 +120,9 @@ export default function Library() {
       }
     };
     const list = withTotals.filter(matches);
-    if (sort === 'title') list.sort((a, b) => a.e.series.title_display.localeCompare(b.e.series.title_display));
+    if (sort === 'title') list.sort((a, b) => compareTitles(a.e.series.title_display, b.e.series.title_display));
     const byTitle = (a: (typeof list)[number], b: (typeof list)[number]) =>
-      a.e.series.title_display.localeCompare(b.e.series.title_display);
+      compareTitles(a.e.series.title_display, b.e.series.title_display);
     if (sort === 'missing') list.sort((a, b) => b.t.missingCount - a.t.missingCount || b.t.gapCount - a.t.gapCount);
     if (sort === 'fewest') list.sort((a, b) => a.t.missingCount - b.t.missingCount || byTitle(a, b));
     if (sort === 'volumes') list.sort((a, b) => b.t.releasedCount - a.t.releasedCount || byTitle(a, b));
@@ -132,7 +133,7 @@ export default function Library() {
       const next = (x: (typeof list)[number]) =>
         x.t.newRelease ? `0${x.t.newRelease.releaseDate}` : (x.t.nextVolume?.releaseDate ?? '9999');
       list.sort(
-        (a, b) => next(a).localeCompare(next(b)) || a.e.series.title_display.localeCompare(b.e.series.title_display),
+        (a, b) => next(a).localeCompare(next(b)) || compareTitles(a.e.series.title_display, b.e.series.title_display),
       );
     }
     return list.map((x) => x.e);

@@ -6,7 +6,14 @@ import { toVolumeInputs } from '@/components/series-card';
 import { Card, ErrorText, Field, Screen, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { classifyVolumes, EDITION_LABEL, isCollected, todayIso, type VolumeView } from '@/lib/collection';
+import {
+  classifyVolumes,
+  EDITION_LABEL,
+  isCollected,
+  todayIso,
+  type VolumeView,
+  compareTitles,
+} from '@/lib/collection';
 import { normalizeTitle } from '@/lib/titles';
 import { useLibrary } from '@/lib/use-library';
 
@@ -42,7 +49,7 @@ export default function Missing() {
         };
       })
       .filter((r) => r.gaps.length + r.newer.length > 0)
-      .sort((a, b) => a.entry.series.title_display.localeCompare(b.entry.series.title_display));
+      .sort((a, b) => compareTitles(a.entry.series.title_display, b.entry.series.title_display));
   }, [library]);
 
   const total = rows.reduce((s, r) => s + r.gaps.length + r.newer.length, 0);

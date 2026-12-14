@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"a to z skips the"**: A to Z lists (My Manga, Wishlist, Missing volumes, Needs attention)
+  ignore a leading "The", so The Cain Saga sorts under C. Only the order changes; titles are
+  shown and matched as before.
 - Tokyo Mew Mew: its Kodansha omnibuses now know which volumes they hold (1: vols. 1–2, 2: vols.
   3–4, 3: vols. 5–7), so owning one fills in the singles. The weekly check now lists, under Needs
   attention, any series whose collected books were saved without the volumes they hold.

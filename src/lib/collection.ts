@@ -291,3 +291,13 @@ export const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
 export function matchesStatus(status: string | null | undefined, filter: StatusFilter): boolean {
   return filter === 'any' || status === filter;
 }
+
+/** For A to Z lists only: a leading "The" is skipped ("The Cain Saga" sorts under C). */
+export function titleSortKey(title: string): string {
+  return title.replace(/^the\s+/i, '');
+}
+
+/** Compares two titles for A to Z order (see titleSortKey). Never used to match titles. */
+export function compareTitles(a: string, b: string): number {
+  return titleSortKey(a).localeCompare(titleSortKey(b), undefined, { sensitivity: 'base' });
+}

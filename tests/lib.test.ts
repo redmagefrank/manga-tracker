@@ -1077,6 +1077,18 @@ test('the health check names what is wrong in words', async () => {
   );
 });
 
+test('A to Z skips a leading "The"', async () => {
+  const { compareTitles } = await import('../src/lib/collection.ts');
+  const titles = ['The Cain Saga', 'Blue Lock', 'Theatre of Darkness', 'the Apothecary Diaries', 'Dandadan'];
+  assert.deepEqual([...titles].sort(compareTitles), [
+    'the Apothecary Diaries',
+    'Blue Lock',
+    'The Cain Saga',
+    'Dandadan',
+    'Theatre of Darkness',
+  ]);
+});
+
 test('Complete and Caught up badges', async () => {
   const { seriesTotals } = await import('../src/lib/collection.ts');
   const vol = (number: number, owned: boolean, releaseDate = '2020-01-01') => ({

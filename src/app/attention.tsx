@@ -1,3 +1,4 @@
+import { compareTitles } from '@/lib/collection';
 import { Link } from 'expo-router';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 
@@ -15,7 +16,7 @@ export default function Attention() {
   const { library, error } = useLibrary();
   const rows = (library ?? [])
     .filter((e) => e.series.health_problems?.length)
-    .sort((a, b) => a.series.title_display.localeCompare(b.series.title_display));
+    .sort((a, b) => compareTitles(a.series.title_display, b.series.title_display));
 
   return (
     <Screen>
