@@ -161,6 +161,8 @@ export function coverTrust(url: string, manualUrl: string | null, saved = false)
   if (manualUrl && url === manualUrl) return 0;
   if (url.includes('media-amazon.com') || url.includes('images.penguinrandomhouse.com')) return 1;
   if (url.includes('openlibrary.org')) return 3;
+  // Google's picture looked up by ISBN comes after the link saved with the book's own listing.
+  if (url.includes('books/content?vid=ISBN')) return 2.5;
   return 2;
 }
 
