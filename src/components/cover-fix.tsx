@@ -1,16 +1,34 @@
-// "Why no cover?" sheet: says why no cover was found for a volume and lets you add the
-// ISBN from the back of the book, or a link to a cover image, to fix it yourself.
+// "Why no cover?" sheet: says why no cover was found for a volume, shows every picture the
+// sources have for it so you can pick the right one in one tap, and lets you add the ISBN from
+// the back of the book, or a link to a cover image, to fix it yourself.
 
 import { isbn13 } from '@shared/volume-parse.ts';
+import { Image } from 'expo-image';
 import { useState } from 'react';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Button, ErrorText, Field, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { coverSource, isPlaceholderCover } from '@/lib/covers';
 import { fixVolumeCover } from '@/lib/data';
 
-export type CoverFixTarget = { volumeId: string; title: string; reasons: string[] };
+export type CoverFixTarget = {
+  volumeId: string;
+  title: string;
+  reasons: string[];
+  /** Every picture the sources have for this volume (publishers, Google Books, Open Library). */
+  options?: string[];
+};
+
+/** "Amazon", "Google Books"… for the label under a picture. */
+function sourceName(url: string): string {
+  if (url.includes('media-amazon.com')) return url.includes('_SCLZ') ? 'Amazon (small)' : 'Amazon';
+  if (url.includes('penguinrandomhouse.com')) return 'Penguin RH';
+  if (url.includes('books.google') || url.includes('googleusercontent')) return 'Google Books';
+  if (url.includes('openlibrary.org')) return 'Open Library';
+  return 'Saved link';
+}
 
 export function CoverFix({
   target,
@@ -26,6 +44,21 @@ export function CoverFix({
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Pictures that failed to load or are a "no cover" stand-in are hidden.
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const hide = (u: string) => setHidden((h) => new Set(h).add(u));
+
+  async function pick(url: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await fixVolumeCover(target!.volumeId, null, url);
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  }
 
   async function save() {
     const cleanIsbn = isbn.trim() ? isbn13(isbn) : null;
@@ -65,7 +98,44 @@ export function CoverFix({
               </T>
             )}
           </View>
-          <T size={14}>Fix it: type the ISBN from the back of the book, or paste a link to a cover image.</T>
+          {target?.options?.some((u) => !hidden.has(u)) ? (
+            <View style={{ gap: Spacing.two }}>
+              <T size={14} weight="600">
+                Pick the right picture
+              </T>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+                {target.options
+                  .filter((u) => !hidden.has(u))
+                  .map((u) => (
+                    <Pressable
+                      key={u}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Use the ${sourceName(u)} picture`}
+                      disabled={busy}
+                      onPress={() => void pick(u)}
+                      style={({ pressed }) => ({ width: 84, gap: 4, opacity: pressed || busy ? 0.6 : 1 })}
+                    >
+                      <Image
+                        source={coverSource(u)}
+                        contentFit="cover"
+                        style={{ width: 84, height: 126, borderRadius: 6, backgroundColor: theme.backgroundSelected }}
+                        onLoad={(e) => {
+                          if (isPlaceholderCover(u, e.source.width, e.source.height)) hide(u);
+                        }}
+                        onError={() => hide(u)}
+                      />
+                      <T size={11} secondary numberOfLines={1}>
+                        {sourceName(u)}
+                      </T>
+                    </Pressable>
+                  ))}
+              </ScrollView>
+              <T size={12} secondary>
+                Tap one to use it for everyone. It stays unless you change it again.
+              </T>
+            </View>
+          ) : null}
+          <T size={14}>Or type the ISBN from the back of the book, or paste a link to a cover image.</T>
           <Field label="ISBN" value={isbn} onChangeText={setIsbn} keyboardType="number-pad" placeholder="978…" />
           <Field
             label="Cover image link (optional)"

@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"cover picker"**: Fix this cover (press and hold a cover) shows every source's picture for
+  the volume side by side: Amazon, Penguin Random House, Google Books, Open Library. Tap the right
+  one and it's used for everyone from then on. For the rare book whose publisher picture is
+  poor (Sgt. Frog 14's Amazon scan is faded).
 - **"checked covers"**: the app shows only the server's checked cover or the publisher scans
   (Amazon, Penguin Random House); it never loads Google Books or Open Library pictures itself,
   which is how readers' camera photos and white "no image" cards got in. The server still uses

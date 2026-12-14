@@ -37,7 +37,7 @@ import {
   type UserVolume,
 } from '@/lib/data';
 import { normalizeTitle } from '@/lib/titles';
-import { seriesCoverSources, volumeCoverSources } from '@/lib/covers';
+import { coverCandidates, seriesCoverSources, volumeCoverSources } from '@/lib/covers';
 import { needsVolumeSync, syncEnglishVolumes } from '@/lib/volumes';
 
 const EDITION_TITLE: Record<string, string> = {
@@ -62,6 +62,16 @@ export default function SeriesScreen() {
   const theme = useTheme();
   const [detail, setDetail] = useState<SeriesDetail | null>(null);
   const [fixing, setFixing] = useState<CoverFixTarget | null>(null);
+  // The fix sheet for a volume, with every picture the sources have for it to pick from.
+  const fixTarget = (v: GridVolume, reasons: string[]): CoverFixTarget => {
+    const row = detail?.volumes.find((x) => x.id === v.id);
+    return {
+      volumeId: v.id,
+      title: v.label,
+      reasons,
+      options: row ? coverCandidates({ cover_url: row.cover_url, isbn: row.isbn, source: row.source }, true) : [],
+    };
+  };
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
@@ -454,7 +464,7 @@ export default function SeriesScreen() {
                     volumes={grid}
                     onPressCover={(v) => flip(v.id, v.state === 'upcoming' ? 'preordered' : 'owned')}
                     onToggleRead={(v) => flip(v.id, 'read')}
-                    onFixCover={(v, reasons) => setFixing({ volumeId: v.id, title: v.label, reasons })}
+                    onFixCover={(v, reasons) => setFixing(fixTarget(v, reasons))}
                   />
                   {editionGrids.map(({ edition, volumes }) => (
                     <View key={edition} style={{ gap: Spacing.two }}>
@@ -468,7 +478,7 @@ export default function SeriesScreen() {
                         volumes={volumes}
                         onPressCover={(v) => flip(v.id, v.state === 'upcoming' ? 'preordered' : 'owned')}
                         onToggleRead={(v) => flip(v.id, 'read')}
-                        onFixCover={(v, reasons) => setFixing({ volumeId: v.id, title: v.label, reasons })}
+                        onFixCover={(v, reasons) => setFixing(fixTarget(v, reasons))}
                       />
                     </View>
                   ))}
