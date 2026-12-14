@@ -141,24 +141,6 @@ export default function Library() {
     }
     return list.map((x) => x.e);
   }, [library, filter, status, sort, query, audiences, topics, extras]);
-
-  // How many released volumes have a cover saved by the server, and which don't yet.
-  const coverage = useMemo(() => {
-    if (!library) return null;
-    const today = todayIso();
-    let total = 0;
-    const missing: string[] = [];
-    for (const e of library) {
-      for (const v of e.volumes) {
-        if (v.cover_path === undefined) return null; // cover migration not run
-        if (!v.isbn && !(v.release_date && v.release_date <= today)) continue; // not out yet
-        total++;
-        if (!v.cover_path)
-          missing.push(`${e.series.title_display} ${v.edition === 'standard' ? 'vol.' : v.edition} ${v.number}`);
-      }
-    }
-    return total ? { total, missing } : null;
-  }, [library]);
   // Series the weekly health check couldn't fix on its own.
   const attention = (library ?? []).filter((e) => e.series.health_problems?.length).length;
 
@@ -324,21 +306,8 @@ export default function Library() {
             {library && library.length > 0 && shown.length === 0 ? <T secondary>No series match this filter.</T> : null}
           </View>
         }
-        ListFooterComponent={
-          <View style={{ marginTop: 'auto' }}>
-            <View style={{ marginTop: 'auto', paddingTop: Spacing.four }}>
-              {coverage ? (
-                <T secondary size={13}>
-                  Covers saved for {coverage.total - coverage.missing.length} of {coverage.total} released volumes.
-                  {coverage.missing.length
-                    ? ` Still looking for: ${coverage.missing.slice(0, 8).join(', ')}${coverage.missing.length > 8 ? `, and ${coverage.missing.length - 8} more` : ''}. They're retried automatically every few days; long-press one in its series to fix it by hand.`
-                    : ''}
-                </T>
-              ) : null}
-            </View>
-          </View>
-        }
-        ListFooterComponentStyle={{ flexGrow: 1 }}
+        // Room under the last row, so the back-to-top button never covers a card.
+        ListFooterComponent={<View style={{ height: scale(56) }} />}
       />
       {showTop ? (
         <Pressable
