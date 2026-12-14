@@ -458,7 +458,7 @@ export default function SeriesScreen() {
                 <>
                   <T size={13} secondary>
                     Tap a cover to add it to or remove it from your collection (upcoming ones toggle Preordered). Press
-                    and hold to see it larger.
+                    and hold to see it larger, or to fix the cover: tap Fix this cover and pick the right picture.
                   </T>
                   <VolumeGrid
                     volumes={grid}
