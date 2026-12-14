@@ -22,13 +22,15 @@ function toIsbn10(isbn13: string): string {
   return core + (check === 10 ? 'X' : String(check));
 }
 
+const isOpenLibrary = (url: string) => url.includes('openlibrary.org');
+
 /**
- * Cover image URLs for a volume, best first: a link you set yourself, then the publisher scans
- * Amazon and Penguin Random House serve by ISBN. With `fallbacks` (the server only), Google
- * Books and Open Library follow, for books the publishers' services don't have. Their pictures
- * are sometimes photos of a reader's copy or a white "image not available" card, so the app
- * never shows them directly: only the server's saved copy, after its checks (see
- * pickBestCover), and only when no publisher picture exists.
+ * Cover image URLs for a volume, best first: a link a person set (Fix this cover), then the
+ * publisher scans Amazon and Penguin Random House serve by ISBN. With `fallbacks` (the server
+ * only), Google Books follows for books the publishers' services don't have; its pictures are
+ * sometimes a white "image not available" card, so the app never shows them directly, only the
+ * server's saved copy after its checks (see pickBestCover). Open Library is never picked
+ * automatically: it's only offered in Fix this cover (see pictureChoices).
  */
 export function coverCandidates(
   v: { cover_url: string | null; isbn: string | null; source?: string },
@@ -49,14 +51,25 @@ export function coverCandidates(
   if (isbn) out.push(`https://images.penguinrandomhouse.com/cover/${isbn}`);
   if (isbn10) out.push(`https://m.media-amazon.com/images/P/${isbn10}.01._SCLZZZZZZZ_.jpg`);
   if (fallbacks) {
-    if (v.cover_url && v.source !== 'manual')
+    // The listing's own thumbnail, then Google's by ISBN. Never Open Library: anyone can upload
+    // its covers, and many are photos of a reader's copy or the wrong book.
+    if (v.cover_url && v.source !== 'manual' && !isOpenLibrary(v.cover_url))
       out.push(v.cover_url.includes('books.google') ? cleanGoogleCover(v.cover_url) : v.cover_url);
     if (isbn)
       out.push(`https://books.google.com/books/content?vid=ISBN${isbn}&printsec=frontcover&img=1&zoom=1${GOOGLE_SIZE}`);
-    // default=false returns 404 instead of a blank image.
-    if (isbn) out.push(`https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`);
   }
   return [...new Set(out)];
+}
+
+/** Every picture to offer in Fix this cover, Open Library included, for a person to choose. */
+export function pictureChoices(v: { cover_url: string | null; isbn: string | null; source?: string }): string[] {
+  const isbn = v.isbn?.replace(/[^\dX]/gi, '') || null;
+  return [
+    ...new Set([
+      ...coverCandidates(v, true),
+      ...(isbn ? [`https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`] : []),
+    ]),
+  ];
 }
 
 /**
@@ -65,6 +78,13 @@ export function coverCandidates(
  * publisher pictures, until the server has checked the volume again.
  */
 export const OFFICIAL_COVERS_SINCE = Date.parse('2026-12-14T15:00:00Z');
+
+/**
+ * The mark in the file name of covers the server saves under today's rules (no Open Library
+ * picks): "<volume id>-c3-<base-36 time>.jpg". The app shows only saved copies with it.
+ */
+export const SAVED_COVER_MARK = 'c3';
+export const isCurrentSavedCover = (path: string) => path.includes(`-${SAVED_COVER_MARK}-`);
 
 /** When a saved cover was stored, from its file name ("<volume id>-<base-36 time>.jpg"). */
 export function savedAt(path: string): number | null {

@@ -3,9 +3,9 @@
 
 import { Platform } from 'react-native';
 
-import { coverCandidates, OFFICIAL_COVERS_SINCE, savedAt } from '@shared/cover-sources.ts';
+import { coverCandidates, isCurrentSavedCover } from '@shared/cover-sources.ts';
 
-export { cleanGoogleCover, coverCandidates, isPlaceholderCover } from '@shared/cover-sources.ts';
+export { cleanGoogleCover, isPlaceholderCover, pictureChoices } from '@shared/cover-sources.ts';
 
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
 // Covers saved before Dec 12 reused one file name per volume, so a phone could keep showing
@@ -19,8 +19,8 @@ export function volumeCoverSources(v: {
   isbn: string | null;
   cover_path?: string | null;
 }): string[] {
-  // A copy saved before the official-only rule is skipped until the server checks it again.
-  const fresh = v.cover_path ? (savedAt(v.cover_path) ?? 0) >= OFFICIAL_COVERS_SINCE : false;
+  // A copy saved under older rules is skipped until the server checks it again.
+  const fresh = v.cover_path ? isCurrentSavedCover(v.cover_path) : false;
   const saved =
     v.cover_path && fresh && SUPABASE_URL
       ? [`${SUPABASE_URL}/storage/v1/object/public/covers/${v.cover_path}?${SAVED_COVER_VERSION}`]

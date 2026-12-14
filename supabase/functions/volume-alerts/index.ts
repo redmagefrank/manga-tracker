@@ -30,7 +30,14 @@ import {
   type AlertVolume,
   type DigestItem,
 } from '../_shared/alerts.ts';
-import { coverCandidates, imageSize, isPlaceholderCover, looksBlank, pickBestCover } from '../_shared/cover-sources.ts';
+import {
+  coverCandidates,
+  imageSize,
+  isPlaceholderCover,
+  looksBlank,
+  pickBestCover,
+  SAVED_COVER_MARK,
+} from '../_shared/cover-sources.ts';
 import { emailPendingBugReports } from '../_shared/bug-report.ts';
 import { healthProblems, type HealthVolume } from '../_shared/health.ts';
 import { LIST_RULES_UPDATED_AT, syncEnglishVolumes } from '../_shared/volume-lookup.ts';
@@ -850,7 +857,7 @@ async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Sum
       if (cover) {
         const ext = cover.type.split('/')[1].replace('jpeg', 'jpg');
         // A new name each time, so phones and the storage CDN never show an old copy.
-        path = `${v.id}-${Date.now().toString(36)}.${ext}`;
+        path = `${v.id}-${SAVED_COVER_MARK}-${Date.now().toString(36)}.${ext}`;
         const { error: upErr } = await db.storage
           .from('covers')
           .upload(path, cover.bytes, { contentType: cover.type, upsert: true, cacheControl: '2592000' });

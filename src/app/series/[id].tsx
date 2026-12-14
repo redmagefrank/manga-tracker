@@ -37,7 +37,7 @@ import {
   type UserVolume,
 } from '@/lib/data';
 import { normalizeTitle } from '@/lib/titles';
-import { coverCandidates, seriesCoverSources, volumeCoverSources } from '@/lib/covers';
+import { pictureChoices, seriesCoverSources, volumeCoverSources } from '@/lib/covers';
 import { needsVolumeSync, syncEnglishVolumes } from '@/lib/volumes';
 
 const EDITION_TITLE: Record<string, string> = {
@@ -69,7 +69,7 @@ export default function SeriesScreen() {
       volumeId: v.id,
       title: v.label,
       reasons,
-      options: row ? coverCandidates({ cover_url: row.cover_url, isbn: row.isbn, source: row.source }, true) : [],
+      options: row ? pictureChoices({ cover_url: row.cover_url, isbn: row.isbn, source: row.source }) : [],
     };
   };
   const [error, setError] = useState<string | null>(null);

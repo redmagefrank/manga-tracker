@@ -5,6 +5,13 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"no open library"**: found why the Zelda books and others went back to a guide book or a
+  reader's photo: a refresh filled the empty cover link of hand-entered volumes with a listing's
+  thumbnail (often an Open Library upload), and the app trusts a hand-entered volume's link as a
+  person's choice, so it came first. Refreshes no longer touch that link, those thumbnails are
+  cleared, and Open Library is no longer picked automatically anywhere (it's only offered in Fix
+  this cover). Every volume is checked again; the app shows only covers saved under these rules.
+  Fixes made in Fix this cover apply for everyone.
 - **"cover picker"**: Fix this cover (press and hold a cover) shows every source's picture for
   the volume side by side: Amazon, Penguin Random House, Google Books, Open Library. Tap the right
   one and it's used for everyone from then on. For the rare book whose publisher picture is

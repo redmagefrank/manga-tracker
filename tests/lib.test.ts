@@ -666,6 +666,9 @@ test('saved covers from before the official-only rule are skipped; "+" counts in
   assert.equal(savedAt(`${id}-${before.toString(36)}.jpg`), before);
   assert.ok((savedAt(`${id}-${after.toString(36)}.jpg`) ?? 0) >= OFFICIAL_COVERS_SINCE);
   assert.equal(savedAt(`${id}.jpg`), null); // the oldest naming, no time
+  const { isCurrentSavedCover } = await import('../supabase/functions/_shared/cover-sources.ts');
+  assert.ok(isCurrentSavedCover(`${id}-c3-${after.toString(36)}.jpg`));
+  assert.ok(!isCurrentSavedCover(`${id}-${after.toString(36)}.jpg`));
   assert.notEqual(matchKey('.hack//G.U.+'), matchKey('.hack//G.U.'));
   assert.equal(matchKey('.hack//G.U.+'), matchKey('.hack//G.U. Plus'));
   assert.notEqual(matchKey('+Anima'), matchKey('Anima'));
@@ -722,11 +725,16 @@ test('cover choice: publisher scans first, then the sharpest (Sgt. Frog, Dec 202
   // Official pictures only: no Google Books or Open Library.
   assert.equal(urls.length, 3);
   assert.ok(urls.every((u) => /media-amazon|penguinrandomhouse/.test(u)));
-  // The server adds Google Books and Open Library as checked fallbacks.
-  const server = coverCandidates({ cover_url: null, isbn: '9781427810397' }, true);
-  assert.equal(server.length, 5);
+  // The server adds Google Books as a checked fallback; Open Library is only offered to pick.
+  const server = coverCandidates(
+    { cover_url: 'https://covers.openlibrary.org/b/id/1-M.jpg', isbn: '9781427810397' },
+    true,
+  );
+  assert.equal(server.length, 4);
   assert.match(server[3], /books\.google/);
-  assert.match(server[4], /openlibrary/);
+  assert.ok(!server.some((u) => u.includes('openlibrary')));
+  const { pictureChoices } = await import('../supabase/functions/_shared/cover-sources.ts');
+  assert.match(pictureChoices({ cover_url: null, isbn: '9781427810397' }).at(-1)!, /openlibrary/);
   const opt = (url: string, width: number, height: number, saved = false) => ({ url, width, height, bytes: 1, saved });
   const amazonL = opt(urls[0], 900, 1339);
   const amazonS = opt(urls[2], 336, 500);

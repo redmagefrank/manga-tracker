@@ -356,7 +356,8 @@ async function saveEdition(
       if (!row.release_date && v.releaseDate)
         Object.assign(patch, { release_date: v.releaseDate, date_approximate: v.approximateDate });
       if (!row.isbn && v.isbn) patch.isbn = v.isbn;
-      if (!row.cover_url && v.coverUrl) patch.cover_url = v.coverUrl;
+      // Never the cover link: on a hand-entered volume that link is treated as one a person chose,
+      // and a listing's thumbnail (an Open Library upload, a guide book) must not pass for one.
     } else if (!v.inferred) {
       if (v.releaseDate !== row.release_date)
         Object.assign(patch, { release_date: v.releaseDate, date_approximate: v.approximateDate });
