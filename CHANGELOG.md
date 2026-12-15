@@ -5,6 +5,8 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **You Were Experienced, I Was Not** (no app update needed): shows all 9 English volumes from
+  Panini, which the lookup's sources didn't list, with their covers.
 - **"cover sweep"**: Google Books sometimes sends a title page, back cover or contents page as a
   book's cover (+Anima, Othello 4, Tokyo Mew Mew 4, Guru Guru Pon-chan 9). The server now checks
   every Google picture for that and skips it, and the app only uses Google's picture until the
