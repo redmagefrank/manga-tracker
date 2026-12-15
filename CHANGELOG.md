@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **Cover cleanup** (no app update needed): the hourly job deletes saved cover files no volume
+  uses any more (left behind when a fix changed a volume's ISBN, for example), so the free 1 GB
+  of cover storage only holds covers in use. Files saved in the last day are never touched.
 - **You Were Experienced, I Was Not** (no app update needed): shows all 9 English volumes from
   Panini, which the lookup's sources didn't list, with their covers.
 - **"cover sweep"**: Google Books sometimes sends a title page, back cover or contents page as a

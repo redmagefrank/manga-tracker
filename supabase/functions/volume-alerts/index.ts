@@ -40,6 +40,8 @@ import {
   looksBlank,
   pickBestCover,
   SAVED_COVER_MARK,
+  unusedCoverFiles,
+  type StoredFile,
 } from '../_shared/cover-sources.ts';
 import { emailPendingBugReports } from '../_shared/bug-report.ts';
 import { healthProblems, type HealthVolume } from '../_shared/health.ts';
@@ -800,6 +802,44 @@ async function findCover(v: { cover_url: string | null; isbn: string | null; sou
   return { url: best.url, bytes: best.data, type: best.type, width: best.width, height: best.height };
 }
 
+/**
+ * Deletes saved cover files that no volume uses any more (see unusedCoverFiles), so the free
+ * plan's 1 GB of storage holds only covers on screen. At most `limit` files a run.
+ */
+async function cleanupCovers(db: Client, dry: boolean, summary: Summary, limit = 2000) {
+  const rows = await everyRow<{ cover_path: string }>((from, to) =>
+    db.from('volumes').select('cover_path').not('cover_path', 'is', null).order('id').range(from, to),
+  );
+  const inUse = new Set(rows.map((r) => r.cover_path));
+  const files: StoredFile[] = [];
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await db.storage.from('covers').list('', { limit: 1000, offset, sortBy: { column: 'name', order: 'asc' } });
+    if (error) throw new Error(error.message);
+    files.push(...((data ?? []) as StoredFile[]));
+    if (!data || data.length < 1000) break;
+  }
+  // A failed or empty answer about which covers are in use must never empty the bucket.
+  if (!inUse.size && files.length) {
+    summary.cleanup = { skipped: 'no saved covers found in the database' };
+    return;
+  }
+  const unused = unusedCoverFiles(files, inUse, Date.now()).slice(0, limit);
+  const bytes = unused.reduce((n, f) => n + (f.metadata?.size ?? 0), 0);
+  if (!dry)
+    for (let i = 0; i < unused.length; i += 100) {
+      const { error } = await db.storage.from('covers').remove(unused.slice(i, i + 100).map((f) => f.name));
+      if (error) throw new Error(error.message);
+    }
+  const total = files.reduce((n, f) => n + (f.metadata?.size ?? 0), 0);
+  summary.cleanup = {
+    files: files.length,
+    removed: unused.length,
+    freedMB: Math.round(bytes / 1e5) / 10,
+    storedMB: Math.round((total - (dry ? 0 : bytes)) / 1e5) / 10,
+    dry,
+  };
+}
+
 async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Summary, recheck = false) {
   // Look again at volumes where no cover was found (for example after a source fix).
   if (recheck && !dry) {
@@ -1074,6 +1114,7 @@ Deno.serve(async (req) => {
         Number(url.searchParams.get('batch') ?? body.batch ?? TITLE_PAGES_PER_RUN),
       );
     if (mode === 'refresh' || mode === 'all') await cacheCovers(db, 80, dry, summary);
+    if (mode === 'refresh' || mode === 'all' || mode === 'cleanup') await cleanupCovers(db, dry, summary);
     if (mode === 'inspect')
       await inspect(
         db,

@@ -203,7 +203,7 @@ export function coverShapeOk(width: number, height: number): boolean {
  * counts as one step less trusted), then the sharpest picture among equally trusted ones.
  * Placeholders and blank boxes are expected to be filtered out already.
  */
-export function pickBestCover(options: CoverOption[], manualUrl: string | null): CoverOption | null {
+export function pickBestCover<T extends CoverOption>(options: T[], manualUrl: string | null): T | null {
   // A fallback (Google Books, Open Library) counts only if it is shaped like a cover and big
   // enough to be a real scan: photos of a book on a table, thumbnails and odd crops are dropped.
   const usable = options.filter(
@@ -211,4 +211,21 @@ export function pickBestCover(options: CoverOption[], manualUrl: string | null):
   );
   const rank = (o: CoverOption) => coverTrust(o.url, manualUrl, o.saved) + (coverShapeOk(o.width, o.height) ? 0 : 1);
   return [...usable].sort((a, b) => rank(a) - rank(b) || b.width * b.height - a.width * a.height)[0] ?? null;
+}
+
+/** One file in the covers bucket, as Storage lists it. */
+export type StoredFile = { name: string; id: string | null; created_at?: string | null; metadata?: { size?: number } | null };
+
+/**
+ * Saved cover files no volume points to any more: left behind when a database fix cleared a
+ * volume's cover (a new ISBN, say) before the server saved a new one. Files newer than a day
+ * are kept, so a cover being saved right now is never caught between its upload and the
+ * database update. Folders (no id) are skipped.
+ */
+export function unusedCoverFiles(files: StoredFile[], inUse: Set<string>, now: number, minAgeMs = 86_400_000): StoredFile[] {
+  return files.filter((f) => {
+    if (!f.id || inUse.has(f.name)) return false;
+    const made = f.created_at ? Date.parse(f.created_at) : NaN;
+    return Number.isFinite(made) && now - made > minAgeMs;
+  });
 }

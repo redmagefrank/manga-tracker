@@ -1578,3 +1578,17 @@ test('Karneval: volumes marked "Part of omnibus volume N" go in that 2-in-1 (Dec
     ],
   );
 });
+
+test('unused cover files: only old files no volume points to', async () => {
+  const { unusedCoverFiles } = await import('../supabase/functions/_shared/cover-sources.ts');
+  const now = Date.parse('2026-12-15T12:00:00Z');
+  const old = '2026-12-10T00:00:00Z';
+  const files = [
+    { name: 'a-c4-1.jpg', id: '1', created_at: old },
+    { name: 'b-c3-1.jpg', id: '2', created_at: old },
+    { name: 'c-c4-2.jpg', id: '3', created_at: '2026-12-15T11:00:00Z' }, // saved an hour ago
+    { name: 'folder', id: null, created_at: null },
+  ];
+  const out = unusedCoverFiles(files, new Set(['a-c4-1.jpg']), now).map((f) => f.name);
+  assert.deepEqual(out, ['b-c3-1.jpg']);
+});
