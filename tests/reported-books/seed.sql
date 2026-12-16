@@ -120,6 +120,10 @@ begin
   perform pg_temp.vol(s, 1, '9781591164418');
   perform pg_temp.vol(s, 2, '9781591164425');
   perform pg_temp.vol(s, 3, null);
+  -- Death Note: Black Edition, All-in-One and 20th Anniversary vol. 1 missing (Dec 16).
+  s := pg_temp.series('Death Note');
+  perform pg_temp.vol(s, 1, '9781421501680');
+  perform pg_temp.vol(s, 12, '9781421513270');
   s := pg_temp.series('The Cain Saga');
   for n in 1..6 loop perform pg_temp.vol(s, n, null); end loop;
 end $$;

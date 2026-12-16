@@ -88,7 +88,7 @@ export function todayIso(now: Date = new Date()): string {
 }
 
 /** Collected editions: omnibus, deluxe, collector's, perfect and complete editions. */
-const COLLECTED = new Set(['omnibus', 'deluxe', 'collector', 'perfect', 'complete', 'special']);
+const COLLECTED = new Set(['omnibus', 'deluxe', 'collector', 'perfect', 'complete', 'special', 'black', 'allinone']);
 /** Short name of an edition line, as shown on tiles: "Omnibus 2", "Deluxe 1". */
 export const EDITION_LABEL: Record<string, string> = {
   omnibus: 'Omnibus',
@@ -97,6 +97,8 @@ export const EDITION_LABEL: Record<string, string> = {
   perfect: 'Perfect',
   complete: 'Complete',
   special: 'Special',
+  black: 'Black Edition',
+  allinone: 'All-in-One',
 };
 export const isCollected = (edition: string | undefined | null) => Boolean(edition && COLLECTED.has(edition));
 const isOmnibus = (v: VolumeInput) => isCollected(v.edition);

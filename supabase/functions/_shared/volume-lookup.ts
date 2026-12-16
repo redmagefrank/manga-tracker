@@ -55,7 +55,8 @@ let googleOutUntil = 0;
 const googleOut = () => Date.now() < googleOutUntil;
 // Sources that turned requests away during the current lookup, reported to the person.
 let trouble = new Set<string>();
-const COLLECTED_QUERIES = ['omnibus', 'deluxe', '"in-1"'];
+// "edition" catches named lines (collector's, Black Edition, All-in-One, anniversary).
+const COLLECTED_QUERIES = ['omnibus', 'deluxe', '"in-1"', 'edition'];
 const VARIANT_PAGES = 2; // other spellings of the name: enough to catch volumes listed only under that spelling
 
 type GoogleItem = {

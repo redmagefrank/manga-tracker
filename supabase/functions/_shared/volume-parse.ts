@@ -21,7 +21,7 @@ export type ParsedVolume = {
 };
 
 const SPECIAL_EDITION =
-  /\b(box ?set|omnibus|strategy guide|game guide|player'?s guide|official (?:strategy |game |collector'?s )?guide|walkthrough|prima|bradygames|hyrule historia|encyclopa?edia|arts? (?:and|&) artifacts|art of|creating a champion|\d+-in-\d+|collector'?s|deluxe|complete collection|light novel|novel|artbook|art book|fanbook|guidebook|coloring|anthology|official guide|anniversary|limited edition|variant cover|special edition|vols?\.?\s*\d+\s*[-–&]\s*\d+)\b/i;
+  /\b(box ?set|omnibus|strategy guide|game guide|player'?s guide|official (?:strategy |game |collector'?s )?guide|walkthrough|prima|bradygames|hyrule historia|encyclopa?edia|arts? (?:and|&) artifacts|art of|creating a champion|\d+-in-\d+|collector'?s|deluxe|complete collection|light novel|novel|artbook|art book|fanbook|guidebook|coloring|anthology|official guide|anniversary|limited edition|variant cover|special edition|black edition|all[- ]in[- ]one|vols?\.?\s*\d+\s*[-–&]\s*\d+)\b/i;
 // "Vol. 3", "Volume 03", "Book 3", "#3"
 const VOLUME_KEYWORD = /[,:;]?\s*\b(?:vol(?:ume)?\.?|book|#)\s*0*(\d{1,3})(?!\d)/i;
 // "Title 07", "Title 15 (Manga)"
@@ -796,11 +796,22 @@ function nameHeads(seriesTitles: string[]): Set<string> {
 // ---------------------------------------------------------------------------
 // Collected editions: omnibuses ("(Omnibus) Vol. 1-2", "3-in-1 Edition, Vol. 2 (Includes
 // Vols. 4, 5 & 6)"), deluxe hardcovers ("Deluxe Edition 1 (Vol. 1-3 Hardcover Omnibus)"),
-// collector's, perfect and complete editions. Each line is numbered on its own.
+// collector's, perfect and complete editions, named lines such as Death Note's Black Edition
+// (2-in-1s), and a whole series in one book ("All-in-One Edition"). Each line is numbered on
+// its own.
 // ---------------------------------------------------------------------------
 
 /** Collected-edition lines, stored as the volume's `edition`. */
-export const COLLECTED_EDITIONS = ['omnibus', 'deluxe', 'collector', 'perfect', 'complete', 'special'] as const;
+export const COLLECTED_EDITIONS = [
+  'omnibus',
+  'deluxe',
+  'collector',
+  'perfect',
+  'complete',
+  'special',
+  'black',
+  'allinone',
+] as const;
 export type CollectedEdition = (typeof COLLECTED_EDITIONS)[number];
 
 export type ParsedOmnibus = ParsedVolume & {
@@ -818,11 +829,13 @@ const INCLUDES = /\b(?:includes?|contains?|collects?)\s+(?:vols?\.?|volumes?)\s*
 const SPECIAL_PRINTING =
   /\b(?:\d+(?:st|nd|rd|th)\s+)?anniversary(?:\s+edition)?\b|\blimited edition\b|\bvariant(?: cover)? edition\b|\bspecial edition\b/i;
 const LINE_WORDS =
-  /\b(?:\d+(?:st|nd|rd|th)\s+anniversary(?:\s+edition)?|anniversary(?:\s+edition)?|limited\s+edition|variant(?:\s+cover)?\s+edition|special\s+edition)\b|\b(?:hard ?cover|paperback|deluxe(?:\s+edition)?|collector'?s(?:\s+edition)?|perfect(?:\s+edition)?|complete(?:\s+edition)?|kanzenban|omnibus(?:\s+edition)?|[2-9][- ]in[- ]1(?:\s+edition)?|edition)\b/gi;
+  /\b(?:black\s+edition|all[- ]in[- ]one(?:\s+edition)?|\d+(?:st|nd|rd|th)\s+anniversary(?:\s+edition)?|anniversary(?:\s+edition)?|limited\s+edition|variant(?:\s+cover)?\s+edition|special\s+edition)\b|\b(?:hard ?cover|paperback|deluxe(?:\s+edition)?|collector'?s(?:\s+edition)?|perfect(?:\s+edition)?|complete(?:\s+edition)?|kanzenban|omnibus(?:\s+edition)?|[2-9][- ]in[- ]1(?:\s+edition)?|edition)\b/gi;
 
 function lineOf(text: string): CollectedEdition | null {
   // A one-off printing of a single volume ("Bleach 20th Anniversary Edition, Vol. 1").
   if (SPECIAL_PRINTING.test(text)) return 'special';
+  if (/\ball[- ]in[- ]one\b/i.test(text)) return 'allinone';
+  if (/\bblack edition\b/i.test(text)) return 'black';
   if (/\bdeluxe\b/i.test(text)) return 'deluxe';
   if (/\bcollector'?s\b/i.test(text)) return 'collector';
   if (/\bperfect edition\b/i.test(text)) return 'perfect';
@@ -842,7 +855,8 @@ type OmnibusParts = {
 export function omnibusParts(text: string): OmnibusParts | null {
   const line = lineOf(text);
   if (!line) return null;
-  const perBook = Number(text.match(/\b([2-9])[- ]in[- ]1\b/i)?.[1]) || null;
+  // Death Note's Black Edition is always two volumes a book.
+  const perBook = Number(text.match(/\b([2-9])[- ]in[- ]1\b/i)?.[1]) || (line === 'black' ? 2 : null);
   let from: number | null = null;
   let to: number | null = null;
   let rest = text;
@@ -882,6 +896,8 @@ export function omnibusParts(text: string): OmnibusParts | null {
     number = sp.number;
   }
   if (from !== null && (to === null || to < from || to - from > 10)) [from, to] = [null, null];
+  // The whole series in one book: book 1, holding every volume (how many isn't known here).
+  if (line === 'allinone') return { line, base, number: 1, from: null, to: null };
   if (number === null && from === null) return null;
   if (number !== null && from === null && perBook) [from, to] = [(number - 1) * perBook + 1, number * perBook];
   // A special printing reprints the volume it's numbered as.

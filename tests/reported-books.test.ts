@@ -298,3 +298,35 @@ test('reported: digital-only volumes are not listed (Beck 13-34)', async () => {
   // Digital Manga Publishing prints books.
   assert.equal(englishVolumes({ publishers: [{ publisher_name: 'Digital Manga Publishing', type: 'English', notes: '3 Volumes' }] }), 3);
 });
+
+test("reported: named editions aren't dropped (Death Note Black Edition, All-in-One)", async () => {
+  const { parseOmnibuses, parseVolumes } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const book = (title: string, subtitle: string | null, isbn13: string, publishedDate: string) => ({
+    title, subtitle, isbn13, publishedDate, language: 'en', publisher: 'VIZ Media',
+  });
+  // As Open Library lists them.
+  const listings = [
+    book('Death Note', 'Black Edition, Vol. 1', '9781421539645', '2010'),
+    book('Death Note', 'Black Edition, Vol. 2', '9781421539652', '2011'),
+    book('Death Note', 'Black Edition, Vol. 6', '9781421539690', '2011'),
+    book('Death Note (All-In-One Edition)', null, '9781421597713', '2017'),
+    book('Death Note, Vol. 1', null, '9781421501680', '2005'),
+    book('Death Note, Vol. 2', null, '9781421501697', '2005'),
+  ];
+  const found = parseOmnibuses(listings, ['Death Note']);
+  const black = found.filter((o) => o.line === 'black');
+  assert.deepEqual(black.map((o) => [o.number, o.coversFrom, o.coversTo, o.isbn]), [
+    [1, 1, 2, '9781421539645'],
+    [2, 3, 4, '9781421539652'],
+    [3, 5, 6, null],
+    [4, 7, 8, null],
+    [5, 9, 10, null],
+    [6, 11, 12, '9781421539690'],
+  ]);
+  assert.deepEqual(found.filter((o) => o.line === 'allinone').map((o) => [o.number, o.isbn]), [[1, '9781421597713']]);
+  // The singles stay the singles: no Black Edition ISBN on volume 1 or 2.
+  assert.deepEqual(parseVolumes(listings, ['Death Note']).map((v) => [v.number, v.isbn]), [
+    [1, '9781421501680'],
+    [2, '9781421501697'],
+  ]);
+});

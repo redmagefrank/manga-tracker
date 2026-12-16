@@ -47,6 +47,8 @@ const EDITION_TITLE: Record<string, string> = {
   perfect: 'Perfect editions',
   complete: 'Complete editions',
   special: 'Special editions',
+  black: 'Black Edition (2-in-1)',
+  allinone: 'All-in-One Edition',
 };
 
 const STATUS_LABEL: Record<ReadingStatus, string> = {

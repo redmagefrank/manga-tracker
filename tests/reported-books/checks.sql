@@ -148,6 +148,12 @@ select pg_temp.expect('Roses and Champagne', 1, '9798893738162');
 select pg_temp.expect('Death Note Short Stories', 1, '9781974730735');
 select pg_temp.expect_numbers('Death Note Short Stories', 'standard', '{1}');
 select pg_temp.expect_numbers('The Cain Saga', 'standard', '{1,2,3,4,5}');
+select pg_temp.expect_numbers('Death Note', 'black', '{1,2,3,4,5,6}');
+select pg_temp.expect_ranges('Death Note', 'black');
+select pg_temp.expect('Death Note', 6, '9781421539690', edition => 'black');
+select pg_temp.expect('Death Note', 1, '9781421597713', edition => 'allinone');
+select pg_temp.expect('Death Note', 1, '9781974742790', edition => 'special');
+select pg_temp.expect_numbers('Death Note', 'standard', '{1,12}');
 do $$ begin
   if exists (select 1 from public.series where title_display = 'Bleach Short Story Edition') then
     insert into failures values ('Bleach Short Story Edition', 'still in the app (digital only in English)');

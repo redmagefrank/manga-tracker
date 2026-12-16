@@ -5,6 +5,13 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"editions"**: named editions are no longer dropped. The lookup didn't know the names
+  "Black Edition" and "All-in-One Edition", so those books were thrown away, and it never
+  asked the catalogues for "edition" books, so collector's and anniversary editions could be
+  buried. Both are fixed for every series; the series page has Black Edition (2-in-1) and
+  All-in-One sections. Death Note gets Black Edition 1-6, the All-in-One Edition and the 20th
+  Anniversary Edition of vol. 1 (entered by hand).
+
 - **"print-only"**: the app lists printed English books only. A Wikipedia row released only
   digitally (every release names a digital store such as ComiXology, no print ISBN), a
   digital-only ISBN, and a digital edition's count on MangaUpdates no longer make volumes.
