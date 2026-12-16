@@ -618,12 +618,32 @@ export function shelfIsbn(main: string | undefined, note: string | undefined): s
     .split(/<br\s*\/?>|\n/i)
     .filter((l) => isbn13(l));
   const printed = segments.find((l) => /\b(?:print|physical|paperback|hardcover|omnibus)\b/i.test(l));
-  return isbn13(printed ?? main);
+  if (printed) return isbn13(printed);
+  // Only a digital ISBN ("978-1-64212-515-3 (digital)"): there is no printed book.
+  if (segments.length && segments.every((l) => DIGITAL_ONLY.test(l))) return null;
+  return isbn13(main);
 }
 
 const PART_OF = /\b(?:part of|included in|collected in|contained in)\b[^)]*\b(?:omnibus|vol(?:ume)?\.?|book|edition)/i;
 
 const NOT_RELEASED = /^\s*(?:[-—–]|n\/?a|tba|tbd|none|unreleased)?\s*$/i;
+
+/** Digital-only stores and wording (not the print publisher Digital Manga). The app lists printed English books only. */
+export const DIGITAL_ONLY =
+  /\b(?:digital(?:ly)?(?!\s+manga)|comixology|kindle|e-?books?|webtoons?|k manga|manga plus|mangaplus|inkypen|book ?walker|azuki|izneo|mangamo|online)\b/i;
+
+/**
+ * An English release that was digital only: every release line names a digital store
+ * ("July 5, 2018 (ComiXology)", Beck 13-34), and no print ISBN is given.
+ */
+export function digitalOnlyRelease(rel: string, printIsbn: string | null): boolean {
+  if (printIsbn) return false;
+  const lines = rel
+    .split(/<br\s*\/?>|\n/i)
+    .map((l) => l.replace(/<[^>]+>|\{\{[^}]*\}\}/g, ' ').trim())
+    .filter(Boolean);
+  return lines.length > 0 && lines.every((l) => DIGITAL_ONLY.test(l));
+}
 
 /**
  * Reads every {{Graphic novel list}} in an article and groups the English volumes by
@@ -650,6 +670,7 @@ export function wikiSections(wikitext: string): WikiSection[] {
     // 1)", Karneval's 2-in-1s): it shares that book's ISBN and date, which marks the omnibus.
     const partOf = !isbn && PART_OF.test(relText);
     if (NOT_RELEASED.test(relText) && !isbn && !partOf) continue;
+    if (digitalOnlyRelease(rel, isbn)) continue; // only sold as an ebook
     const { date, approximate } = partOf ? { date: null, approximate: false } : wikiDate(rel);
     // Section path: the nearest heading of each level above this template.
     const above = headings.filter((h) => h.at < m.index!);

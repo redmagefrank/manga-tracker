@@ -83,9 +83,8 @@ do $$ begin
   end if;
 end $$;
 
-select pg_temp.expect('Beck: Mongolian Chop Squad', 13, '9781642122558');
-select pg_temp.expect('Beck: Mongolian Chop Squad', 34, '9781642123791');
-select pg_temp.expect_numbers('Beck: Mongolian Chop Squad', 'standard', array(select generate_series(1, 34)));
+-- Beck: printed in English up to vol. 12 only (13-34 were digital, Dec 16).
+select pg_temp.expect_numbers('Beck: Mongolian Chop Squad', 'standard', array(select generate_series(1, 12)));
 
 select pg_temp.expect('Barrage', 1, '9781421552750');
 select pg_temp.expect('Barrage', 2, '9781421555713');

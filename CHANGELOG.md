@@ -5,6 +5,12 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"print-only"**: the app lists printed English books only. A Wikipedia row released only
+  digitally (every release names a digital store such as ComiXology, no print ISBN), a
+  digital-only ISBN, and a digital edition's count on MangaUpdates no longer make volumes.
+  Numbers past Wikipedia's list with no book are removed on the next read, and every series
+  is read again. Beck keeps Tokyopop's 12 printed volumes; Kodansha's digital 13-34 are gone.
+
 - **"spin-offs"**: a spin-off is no longer searched by its parent's name. Bleach Short Story
   Edition has "BLEACH" as its Japanese title on AniList, so the lookup found every Bleach
   volume for it. Books a spin-off took from its parent (and extra volumes on any one-shot) are

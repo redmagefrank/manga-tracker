@@ -267,3 +267,30 @@ test("reported: a spin-off isn't searched by its parent's name (Bleach Short Sto
   assert.deepEqual(ownNames(['Demon Slayer: Kimetsu no Yaiba'], ['Demon Slayer']), ['Demon Slayer']);
   assert.deepEqual(ownNames(['Bleach', 'BLEACH'], ['BLEACH']), ['BLEACH']);
 });
+
+test('reported: digital-only volumes are not listed (Beck 13-34)', async () => {
+  const { wikiSections, shelfIsbn } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const { englishVolumes, englishComplete } = await import('../supabase/functions/_shared/mangaupdates.ts');
+  const row = (n: number, rel: string, isbn = '') =>
+    `{{Graphic novel list\n | VolumeNumber = ${n}\n | OriginalRelDate = 2002\n | LicensedRelDate = ${rel}\n | LicensedISBN = ${isbn}\n}}`;
+  const text = `== Volumes ==\n{{Graphic novel list/header}}\n${[
+    row(12, 'June 10, 2008 (Tokyopop)<br>July 5, 2018 (ComiXology)', '978-1-59532-781-9'),
+    row(13, 'July 5, 2018 (ComiXology)'),
+    row(34, 'February 27, 2019 (ComiXology)'),
+  ].join('\n')}\n{{Graphic novel list/footer}}`;
+  assert.deepEqual(wikiSections(text).flatMap((s) => s.volumes.map((v) => v.number)), [12]);
+  // Only a digital ISBN: no printed book. A print one beside it wins.
+  assert.equal(shelfIsbn('978-1-64212-515-3 (digital)', undefined), null);
+  assert.equal(shelfIsbn('978-1-64212-515-3 (digital)<br>978-1-63858-571-8 (physical)', undefined), '9781638585718');
+  // MangaUpdates: Kodansha's 34-volume digital edition doesn't count; Tokyopop's 12 do.
+  const detail = {
+    publishers: [
+      { publisher_name: 'Tokyopop', type: 'English', notes: '12 Volumes (Discontinued)' },
+      { publisher_name: 'Kodansha USA', type: 'English', notes: '34 Volumes (Complete) - Digital' },
+    ],
+  };
+  assert.equal(englishVolumes(detail), 12);
+  assert.equal(englishComplete(detail), false);
+  // Digital Manga Publishing prints books.
+  assert.equal(englishVolumes({ publishers: [{ publisher_name: 'Digital Manga Publishing', type: 'English', notes: '3 Volumes' }] }), 3);
+});

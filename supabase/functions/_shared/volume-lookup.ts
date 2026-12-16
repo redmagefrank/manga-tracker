@@ -166,7 +166,7 @@ async function fetchOpenLibrary(
  * series' next open in the app and by the hourly job (oldest first), so a fix reaches every
  * series without opening each one.
  */
-export const LIST_RULES_UPDATED_AT = Date.parse('2026-12-13T22:20:00Z');
+export const LIST_RULES_UPDATED_AT = Date.parse('2026-12-16T22:30:00Z');
 
 export type EnglishEditions = {
   volumes: ParsedVolume[];
@@ -644,6 +644,17 @@ export async function syncEnglishVolumes(
       });
   const fillOnly = Boolean(wikipediaFailed);
   const a = await saveEdition(db, series.id, 'standard', volumes, fillOnly);
+  // Wikipedia's list ends here: numbers past it with no book (digital-only volumes, like
+  // Beck 13-34, saved before those were left out) are removed. Books entered by hand stay.
+  if (fromWikipedia && !wikipediaFailed && volumes.length)
+    await db
+      .from('volumes')
+      .delete()
+      .eq('series_id', series.id)
+      .eq('edition', 'standard')
+      .gt('number', Math.max(...volumes.map((v) => v.number)))
+      .is('isbn', null)
+      .neq('source', 'manual');
   let b = { added: 0, updated: 0 };
   let omnibusError: Error | null = null;
   try {
