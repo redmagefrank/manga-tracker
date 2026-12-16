@@ -136,9 +136,11 @@ async function withTitleCovers(found: Found[]): Promise<Found[]> {
   );
 }
 
-/** A result's pictures: English covers, or AniList's when no English book is known. */
-const coversOf = (m: Found) =>
-  m.englishCovers.length ? m.englishCovers : m.coverImage.large ? [m.coverImage.large] : [];
+/**
+ * A result's pictures: English covers only. AniList's picture is the Japanese cover, so a
+ * result whose English cover isn't known (yet) shows a plain tile in its colour instead.
+ */
+const coversOf = (m: Found) => m.englishCovers;
 
 /** Names that differ by more than capitals ("Bleach" and "BLEACH" are one name), first spelling kept. */
 function distinctNames(names: (string | null | undefined)[]): string[] {
@@ -342,8 +344,7 @@ export default function Search() {
         matchedName: r.matchedName,
         meta: metaLine(r.item),
         coverUrl: r.item.coverImage.large,
-        // English covers first (the library's copy, then the app's or Open Library's volume 1);
-        // AniList's Japanese picture only when no English book is known.
+        // English covers only (the library's copy, then the app's or Open Library's volume 1).
         covers: r.inLibrary ? seriesCoverSources(r.inLibrary.series, r.inLibrary.volumes) : coversOf(r.item),
         coverColor: r.item.coverImage.color,
         tag: r.inLibrary ? 'In library' : undefined,

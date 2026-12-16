@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"no japanese art"**: search never shows AniList's picture (the Japanese cover). A result
+  whose English cover isn't found yet shows a plain tile in its colour, so nothing flashes from
+  Japanese to English.
+
 - **"english catalogue"**: the Open Library suggestions in search need an English-language
   ISBN. Open Library often leaves out a book's language, so foreign editions such as "Frieren
   Tome" (French) were offered as series.
