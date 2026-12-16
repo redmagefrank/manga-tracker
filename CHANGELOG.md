@@ -5,6 +5,13 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"search covers"**: search finds English covers for series nobody has added yet. Open
+  Library was only asked about the typed text ("demon sl"), which rarely turns up volume 1, so
+  most results kept AniList's Japanese picture until added. The top results without a cover
+  now get volume 1 looked up by their own name ("<title> vol 1"), and the pictures switch to
+  English a moment after the list appears. Collected editions ("Fruits Basket Collector's
+  Edition") are no longer offered as series of their own from the Open Library catalogue.
+
 - **"english art"**: search shows English covers. The dropdown and results used AniList's
   picture, which is the Japanese cover; they now use the app's English volume 1 cover (or the
   library's own picture), else volume 1 by the ISBN Open Library gives, and AniList's only when

@@ -61,6 +61,10 @@ export type CatalogSeries = { name: string; volumes: number; coverUrl: string | 
 /** Mixed case beats all-lowercase or all-capitals; then the most common spelling. */
 const casingScore = (n: string) => (/[A-Z]/.test(n) && /[a-z]/.test(n) ? 2 : 0);
 
+/** Words that name an edition of a series rather than a series. */
+const EDITION_NAME =
+  /\b(?:collector'?s|deluxe|omnibus|perfect edition|complete edition|special edition|black edition|all[- ]in[- ]one|[2-9][- ]in[- ]1|anniversary|limited edition|box ?set|hard ?cover|kanzenban|vizbig|library edition|ultimate edition)\b/i;
+
 /** Series with numbered English volumes in Open Library whose name matches the search. */
 export async function searchCatalog(query: string): Promise<CatalogSeries[]> {
   const params = new URLSearchParams({
@@ -81,6 +85,9 @@ export async function searchCatalog(query: string): Promise<CatalogSeries[]> {
     const split = splitVolume(l.title);
     if (!split) continue;
     const name = split.base.replace(/[\s,:;-]+$/, '').trim();
+    // A collected or special edition ("Fruits Basket Collector's Edition") is a line of books
+    // in its series, found when the series is added: never a series of its own.
+    if (EDITION_NAME.test(name)) continue;
     const key = matchKey(name);
     if (key.length < 3 || !(key.includes(q) || q.includes(key))) continue;
     const g = groups.get(key) ?? { names: new Map(), numbers: new Map() };
@@ -217,4 +224,27 @@ export function firstEnglishIsbn(m: SearchResult, names: BookNames | null): stri
     if (isbn) return isbn;
   }
   return null;
+}
+
+/**
+ * Volume 1's English ISBN for a series, from an Open Library search for "<title> vol 1", for
+ * an English cover in search. A listing named like the series wins; else the first volume 1
+ * filed under its Japanese title (Open Library files Demon Slayer as 鬼滅の刃 1, with VIZ's
+ * English ISBN). Null when none is found or Open Library didn't answer.
+ */
+export async function firstVolumeIsbn(title: string): Promise<string | null> {
+  const params = new URLSearchParams({ q: `${title} vol 1`, fields: OPEN_LIBRARY_FIELDS, limit: '20' });
+  const res = await fetch(`https://openlibrary.org/search.json?${params}`).catch(() => null);
+  if (!res?.ok) return null;
+  const json = await res.json().catch(() => null);
+  const want = matchKey(title);
+  let fallback: string | null = null;
+  for (const l of openLibraryListings(json?.docs ?? [])) {
+    const split = splitVolume(l.title);
+    if (split?.number !== 1 || !l.isbn13 || !ENGLISH_ISBN.test(l.isbn13)) continue;
+    const base = matchKey(split.base.replace(/[\s,:;-]+$/, ''));
+    if (base === want) return l.isbn13;
+    if (!fallback && !/[a-z]/i.test(split.base)) fallback = l.isbn13;
+  }
+  return fallback;
 }

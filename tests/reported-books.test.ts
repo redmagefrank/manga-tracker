@@ -342,3 +342,23 @@ test("reported: named editions aren't dropped (Death Note Black Edition, All-in-
     [2, '9781421501697'],
   ]);
 });
+
+test("reported: a collector's edition isn't offered as its own series (Fruits Basket)", async () => {
+  const { searchCatalog } = await import('../supabase/functions/_shared/catalog-search.ts');
+  const realFetch = globalThis.fetch;
+  const doc = (title: string, isbn: string) => ({ title, language: ['eng'], isbn: [isbn] });
+  globalThis.fetch = (async () =>
+    Response.json({
+      docs: [
+        doc("Fruits Basket Collector's Edition, Vol. 1", '9780316360166'),
+        doc("Fruits Basket Collector's Edition, Vol. 2", '9780316360173'),
+        doc('Fruits Basket, Vol. 1', '9781591826033'),
+        doc('Fruits Basket, Vol. 2', '9781591826040'),
+      ],
+    })) as typeof fetch;
+  try {
+    assert.deepEqual((await searchCatalog('fruits basket')).map((c) => c.name), ['Fruits Basket']);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

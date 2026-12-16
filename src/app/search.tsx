@@ -13,6 +13,7 @@ import { SeriesCover } from '@/components/series-cover';
 import {
   englishBookNames,
   firstEnglishIsbn,
+  firstVolumeIsbn,
   hasEnglishVolumes,
   knownEditions,
   oneShotIsBook,
@@ -97,6 +98,30 @@ async function findSeries(q: string): Promise<Found[]> {
     .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0))
     .map((m) => ({ ...m, englishCovers: englishCoversFor(m, withVolumes.get(m.id), firstEnglishIsbn(m, bookNames)) }));
 }
+const MAX_TITLE_COVER_LOOKUPS = 8;
+
+/**
+ * For the top results with no English cover yet, volume 1's ISBN from an Open Library search
+ * by the result's own title (see firstVolumeIsbn). Returns the same list when nothing was found.
+ */
+async function withTitleCovers(found: Found[]): Promise<Found[]> {
+  const todo = found.filter((m) => !m.englishCovers.length).slice(0, MAX_TITLE_COVER_LOOKUPS);
+  if (!todo.length) return found;
+  const isbns = new Map<number, string>();
+  await Promise.all(
+    todo.map(async (m) => {
+      const title = m.title.english ?? m.title.romaji;
+      if (!title) return;
+      const isbn = await firstVolumeIsbn(title).catch(() => null);
+      if (isbn) isbns.set(m.id, isbn);
+    }),
+  );
+  if (!isbns.size) return found;
+  return found.map((m) =>
+    isbns.has(m.id) ? { ...m, englishCovers: coverCandidates({ isbn: isbns.get(m.id)!, cover_url: null }) } : m,
+  );
+}
+
 /** A result's pictures: English covers, or AniList's when no English book is known. */
 const coversOf = (m: Found) =>
   m.englishCovers.length ? m.englishCovers : m.coverImage.large ? [m.coverImage.large] : [];
@@ -190,6 +215,13 @@ export default function Search() {
           if (!cancelled) {
             setResults({ query: q, items: found });
             setError(null);
+          }
+          // Then English covers for the top results still without one (typed text like
+          // "demon sl" doesn't find their books): each looked up by its own title.
+          const covered = await withTitleCovers(found);
+          if (covered !== found) {
+            cache.current.set(key, covered);
+            if (!cancelled) setResults({ query: q, items: covered });
           }
         } catch (e) {
           if (!cancelled) setError(e instanceof Error ? e.message : String(e));
