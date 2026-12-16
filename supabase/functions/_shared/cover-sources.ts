@@ -216,14 +216,17 @@ export function pickBestCover<T extends CoverOption>(options: T[], manualUrl: st
   const usable = options.filter(
     (o) => coverTrust(o.url, manualUrl, o.saved) < 2 || (coverShapeOk(o.width, o.height) && o.width >= 250),
   );
-  // Penguin Random House always sends the flat publisher cover. When another picture of the
-  // same book is shaped differently (Amazon's angled photos with the spine showing, as for
-  // Bleach 48, are wider), it's not the flat cover, so Penguin's comes first.
-  const flat = usable.find((o) => o.url.includes('images.penguinrandomhouse.com'));
+  // Penguin Random House always sends the flat publisher cover. When an Amazon picture of the
+  // same book is shaped differently (angled photos with the spine showing, as for Bleach 48,
+  // are wider), it's not the flat cover, so the flat one comes first. Without Penguin, Google's
+  // picture (usually the publisher's flat cover, but small) is the yardstick; it's used only
+  // then, as the last resort, never when Amazon's matches it.
+  const flat =
+    usable.find((o) => o.url.includes('images.penguinrandomhouse.com')) ?? usable.find((o) => isGoogleCover(o.url));
   const notFlat = (o: CoverOption) =>
-    Boolean(flat) && o !== flat && !(manualUrl && o.url === manualUrl) && !o.saved && !sameShape(o, flat!);
+    Boolean(flat) && o.url.includes('media-amazon.com') && !(manualUrl && o.url === manualUrl) && !sameShape(o, flat!);
   const rank = (o: CoverOption) =>
-    coverTrust(o.url, manualUrl, o.saved) + (coverShapeOk(o.width, o.height) ? 0 : 1) + (notFlat(o) ? 1 : 0);
+    coverTrust(o.url, manualUrl, o.saved) + (coverShapeOk(o.width, o.height) ? 0 : 1) + (notFlat(o) ? 2 : 0);
   return [...usable].sort((a, b) => rank(a) - rank(b) || b.width * b.height - a.width * a.height)[0] ?? null;
 }
 

@@ -1664,3 +1664,11 @@ test("flat covers first: Amazon's angled photo with the spine loses to Penguin's
   assert.equal(pickBestCover([amazon(900, 1292), { ...prh, width: 279 }], null)?.width, 900); // Karneval's shape
   assert.equal(pickBestCover([amazon(900, 1328)], null)?.width, 900); // no Penguin picture to compare with
 });
+
+test('flat covers without Penguin: Google is the yardstick and the last resort', async () => {
+  const { pickBestCover } = await import('../supabase/functions/_shared/cover-sources.ts');
+  const amazon = (w: number, h: number) => ({ url: 'https://m.media-amazon.com/images/P/1.01._SCRMZZZZZZ_SX900_.jpg', width: w, height: h, bytes: 1 });
+  const google = { url: 'https://books.google.com/books/content?vid=ISBN1&printsec=frontcover&img=1&zoom=1&fife=w800', width: 300, height: 450, bytes: 1 };
+  assert.equal(pickBestCover([amazon(900, 1350), google], null)?.width, 900); // same flat cover: Amazon's sharper copy
+  assert.equal(pickBestCover([amazon(900, 1328), google], null)?.url, google.url); // Amazon's is angled
+});
