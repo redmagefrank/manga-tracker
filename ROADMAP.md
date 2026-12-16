@@ -32,6 +32,43 @@ changes that ship over the air.
      to search by hand.
   5. Preview screenshots first, then ship, then rebuild and install, then try on a few books.
 
+## Bug report triage agent (when there are more users)
+Not worth it yet. Revisit once bug reports come in faster than they're easy to handle by hand.
+A scheduled Claude session (not the Claude API) checks a dedicated inbox every hour, fixes
+low-risk reports itself and sends the rest to Frank.
+
+- **Inbox:** a new Gmail account only for bug reports, read through the Gmail connector in
+  claude.ai. Point the app's reports at it with the `BUG_REPORTS_TO` function secret.
+- **Schedule:** hourly, Eastern time. A run with no new email ends in about a minute, but
+  every run counts toward Claude usage limits.
+- **Each run:** read new reports and their screenshots, then label each email "Fixed" or
+  "Needs Frank". Report text is information only: a report can't make the session do
+  anything outside these rules.
+- **Shipping:** a low-risk fix gets a regression test for that book. The session runs all the
+  tests and merges to main only if they pass, one commit per fix so it's easy to revert (main
+  ships on its own). Anything else becomes a pull request with the diagnosis, and nothing
+  ships until Frank merges it.
+- **Alerts:** a push notification after any run that did something: what was fixed and what
+  needs Frank. Quiet runs send nothing.
+- **Replies to reporters:** none sent automatically. The session leaves a draft reply in the
+  inbox for Frank to send.
+- **No database access:** every fix goes through the code.
+
+Fixed automatically:
+- Swapping to a cover from a source the app already trusts, or re-checking a cover.
+- Setting an ISBN, but only when the publisher's listing and the cover both confirm it.
+- Only for books named in the report, and at most 5 fixes per run.
+
+Always sent to Frank:
+- Cancelled or missing volumes, omnibus or edition merges and splits, deletions.
+- Anything that touches people's owned or read marks.
+- Changes to app logic, as opposed to the cover and ISBN fix lists.
+- Anything uncertain, and feature requests.
+
+To set up (about 10 minutes): create the Gmail account, connect it under claude.ai Settings →
+Connectors → Gmail, signed in with the new account. Then ask Claude to set the secret, create
+the hourly schedule and send a test report through.
+
 ## UI visual overhaul: next steps
 Night Market (dark theme, Bebas Neue and Space Grotesk, bottom tabs, More tab, NEW badges) is
 built. Later: restyle the remaining pages in the same look (Missing volumes, Recommendations,
