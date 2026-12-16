@@ -257,7 +257,7 @@ test("reported: a spin-off isn't searched by its parent's name (Bleach Short Sto
   // AniList: romaji "Bleach Short Story Edition", Japanese title "BLEACH", synonyms below.
   const titles = ['Bleach Short Story Edition'];
   const other = ['BLEACH', 'Bleach 0', 'Bleach Pilot', 'Bleach Official Character Book SoulS'];
-  assert.deepEqual(ownNames(titles, other), ['Bleach Pilot', 'Bleach Official Character Book SoulS']);
+  assert.deepEqual(ownNames(titles, other), ['Bleach Pilot']);
   const listings = [1, 2, 3].map((n) => ({
     title: `Bleach, Vol. ${n}`, language: 'en', publisher: 'VIZ Media', publishedDate: '2004', isbn13: `978142150${n}000`,
   }));
@@ -266,6 +266,10 @@ test("reported: a spin-off isn't searched by its parent's name (Bleach Short Sto
   // A series' own short names stay: "Demon Slayer" is not a spin-off word away from its title.
   assert.deepEqual(ownNames(['Demon Slayer: Kimetsu no Yaiba'], ['Demon Slayer']), ['Demon Slayer']);
   assert.deepEqual(ownNames(['Bleach', 'BLEACH'], ['BLEACH']), ['BLEACH']);
+  // VIZ's character book (where the one-shot was printed) is no volume of it either.
+  const { singleVolume } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const souls = [{ title: 'Bleach Official Character Book SoulS', language: 'en', publishedDate: '2008', isbn13: '9781421517742' }];
+  assert.equal(singleVolume(souls, [...titles, ...ownNames(titles, other)], true), null);
 });
 
 test('reported: digital-only volumes are not listed (Beck 13-34)', async () => {

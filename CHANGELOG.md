@@ -9,7 +9,10 @@ version line (☰ menu) shows once that change has reached your phone.
   digitally (every release names a digital store such as ComiXology, no print ISBN), a
   digital-only ISBN, and a digital edition's count on MangaUpdates no longer make volumes.
   Numbers past Wikipedia's list with no book are removed on the next read, and every series
-  is read again. Beck keeps Tokyopop's 12 printed volumes; Kodansha's digital 13-34 are gone.
+  is read again. Beck keeps Tokyopop's 12 printed volumes and gets Kodansha's new 2-in-1
+  omnibuses 1-4 (Nov 2026 to Aug 2027); Kodansha's digital 13-34 are gone. Bleach Short Story
+  Edition (digital only in English) is removed, and a guide book's name ("Official Character
+  Book") is no longer searched as a series' name.
 
 - **"spin-offs"**: a spin-off is no longer searched by its parent's name. Bleach Short Story
   Edition has "BLEACH" as its Japanese title on AniList, so the lookup found every Bleach

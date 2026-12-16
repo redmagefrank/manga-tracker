@@ -237,7 +237,7 @@ export function baseKeys(base: string): string[] {
 const GUIDE_PUBLISHER = /\b(prima|bradygames|brady games|piggyback|future press|dorling kindersley|dk publishing)\b/i;
 
 const NOT_A_VOLUME =
-  /\b(box ?set|strategy guide|game guide|player'?s guide|official (?:strategy |game |collector'?s )?guide|walkthrough|prima|bradygames|hyrule historia|encyclopa?edia|arts? (?:and|&) artifacts|art of|creating a champion|light novel|novel|artbook|art book|fanbook|guidebook|coloring|anthology|calendar|poster|sticker|summary of)\b/i;
+  /\b(box ?set|strategy guide|game guide|player'?s guide|official (?:strategy |game |collector'?s )?guide|walkthrough|prima|bradygames|hyrule historia|encyclopa?edia|arts? (?:and|&) artifacts|art of|creating a champion|light novel|novel|artbook|art book|fanbook|guidebook|character book|data ?book|coloring|anthology|calendar|poster|sticker|summary of)\b/i;
 
 /**
  * For a series printed as one book (a one-shot such as "Dr. STONE Reboot: Byakuya"), whose
@@ -760,14 +760,18 @@ export const SPIN_OFF_SUBTITLE =
 
 /**
  * A series' other names (Japanese title, synonyms) without the ones that name the work it
- * spun off from. Bleach's Short Story Edition has "BLEACH" as its Japanese title and "Bleach 0"
+ * spun off from, or a guide book it was printed in. Bleach's Short Story Edition has "BLEACH" as its Japanese title and "Bleach 0"
  * as a synonym: searching those finds every Bleach volume. A name is dropped when one of the
  * series' own titles is that name plus spin-off words ("Short Story Edition", "Gaiden"...).
  */
 export function ownNames(mainTitles: (string | null | undefined)[], otherNames: string[]): string[] {
-  const mains = mainTitles.filter((t): t is string => Boolean(t)).map(nameKey);
+  const titles = mainTitles.filter((t): t is string => Boolean(t));
+  const mains = titles.map(nameKey);
   return otherNames.filter((n) => {
     const name = nameKey(n);
+    // A name of another book it was printed in ("Bleach Official Character Book SoulS"), unless
+    // the series itself is that kind of book.
+    if (NOT_A_VOLUME.test(n) && !titles.some((t) => NOT_A_VOLUME.test(t))) return false;
     // "Bleach 0" (a pilot numbered 0) is Bleach's name with a number.
     const base = nameKey((splitVolume(n)?.base ?? n).replace(/\s+\d+$/, ''));
     if (mains.includes(name)) return true;

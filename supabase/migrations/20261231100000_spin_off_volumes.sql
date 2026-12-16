@@ -39,3 +39,10 @@ gone as (
 update public.series s
 set volumes_synced_at = null
 where s.id in (select series_id from gone);
+
+-- Bleach Short Story Edition itself: in English it was only ever digital (the app lists
+-- printed books only), so the series is removed, with anyone's library or wishlist entry for
+-- it. It no longer passes the search filter either (no English book of its own).
+delete from public.series
+where anilist_id = 41330
+   or lower(title_display) = 'bleach short story edition';

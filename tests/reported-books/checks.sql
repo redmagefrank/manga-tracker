@@ -85,6 +85,10 @@ end $$;
 
 -- Beck: printed in English up to vol. 12 only (13-34 were digital, Dec 16).
 select pg_temp.expect_numbers('Beck: Mongolian Chop Squad', 'standard', array(select generate_series(1, 12)));
+-- and Kodansha's 2-in-1 omnibuses (from Nov 2026).
+select pg_temp.expect_numbers('Beck: Mongolian Chop Squad', 'omnibus', '{1,2,3,4}');
+select pg_temp.expect('Beck: Mongolian Chop Squad', 1, '9798888778470', edition => 'omnibus');
+select pg_temp.expect('Beck: Mongolian Chop Squad', 4, '9798888778777', edition => 'omnibus');
 
 select pg_temp.expect('Barrage', 1, '9781421552750');
 select pg_temp.expect('Barrage', 2, '9781421555713');
@@ -144,7 +148,11 @@ select pg_temp.expect('Roses and Champagne', 1, '9798893738162');
 select pg_temp.expect('Death Note Short Stories', 1, '9781974730735');
 select pg_temp.expect_numbers('Death Note Short Stories', 'standard', '{1}');
 select pg_temp.expect_numbers('The Cain Saga', 'standard', '{1,2,3,4,5}');
-select pg_temp.expect_numbers('Bleach Short Story Edition', 'standard', '{}');
+do $$ begin
+  if exists (select 1 from public.series where title_display = 'Bleach Short Story Edition') then
+    insert into failures values ('Bleach Short Story Edition', 'still in the app (digital only in English)');
+  end if;
+end $$;
 do $$
 begin
   if not exists (select 1 from public.volumes v join public.series s on s.id = v.series_id
