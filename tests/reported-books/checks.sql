@@ -83,6 +83,10 @@ do $$ begin
   end if;
 end $$;
 
+select pg_temp.expect('Beck: Mongolian Chop Squad', 13, '9781642122558');
+select pg_temp.expect('Beck: Mongolian Chop Squad', 34, '9781642123791');
+select pg_temp.expect_numbers('Beck: Mongolian Chop Squad', 'standard', array(select generate_series(1, 34)));
+
 select pg_temp.expect_numbers('Naruto', 'omnibus', array(select generate_series(1, 24)));
 select pg_temp.expect_ranges('Naruto', 'omnibus');
 select pg_temp.expect_range('Naruto', 'omnibus', 24, 70, 72);

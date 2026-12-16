@@ -5,6 +5,8 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **Beck** (no app update needed): vols. 13–34 get Kodansha's ISBNs (digital only, 2020), so
+  their covers load like vols. 1–12.
 - **Bleach Collector's Edition, All You Need Is Kill** (no app update needed): Bleach gets
   the Collector's Edition Vol. 1 hardcover (VIZ, 2008), which counts vol. 1 as owned. All You
   Need Is Kill shows its one English book, the 2-in-1 holding vols. 1–2, in place of the two
