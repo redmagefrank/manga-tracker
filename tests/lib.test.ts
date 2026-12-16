@@ -1596,3 +1596,8 @@ test('unused cover files: only old files no volume points to', async () => {
   const out = unusedCoverFiles(files, new Set(['a-c4-1.jpg']), now).map((f) => f.name);
   assert.deepEqual(out, ['b-c3-1.jpg']);
 });
+
+test("Google's 128x184 'image not available' card is a placeholder", async () => {
+  const { isPlaceholderCover } = await import('../supabase/functions/_shared/cover-sources.ts');
+  assert.ok(isPlaceholderCover('https://books.google.com/books/content?vid=ISBN9781421543017&img=1', 128, 184));
+});

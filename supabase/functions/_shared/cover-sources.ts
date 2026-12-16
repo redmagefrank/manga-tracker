@@ -108,8 +108,8 @@ export function isPlaceholderCover(url: string, width: number, height: number): 
   if (width <= 1 || height <= 1) return true;
   if (url.includes('images.penguinrandomhouse.com')) return (width === 297 && height === 449) || width === height;
   if (url.includes('books.google.com/books/content?vid=')) {
-    // The "image not available" card: 128x170 or 128x178, or 800x1115 when asked for 800 wide.
-    return (width === 128 && (height === 170 || height === 178)) || (width === 800 && height === 1115);
+    // The "image not available" card: 128x170, 128x178 or 128x184, or 800x1115 when asked for 800 wide.
+    return (width === 128 && (height === 170 || height === 178 || height === 184)) || (width === 800 && height === 1115);
   }
   return false;
 }
