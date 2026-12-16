@@ -737,6 +737,25 @@ export function wikiTitleMatches(pageTitle: string, seriesTitles: string[]): boo
 export const SPIN_OFF_SUBTITLE =
   /\b(short stor(y|ies)|side stor(y|ies)|gaiden|spin-?off|one-?shots?|anthology|tanpen(shuu?)?|bangai(hen)?|special|extras?|prequel|sequel|another|academy|gakuen|official|guide(book)?|fan ?book|novel|picture book|chibi)\b/i;
 
+/**
+ * A series' other names (Japanese title, synonyms) without the ones that name the work it
+ * spun off from. Bleach's Short Story Edition has "BLEACH" as its Japanese title and "Bleach 0"
+ * as a synonym: searching those finds every Bleach volume. A name is dropped when one of the
+ * series' own titles is that name plus spin-off words ("Short Story Edition", "Gaiden"...).
+ */
+export function ownNames(mainTitles: (string | null | undefined)[], otherNames: string[]): string[] {
+  const mains = mainTitles.filter((t): t is string => Boolean(t)).map(nameKey);
+  return otherNames.filter((n) => {
+    const name = nameKey(n);
+    // "Bleach 0" (a pilot numbered 0) is Bleach's name with a number.
+    const base = nameKey((splitVolume(n)?.base ?? n).replace(/\s+\d+$/, ''));
+    if (mains.includes(name)) return true;
+    return !mains.some((m) =>
+      [name, base].some((k) => k && m.startsWith(`${k} `) && SPIN_OFF_SUBTITLE.test(m.slice(k.length))),
+    );
+  });
+}
+
 /** Keys for each name's part before a subtitle: "Frieren: Beyond Journey's End" -> "frieren". */
 function nameHeads(seriesTitles: string[]): Set<string> {
   const out = new Set<string>();

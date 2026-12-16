@@ -113,6 +113,13 @@ begin
   s := pg_temp.series('Death Note Short Stories');
   perform pg_temp.vol(s, 1, '9781421501680');
   perform pg_temp.vol(s, 2, '9781421501697');
+  -- Bleach Short Story Edition: a one-shot holding Bleach's volumes, found under its Japanese
+  -- title "BLEACH" (Dec 16).
+  s := pg_temp.series('Bleach Short Story Edition');
+  update public.series set title_english = null, format = 'ONE_SHOT' where id = s;
+  perform pg_temp.vol(s, 1, '9781591164418');
+  perform pg_temp.vol(s, 2, '9781591164425');
+  perform pg_temp.vol(s, 3, null);
   s := pg_temp.series('The Cain Saga');
   for n in 1..6 loop perform pg_temp.vol(s, n, null); end loop;
 end $$;

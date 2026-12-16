@@ -251,3 +251,19 @@ test('reported: a series with volumes but no book for any of them shows in Needs
   assert.deepEqual(stillProblems(['No English volumes found'], { volumes: [vol(null)], today: '2026-12-16' }), ['No English volumes found']);
   assert.deepEqual(stillProblems(['No English volumes found'], { volumes: [vol('9781421552750')], today: '2026-12-16' }), []);
 });
+
+test("reported: a spin-off isn't searched by its parent's name (Bleach Short Story Edition)", async () => {
+  const { ownNames, parseVolumes } = await import('../supabase/functions/_shared/volume-parse.ts');
+  // AniList: romaji "Bleach Short Story Edition", Japanese title "BLEACH", synonyms below.
+  const titles = ['Bleach Short Story Edition'];
+  const other = ['BLEACH', 'Bleach 0', 'Bleach Pilot', 'Bleach Official Character Book SoulS'];
+  assert.deepEqual(ownNames(titles, other), ['Bleach Pilot', 'Bleach Official Character Book SoulS']);
+  const listings = [1, 2, 3].map((n) => ({
+    title: `Bleach, Vol. ${n}`, language: 'en', publisher: 'VIZ Media', publishedDate: '2004', isbn13: `978142150${n}000`,
+  }));
+  assert.equal(parseVolumes(listings, [...titles, ...other]).length, 3); // how it went wrong
+  assert.equal(parseVolumes(listings, [...titles, ...ownNames(titles, other)]).length, 0);
+  // A series' own short names stay: "Demon Slayer" is not a spin-off word away from its title.
+  assert.deepEqual(ownNames(['Demon Slayer: Kimetsu no Yaiba'], ['Demon Slayer']), ['Demon Slayer']);
+  assert.deepEqual(ownNames(['Bleach', 'BLEACH'], ['BLEACH']), ['BLEACH']);
+});

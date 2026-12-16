@@ -79,6 +79,15 @@ async function findSeries(q: string): Promise<AniListManga[]> {
     .filter((m) => hasEnglishVolumes(m, { withVolumes, bookNames, oneShotBooks }))
     .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
 }
+/** Names that differ by more than capitals ("Bleach" and "BLEACH" are one name), first spelling kept. */
+function distinctNames(names: (string | null | undefined)[]): string[] {
+  const seen = new Set<string>();
+  return names.filter((n): n is string => {
+    if (!n || seen.has(n.toLowerCase())) return false;
+    seen.add(n.toLowerCase());
+    return true;
+  });
+}
 const entryNames = (e: LibraryEntry) => [
   e.series.title_display,
   e.series.title_english,
@@ -412,9 +421,9 @@ function ResultCard({
     setAdding(false);
   }
   // English title on top, romaji underneath. Japanese and alternate names still match the search but aren't shown.
-  const [main, ...others] = [
-    ...new Set([m.title.english, m.title.romaji, m.title.native].filter(Boolean) as string[]),
-  ].slice(0, 2);
+  const [main, ...others] = distinctNames([m.title.english, m.title.romaji]).concat(
+    m.title.english || m.title.romaji ? [] : distinctNames([m.title.native]),
+  );
 
   async function add(toWishlist = false) {
     setAdding(true);

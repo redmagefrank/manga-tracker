@@ -145,6 +145,14 @@ select pg_temp.expect('Roses and Champagne', 1, '9798893738162');
 select pg_temp.expect('Death Note Short Stories', 1, '9781974730735');
 select pg_temp.expect_numbers('Death Note Short Stories', 'standard', '{1}');
 select pg_temp.expect_numbers('The Cain Saga', 'standard', '{1,2,3,4,5}');
+select pg_temp.expect_numbers('Bleach Short Story Edition', 'standard', '{}');
+do $$
+begin
+  if not exists (select 1 from public.volumes v join public.series s on s.id = v.series_id
+    where s.title_display = 'Bleach' and v.number = 1 and v.isbn = '9781591164418') then
+    insert into failures values ('Bleach 1', 'removed by the Short Story Edition fix');
+  end if;
+end $$;
 
 do $$
 declare n int; msg text;

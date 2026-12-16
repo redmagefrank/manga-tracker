@@ -9,6 +9,7 @@ import { mangaUpdatesInfo } from './mangaupdates.ts';
 import { wikipediaVolumes } from './wikipedia.ts';
 import {
   mergeOmnibuses,
+  ownNames,
   OPEN_LIBRARY_FIELDS,
   openLibraryListings,
   parseOmnibuses,
@@ -204,6 +205,7 @@ export async function findEnglishVolumes(
   options: LookupOptions = {},
 ): Promise<EnglishEditions> {
   trouble = new Set();
+  otherNames = ownNames([series.title_english, series.title_display, series.title_romaji], otherNames);
   const publisher = series.publisher_en?.trim() ?? '';
   const onlyPublisher = publisher ? ` inpublisher:"${publisher.replace(/"/g, '')}"` : '';
   const googleKey = options.googleKey ?? '';
@@ -585,12 +587,14 @@ export async function syncEnglishVolumes(
 ): Promise<SyncResult> {
   // Volumes entered as a list of ISBNs (one edition the sources can't tell apart): keep them.
   if (series.format === ISBN_LIST) return { found: 0, added: 0, updated: 0 };
+  const mainTitles = [series.title_english, series.title_display, series.title_romaji];
+  otherNames = ownNames(mainTitles, otherNames);
   const mu = options.mangaUpdates
     ? await mangaUpdatesInfo(
         [series.title_english, series.title_display, series.title_romaji, ...otherNames].filter(Boolean) as string[],
       )
     : null;
-  if (mu?.names.length) otherNames = [...otherNames, ...mu.names];
+  if (mu?.names.length) otherNames = ownNames(mainTitles, [...otherNames, ...mu.names]);
   // A series added by name in lowercase (before names were tidied): show it properly.
   if (!series.anilist_id && series.title_display && series.title_display === series.title_display.toLowerCase()) {
     const name = titleCase(series.title_display);

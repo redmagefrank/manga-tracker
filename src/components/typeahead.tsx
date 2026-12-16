@@ -226,7 +226,7 @@ export function Typeahead({
                         </T>
                       ))}
                     </T>
-                    {s.matchedName && s.matchedName !== s.title ? (
+                    {s.matchedName && s.matchedName.toLowerCase() !== s.title.toLowerCase() ? (
                       <T size={12} secondary numberOfLines={1}>
                         {highlight(s.matchedName, value, (b) => (
                           <T size={12} weight="700" secondary>

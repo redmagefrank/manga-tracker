@@ -5,6 +5,12 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"spin-offs"**: a spin-off is no longer searched by its parent's name. Bleach Short Story
+  Edition has "BLEACH" as its Japanese title on AniList, so the lookup found every Bleach
+  volume for it. Books a spin-off took from its parent (and extra volumes on any one-shot) are
+  removed and those series read again. Search no longer shows a name twice when it differs
+  only in capitals ("Bleach" / "BLEACH").
+
 - **"barrage"**: the volume lookup also asks Wikipedia for "<name> (manga)", since its search
   can miss an article named that way (searching Barrage found the artillery article). Barrage
   gets both VIZ volumes, and every series with no ISBN'd volumes is read again under the new
