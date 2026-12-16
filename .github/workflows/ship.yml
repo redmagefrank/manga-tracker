@@ -27,6 +27,12 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      # Every book a reader reported: each fix is replayed on an empty copy of the database
+      # (the runner's own Postgres) and checked, so no update can undo one.
+      - name: Reported books
+        run: |
+          sudo systemctl start postgresql.service
+          PSQL="sudo -u postgres psql" scripts/ci/reported-books.sh
 
   ship:
     needs: check

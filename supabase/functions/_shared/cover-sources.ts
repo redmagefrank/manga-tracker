@@ -152,6 +152,24 @@ export function looksBlank(bytes: number, width: number, height: number): boolea
   return pixels >= 40000 && bytes / pixels < 0.05;
 }
 
+/**
+ * The server's checks on one downloaded picture, true when it is not a cover: a stand-in
+ * card, a flat grey box, a Google "cover" that is really a printed page, or one of Amazon's
+ * cut-off scans. The pixel checks are done by the caller (they need the picture decoded).
+ */
+export function rejectCover(
+  url: string,
+  o: { width: number; height: number; bytes: number; printedPage?: boolean; cutOff?: boolean },
+): boolean {
+  return (
+    o.bytes < 1000 ||
+    isPlaceholderCover(url, o.width, o.height) ||
+    looksBlank(o.bytes, o.width, o.height) ||
+    (isGoogleCover(url) && Boolean(o.printedPage)) ||
+    (url.includes('media-amazon.com') && Boolean(o.cutOff))
+  );
+}
+
 /** Width and height of a JPEG, PNG, GIF or WebP image, read from its header; null if unknown. */
 export function imageSize(b: Uint8Array): { width: number; height: number; type: string } | null {
   const u16 = (i: number) => (b[i] << 8) | b[i + 1];
@@ -246,11 +264,10 @@ export function pickBestCover<T extends CoverOption>(options: T[], manualUrl: st
   );
   // Penguin Random House always sends the flat publisher cover. When an Amazon picture of the
   // same book is shaped differently (angled photos with the spine showing, as for Bleach 48,
-  // are wider), it's not the flat cover, so the flat one comes first. Without Penguin, Google's
-  // picture (usually the publisher's flat cover, but small) is the yardstick; it's used only
-  // then, as the last resort, never when Amazon's matches it.
-  const flat =
-    usable.find((o) => o.url.includes('images.penguinrandomhouse.com')) ?? usable.find((o) => isGoogleCover(o.url));
+  // are wider), it's not the flat cover, so the flat one comes first. Google's picture is no
+  // yardstick: its crops vary by a few percent, so it would beat Amazon's sharp flat cover
+  // (+Anima 2), and it's only ever the last resort.
+  const flat = usable.find((o) => o.url.includes('images.penguinrandomhouse.com'));
   const notFlat = (o: CoverOption) =>
     Boolean(flat) && o.url.includes('media-amazon.com') && !(manualUrl && o.url === manualUrl) && !sameShape(o, flat!);
   const rank = (o: CoverOption) =>

@@ -1,0 +1,138 @@
+-- Checks that every reported book's fix still holds after all database changes have run
+-- (twice: so a later change can't undo an earlier fix, and each change is safe to run again).
+-- Lists every book that went backwards, then fails.
+
+create temp table failures (book text, problem text);
+
+-- The volume's ISBN and, when given, its cover link, entered by hand.
+create or replace function pg_temp.expect(title text, n int, isbn text, cover text = null,
+  edition text = 'standard') returns void language plpgsql as $$
+declare v record;
+begin
+  select v2.* into v from public.volumes v2 join public.series s on s.id = v2.series_id
+  where s.title_display = title and v2.number = n and v2.edition = expect.edition;
+  if not found then
+    insert into failures values (format('%s %s %s', title, edition, n), 'missing');
+    return;
+  end if;
+  if v.isbn is distinct from expect.isbn then
+    insert into failures values (format('%s %s %s', title, edition, n), format('ISBN %s, should be %s', coalesce(v.isbn, 'none'), expect.isbn));
+  end if;
+  if cover is not null and v.cover_url is distinct from cover then
+    insert into failures values (format('%s %s %s', title, edition, n), format('cover link %s, should be %s', coalesce(v.cover_url, 'none'), cover));
+  end if;
+  if v.source <> 'manual' then
+    insert into failures values (format('%s %s %s', title, edition, n), 'not marked as entered by hand, so a refresh could change it');
+  end if;
+end $$;
+
+-- Which volume numbers an edition of a series has, and (for collected books) their ranges.
+create or replace function pg_temp.expect_numbers(title text, edition text, want int[]) returns void
+language plpgsql as $$
+declare got int[];
+begin
+  select coalesce(array_agg(v.number order by v.number), '{}') into got
+  from public.volumes v join public.series s on s.id = v.series_id
+  where s.title_display = title and v.edition = expect_numbers.edition;
+  if got is distinct from want then
+    insert into failures values (format('%s (%s)', title, edition), format('volumes %s, should be %s', got, want));
+  end if;
+end $$;
+
+create or replace function pg_temp.expect_ranges(title text, edition text) returns void
+language plpgsql as $$
+declare bad text;
+begin
+  select string_agg(format('%s: %s-%s', v.number, v.covers_from, v.covers_to), ', ') into bad
+  from public.volumes v join public.series s on s.id = v.series_id
+  where s.title_display = title and v.edition = expect_ranges.edition
+    and (v.covers_from is null or v.covers_to is null or v.covers_to < v.covers_from);
+  if bad is not null then
+    insert into failures values (format('%s (%s)', title, edition), 'books without the volumes they hold: ' || bad);
+  end if;
+end $$;
+
+create or replace function pg_temp.expect_range(title text, edition text, n int, first int, last int)
+returns void language plpgsql as $$
+begin
+  if not exists (select 1 from public.volumes v join public.series s on s.id = v.series_id
+    where s.title_display = title and v.edition = expect_range.edition and v.number = n
+      and v.covers_from = first and v.covers_to = last) then
+    insert into failures values (format('%s %s %s', title, edition, n), format('should hold vols. %s-%s', first, last));
+  end if;
+end $$;
+
+select pg_temp.expect('Bleach', 48, '9781421543017', 'https://images.penguinrandomhouse.com/cover/9781421543017');
+select pg_temp.expect('Bleach', 49, '9781421543024', 'https://images.penguinrandomhouse.com/cover/9781421543024');
+select pg_temp.expect('Bleach', 56, '9781421554761', 'https://images.penguinrandomhouse.com/cover/9781421554761');
+select pg_temp.expect_numbers('Bleach', 'omnibus', array(select generate_series(1, 25)));
+select pg_temp.expect_ranges('Bleach', 'omnibus');
+select pg_temp.expect_range('Bleach', 'omnibus', 25, 73, 74);
+select pg_temp.expect('Bleach', 1, '9781974735983', null, 'special');
+select pg_temp.expect_range('Bleach', 'special', 1, 1, 1);
+
+select pg_temp.expect_numbers('Naruto', 'omnibus', array(select generate_series(1, 24)));
+select pg_temp.expect_ranges('Naruto', 'omnibus');
+select pg_temp.expect_range('Naruto', 'omnibus', 24, 70, 72);
+
+select pg_temp.expect('+Anima', 1, '9781598163476');
+select pg_temp.expect('+Anima', 2, '9781598163483');
+select pg_temp.expect('+Anima', 3, '9781598163490');
+
+select pg_temp.expect('Demon Slayer: Kimetsu no Yaiba', 5, '9781974700561', 'https://images.penguinrandomhouse.com/cover/9781974700561');
+
+select pg_temp.expect('Sgt. Frog', 14, '9781427804600', 'https://books.google.com/books/content?vid=ISBN9781427804600&printsec=frontcover&img=1&zoom=1&fife=w800');
+select pg_temp.expect('Sgt. Frog', 21, '9781427833358', 'https://books.google.com/books/content?vid=ISBN9781427833358&printsec=frontcover&img=1&zoom=1&fife=w800');
+
+select pg_temp.expect('The Legend of Zelda: Majora''s Mask', 1, '9781421523293', 'https://m.media-amazon.com/images/P/1421523299.01._SCRMZZZZZZ_SX900_.jpg');
+select pg_temp.expect('The Legend of Zelda: The Minish Cap', 1, '9781421523347');
+select pg_temp.expect('The Legend of Zelda: Oracle of Ages', 1, '9781421523316');
+select pg_temp.expect('The Legend of Zelda: Four Swords', 2, '9781421523330');
+do $$ begin
+  if not exists (select 1 from public.volumes v join public.series s on s.id = v.series_id
+    where s.title_display like '%Legendary Edition' and v.isbn = '9781421589640' and v.source = 'catalog') then
+    insert into failures values ('Majora''s Mask / A Link to the Past Legendary Edition', 'changed by a fix meant for another book');
+  end if;
+end $$;
+
+select pg_temp.expect_numbers('Karneval', 'standard', '{}');
+select pg_temp.expect_numbers('Karneval', 'omnibus', array(select generate_series(1, 14)));
+select pg_temp.expect_range('Karneval', 'omnibus', 14, 27, 28);
+
+select pg_temp.expect('Othello', 4, '9780345480002');
+select pg_temp.expect('Othello', 6, '9780345484383');
+select pg_temp.expect('Othello', 7, '9780345484390');
+select pg_temp.expect('Tokyo Mew Mew', 4, '9781591822394');
+select pg_temp.expect_range('Tokyo Mew Mew', 'omnibus', 3, 5, 7);
+do $$ begin
+  if not exists (select 1 from public.volumes v join public.series s on s.id = v.series_id
+    where s.title_display = 'Tokyo Mew Mew a la Mode' and v.isbn = '9781591828983' and v.source = 'catalog') then
+    insert into failures values ('Tokyo Mew Mew a la Mode', 'changed by a fix meant for Tokyo Mew Mew');
+  end if;
+end $$;
+
+select pg_temp.expect('Guru Guru Pon-chan', 6, '9780345481436');
+select pg_temp.expect('Guru Guru Pon-chan', 9, '9780345481467');
+select pg_temp.expect('Goong', 26, '9780316282550');
+
+select pg_temp.expect_numbers('Demon Sacred', 'standard', '{1,2,3,4}');
+
+select pg_temp.expect_numbers('You Were Experienced, I Was Not: Our Dating Story', 'standard', array(select generate_series(1, 9)));
+select pg_temp.expect('You Were Experienced, I Was Not: Our Dating Story', 1, '9781804912591');
+select pg_temp.expect('You Were Experienced, I Was Not: Our Dating Story', 9, '9781804914755');
+
+select pg_temp.expect('Perfect World', 1, '9781632368119');
+select pg_temp.expect('Roses and Champagne', 1, '9798893738162');
+select pg_temp.expect('Death Note Short Stories', 1, '9781974730735');
+select pg_temp.expect_numbers('Death Note Short Stories', 'standard', '{1}');
+select pg_temp.expect_numbers('The Cain Saga', 'standard', '{1,2,3,4,5}');
+
+do $$
+declare n int; msg text;
+begin
+  select count(*), string_agg(format('  %s: %s', book, problem), E'\n' order by book) into n, msg from failures;
+  if n > 0 then
+    raise exception E'% reported book fix(es) went backwards:\n%', n, msg;
+  end if;
+  raise notice 'All reported book fixes hold.';
+end $$;

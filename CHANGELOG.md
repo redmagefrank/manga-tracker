@@ -5,6 +5,12 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"reported books"**: every book a reader has reported is now checked before each update
+  ships. Each database fix is replayed on an empty copy of the database and checked, and
+  each reported cover goes through the cover rules again with what its sources really sent.
+  If an update would undo a fix, it stops before reaching anyone. The checks caught one rule
+  already: Google's picture is no longer the yardstick for Amazon's flat covers, since its
+  slightly different crop could make Google's small copy win (+Anima 2).
 - **Majora's Mask** (no app update needed): uses Amazon's sharp 900-pixel cover, like the
   other Zelda books.
 - **"whole covers"**: the cover check skips Amazon's broken scans, where the bottom of the

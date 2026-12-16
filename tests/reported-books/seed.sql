@@ -1,0 +1,105 @@
+-- Every book a reader reported, as it was when they reported it (wrong ISBN, wrong cover,
+-- extra volumes...). scripts/ci/reported-books.sh loads this into an empty copy of the
+-- database, runs every database change again, then checks.sql checks each fix still holds.
+-- To add a report: add its broken rows here and its check in checks.sql.
+
+create or replace function pg_temp.series(title text) returns uuid language sql as $$
+  insert into public.series (title_display, title_english) values (title, title) returning id
+$$;
+
+create or replace function pg_temp.vol(sid uuid, n int, isbn text, edition text = 'standard',
+  source text = 'catalog', cover text = null) returns void language sql as $$
+  insert into public.volumes (series_id, number, edition, isbn, source, cover_url)
+  values (sid, n, edition, isbn, source, cover)
+$$;
+
+do $$
+declare s uuid;
+begin
+  -- Bleach 48, 49, 56: another printing's ISBN, then Amazon's angled photos (Dec 15-16).
+  s := pg_temp.series('Bleach');
+  perform pg_temp.vol(s, 1, '9781591164418');
+  perform pg_temp.vol(s, 48, '9781421599999');
+  perform pg_temp.vol(s, 49, '9781421599998');
+  perform pg_temp.vol(s, 56, '9781421599997');
+  perform pg_temp.vol(s, 7, null, 'omnibus');
+
+  -- Naruto: 3-in-1s with no ranges ("not known which volumes are inside", Dec 15).
+  s := pg_temp.series('Naruto');
+  perform pg_temp.vol(s, 1, '9781421539898', 'omnibus');
+
+  -- +Anima 2: a printed title page, then the wrong book record (Dec 14 and 16).
+  s := pg_temp.series('+Anima');
+  perform pg_temp.vol(s, 1, null);
+  perform pg_temp.vol(s, 2, '9781427804426', 'standard', 'manual');
+  perform pg_temp.vol(s, 3, null);
+
+  -- Demon Slayer 5: Amazon's scan is cut off into grey (Dec 16).
+  s := pg_temp.series('Demon Slayer: Kimetsu no Yaiba');
+  perform pg_temp.vol(s, 4, '9781974700554');
+  perform pg_temp.vol(s, 5, '9781974700561');
+
+  -- Sgt. Frog 14 (faded Amazon scan) and 21 (Amazon's "ART NOT FINAL" mock-up).
+  s := pg_temp.series('Sgt. Frog');
+  perform pg_temp.vol(s, 14, '9781427804600');
+  perform pg_temp.vol(s, 21, '9781427833358');
+
+  -- Zelda: a video game guide's ISBN (Majora's Mask, Minish Cap), another Zelda book's
+  -- (Oracle of Ages), and Majora's Mask's small cover (Dec 13-16). The Legendary Edition
+  -- that shares its name must be left alone.
+  s := pg_temp.series('The Legend of Zelda: Majora''s Mask');
+  perform pg_temp.vol(s, 1, '9780761530817');
+  s := pg_temp.series('The Legend of Zelda: Majora''s Mask / A Link to the Past Legendary Edition');
+  perform pg_temp.vol(s, 1, '9781421589640');
+  s := pg_temp.series('The Legend of Zelda: The Minish Cap');
+  perform pg_temp.vol(s, 1, '9780744005899');
+  s := pg_temp.series('The Legend of Zelda: Oracle of Ages');
+  perform pg_temp.vol(s, 1, '9781421523309');
+  s := pg_temp.series('The Legend of Zelda: Four Swords');
+  perform pg_temp.vol(s, 1, null);
+
+  -- Karneval: 28 Japanese volumes listed; English has 14 two-in-ones (Dec 14).
+  s := pg_temp.series('Karneval');
+  for n in 1..28 loop perform pg_temp.vol(s, n, null); end loop;
+
+  -- Othello 4, 6, 7 (grey boxes) and Tokyo Mew Mew 4 (a contents page), Dec 14.
+  s := pg_temp.series('Othello');
+  for n in 1..7 loop perform pg_temp.vol(s, n, null); end loop;
+  s := pg_temp.series('Tokyo Mew Mew');
+  for n in 1..7 loop perform pg_temp.vol(s, n, null); end loop;
+  perform pg_temp.vol(s, 1, null, 'omnibus');
+  perform pg_temp.vol(s, 3, null, 'omnibus');
+  s := pg_temp.series('Tokyo Mew Mew a la Mode');
+  perform pg_temp.vol(s, 1, '9781591828983');
+
+  -- Guru Guru Pon-chan 6 and 9 (library-rebind ISBNs, then the wrong picture).
+  s := pg_temp.series('Guru Guru Pon-chan');
+  perform pg_temp.vol(s, 6, '9781435249399');
+  perform pg_temp.vol(s, 9, '9781435249400');
+
+  -- Goong 26: no cover.
+  s := pg_temp.series('Goong');
+  perform pg_temp.vol(s, 26, null);
+
+  -- Demon Sacred: cancelled after vol. 4; 5 and 6 were listed (Dec 15).
+  s := pg_temp.series('Demon Sacred');
+  for n in 1..6 loop perform pg_temp.vol(s, n, null); end loop;
+
+  -- You Were Experienced, I Was Not: Panini's 9 books, not the light novels (Dec 15).
+  s := pg_temp.series('You Were Experienced, I Was Not: Our Dating Story');
+  perform pg_temp.vol(s, 1, '9781638585749');
+  perform pg_temp.vol(s, 10, '9781638585800');
+
+  -- Older reports: another book with the same name (Perfect World 1, Roses and Champagne 1),
+  -- the main series' volumes on a one-shot (Death Note Short Stories), a sequel's volume
+  -- (The Cain Saga 6).
+  s := pg_temp.series('Perfect World');
+  perform pg_temp.vol(s, 1, '9781642121902');
+  s := pg_temp.series('Roses and Champagne');
+  perform pg_temp.vol(s, 1, '9781299296862');
+  s := pg_temp.series('Death Note Short Stories');
+  perform pg_temp.vol(s, 1, '9781421501680');
+  perform pg_temp.vol(s, 2, '9781421501697');
+  s := pg_temp.series('The Cain Saga');
+  for n in 1..6 loop perform pg_temp.vol(s, n, null); end loop;
+end $$;

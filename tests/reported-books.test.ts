@@ -1,0 +1,127 @@
+// Every cover a reader reported, replayed through the server's real cover checks with what each
+// source actually sent (sizes and pixel checks measured at the time). If a later change to the
+// cover rules would bring back a reported picture, this fails before the update ships.
+// The database side of each fix (ISBNs, cover links, volume lists) is checked by
+// scripts/ci/reported-books.sh. To add a report: add a case here and/or there.
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import {
+  coverCandidates,
+  pickBestCover,
+  rejectCover,
+} from '../supabase/functions/_shared/cover-sources.ts';
+
+type Sent = { width: number; height: number; bytes: number; printedPage?: boolean; cutOff?: boolean };
+type Case = {
+  book: string;
+  volume: { isbn: string; cover_url?: string; source?: string };
+  /** What each source sent, by a piece of its address; a source not listed sent nothing. */
+  sent: Record<string, Sent>;
+  /** A piece of the address of the picture that must be picked, or null for the numbered tile. */
+  picks: string | null;
+};
+
+const AMAZON_BIG = '_SCRMZZZZZZ_SX900_';
+const AMAZON_SMALL = '_SCLZZZZZZZ_';
+const PRH = 'penguinrandomhouse';
+const GOOGLE = 'books.google';
+
+const CASES: Case[] = [
+  {
+    book: 'Bleach 48 (Amazon has an angled photo with the spine showing)',
+    volume: { isbn: '9781421543017', cover_url: 'https://images.penguinrandomhouse.com/cover/9781421543017', source: 'manual' },
+    sent: { [AMAZON_BIG]: { width: 900, height: 1328, bytes: 180000 }, [PRH]: { width: 267, height: 400, bytes: 40000 } },
+    picks: PRH,
+  },
+  {
+    book: 'Bleach 48, if the cover link were ever lost: the flat-cover rule still picks Penguin',
+    volume: { isbn: '9781421543017' },
+    sent: { [AMAZON_BIG]: { width: 900, height: 1328, bytes: 180000 }, [PRH]: { width: 267, height: 400, bytes: 40000 } },
+    picks: PRH,
+  },
+  {
+    book: 'Demon Slayer 5 (Amazon scan cut off into grey)',
+    volume: { isbn: '9781974700561' },
+    sent: {
+      [AMAZON_BIG]: { width: 900, height: 1350, bytes: 106026, cutOff: true },
+      [AMAZON_SMALL]: { width: 333, height: 500, bytes: 20964, cutOff: true },
+      [PRH]: { width: 267, height: 400, bytes: 45000 },
+      [GOOGLE]: { width: 300, height: 450, bytes: 30000 },
+    },
+    picks: PRH,
+  },
+  {
+    book: '+Anima 2 under the wrong ISBN (Google sends a printed title page)',
+    volume: { isbn: '9781427804426' },
+    sent: { [GOOGLE]: { width: 300, height: 457, bytes: 8945, printedPage: true } },
+    picks: null,
+  },
+  {
+    book: '+Anima 2 under the right ISBN',
+    volume: { isbn: '9781598163483', source: 'manual' },
+    sent: {
+      [AMAZON_BIG]: { width: 900, height: 1350, bytes: 120000 },
+      [AMAZON_SMALL]: { width: 120, height: 180, bytes: 9000 },
+      [GOOGLE]: { width: 300, height: 459, bytes: 30000 },
+    },
+    picks: 'images/P/1598163485',
+  },
+  {
+    book: 'Tokyo Mew Mew 4 (Google sends a contents page)',
+    volume: { isbn: '9781591822394' },
+    sent: { [GOOGLE]: { width: 300, height: 450, bytes: 12000, printedPage: true } },
+    picks: null,
+  },
+  {
+    book: 'Othello 4 (Google "image not available" card, Penguin stand-in)',
+    volume: { isbn: '9780345480002' },
+    sent: { [PRH]: { width: 297, height: 449, bytes: 9000 }, [GOOGLE]: { width: 128, height: 184, bytes: 3000 } },
+    picks: null,
+  },
+  {
+    book: 'Sgt. Frog 21 (Amazon only has the "ART NOT FINAL" mock-up)',
+    volume: {
+      isbn: '9781427833358',
+      cover_url: 'https://books.google.com/books/content?vid=ISBN9781427833358&printsec=frontcover&img=1&zoom=1&fife=w800',
+      source: 'manual',
+    },
+    sent: { [AMAZON_SMALL]: { width: 333, height: 500, bytes: 30000 }, [PRH]: { width: 297, height: 449, bytes: 9000 }, [GOOGLE]: { width: 300, height: 450, bytes: 30000 } },
+    picks: GOOGLE,
+  },
+  {
+    book: "Majora's Mask (a small copy was kept instead of Amazon's sharp scan)",
+    volume: {
+      isbn: '9781421523293',
+      cover_url: 'https://m.media-amazon.com/images/P/1421523299.01._SCRMZZZZZZ_SX900_.jpg',
+      source: 'manual',
+    },
+    sent: {
+      [AMAZON_BIG]: { width: 900, height: 1350, bytes: 200000 },
+      [PRH]: { width: 267, height: 400, bytes: 40000 },
+      [GOOGLE]: { width: 300, height: 450, bytes: 30000 },
+    },
+    picks: AMAZON_BIG,
+  },
+  {
+    book: "Majora's Mask when Amazon doesn't answer: never Google's small copy over Penguin's",
+    volume: { isbn: '9781421523293' },
+    sent: { [PRH]: { width: 267, height: 400, bytes: 40000 }, [GOOGLE]: { width: 300, height: 450, bytes: 30000 } },
+    picks: PRH,
+  },
+];
+
+for (const c of CASES) {
+  test(`reported: ${c.book}`, () => {
+    const volume = { cover_url: c.volume.cover_url ?? null, isbn: c.volume.isbn, source: c.volume.source };
+    const options = coverCandidates(volume).flatMap((url) => {
+      const key = Object.keys(c.sent).find((k) => url.includes(k));
+      const sent = key ? c.sent[key] : null;
+      return sent && !rejectCover(url, sent) ? [{ url, ...sent }] : [];
+    });
+    const best = pickBestCover(options, volume.source === 'manual' ? volume.cover_url : null);
+    if (c.picks === null) assert.equal(best, null, `should show the numbered tile, picked ${best?.url}`);
+    else assert.ok(best?.url.includes(c.picks), `should pick ${c.picks}, picked ${best?.url ?? 'nothing'}`);
+  });
+}

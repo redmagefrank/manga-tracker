@@ -41,6 +41,7 @@ import {
   isPlaceholderCover,
   looksBlank,
   pickBestCover,
+  rejectCover,
   SAVED_COVER_MARK,
   unusedCoverFiles,
   type StoredFile,
@@ -807,15 +808,15 @@ async function findCover(v: { cover_url: string | null; isbn: string | null; sou
         }
         const bytes = new Uint8Array(await res.arrayBuffer());
         const size = imageSize(bytes);
-        if (
-          !size ||
-          bytes.length < 1000 ||
-          isPlaceholderCover(url, size.width, size.height) ||
-          looksBlank(bytes.length, size.width, size.height) ||
-          (isGoogleCover(url) && printedPage(bytes, size.type)) ||
-          (await amazonCutOff(url))
-        )
-          return null;
+        if (!size) return null;
+        const checks = { width: size.width, height: size.height, bytes: bytes.length };
+        // The cheap checks first; the pixel checks only for pictures that pass them.
+        if (rejectCover(url, checks)) return null;
+        const pixels = {
+          printedPage: isGoogleCover(url) && printedPage(bytes, size.type),
+          cutOff: await amazonCutOff(url),
+        };
+        if (rejectCover(url, { ...checks, ...pixels })) return null;
         return { url, data: bytes, bytes: bytes.length, ...size };
       } catch {
         unreachable = true; // timeout or network error

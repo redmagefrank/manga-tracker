@@ -1690,12 +1690,14 @@ test("flat covers first: Amazon's angled photo with the spine loses to Penguin's
   assert.equal(pickBestCover([amazon(900, 1328)], null)?.width, 900); // no Penguin picture to compare with
 });
 
-test('flat covers without Penguin: Google is the yardstick and the last resort', async () => {
+test('flat covers without Penguin: Google is never the yardstick, only the last resort (+Anima 2)', async () => {
   const { pickBestCover } = await import('../supabase/functions/_shared/cover-sources.ts');
   const amazon = (w: number, h: number) => ({ url: 'https://m.media-amazon.com/images/P/1.01._SCRMZZZZZZ_SX900_.jpg', width: w, height: h, bytes: 1 });
-  const google = { url: 'https://books.google.com/books/content?vid=ISBN1&printsec=frontcover&img=1&zoom=1&fife=w800', width: 300, height: 450, bytes: 1 };
-  assert.equal(pickBestCover([amazon(900, 1350), google], null)?.width, 900); // same flat cover: Amazon's sharper copy
-  assert.equal(pickBestCover([amazon(900, 1328), google], null)?.url, google.url); // Amazon's is angled
+  const google = (w: number, h: number) => ({ url: 'https://books.google.com/books/content?vid=ISBN1&printsec=frontcover&img=1&zoom=1&fife=w800', width: w, height: h, bytes: 1 });
+  assert.equal(pickBestCover([amazon(900, 1350), google(300, 450)], null)?.width, 900);
+  // Google's crop of +Anima 2 is 2% taller than Amazon's sharp flat cover.
+  assert.equal(pickBestCover([amazon(900, 1350), google(300, 459)], null)?.width, 900);
+  assert.equal(pickBestCover([google(300, 459)], null)?.width, 300);
 });
 
 test('health: a single with another publisher\'s ISBN between two that agree is flagged', async () => {
