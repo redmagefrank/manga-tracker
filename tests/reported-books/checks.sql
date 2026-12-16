@@ -71,6 +71,18 @@ select pg_temp.expect_range('Bleach', 'omnibus', 25, 73, 74);
 select pg_temp.expect('Bleach', 1, '9781974735983', null, 'special');
 select pg_temp.expect_range('Bleach', 'special', 1, 1, 1);
 
+select pg_temp.expect('Bleach', 1, '9781421525761', null, 'collector');
+select pg_temp.expect_range('Bleach', 'collector', 1, 1, 1);
+
+select pg_temp.expect_numbers('All You Need Is Kill', 'standard', '{}');
+select pg_temp.expect('All You Need Is Kill', 1, '9781421576015', null, 'omnibus');
+select pg_temp.expect_range('All You Need Is Kill', 'omnibus', 1, 1, 2);
+do $$ begin
+  if not exists (select 1 from public.series where title_display = 'All You Need Is Kill' and format = 'ISBN_LIST') then
+    insert into failures values ('All You Need Is Kill', 'not kept as entered, so a refresh would list the two Japanese volumes again');
+  end if;
+end $$;
+
 select pg_temp.expect_numbers('Naruto', 'omnibus', array(select generate_series(1, 24)));
 select pg_temp.expect_ranges('Naruto', 'omnibus');
 select pg_temp.expect_range('Naruto', 'omnibus', 24, 70, 72);

@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **Bleach Collector's Edition, All You Need Is Kill** (no app update needed): Bleach gets
+  the Collector's Edition Vol. 1 hardcover (VIZ, 2008), which counts vol. 1 as owned. All You
+  Need Is Kill shows its one English book, the 2-in-1 holding vols. 1–2, in place of the two
+  Japanese volumes; marks on those move to it.
 - **"reported books"**: every book a reader has reported is now checked before each update
   ships. Each database fix is replayed on an empty copy of the database and checked, and
   each reported cover goes through the cover rules again with what its sources really sent.

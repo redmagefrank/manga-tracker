@@ -90,6 +90,11 @@ begin
   perform pg_temp.vol(s, 1, '9781638585749');
   perform pg_temp.vol(s, 10, '9781638585800');
 
+  -- All You Need Is Kill: listed as its two Japanese volumes; VIZ printed one 2-in-1 (Dec 16).
+  s := pg_temp.series('All You Need Is Kill');
+  perform pg_temp.vol(s, 1, null);
+  perform pg_temp.vol(s, 2, null);
+
   -- Older reports: another book with the same name (Perfect World 1, Roses and Champagne 1),
   -- the main series' volumes on a one-shot (Death Note Short Stories), a sequel's volume
   -- (The Cain Saga 6).
