@@ -179,6 +179,15 @@ test('reported: search offers only series with English volumes (Bleach spin-offs
     assert.ok(hasEnglishVolumes(anima, { withVolumes: new Set([2]), bookNames }));
     // Open Library didn't answer: an English title will do.
     assert.ok(hasEnglishVolumes(anima, { withVolumes: new Set(), bookNames: null }));
+    // Demon Slayer's side stories: VIZ ran Giyu's and Rengoku's stories as chapters, printed
+    // only inside Stories of Water and Flame; AniList gives them no volume count (Dec 16).
+    const side = { ...al(108817, 'MANGA', "Demon Slayer: Kimetsu no Yaiba - Giyu Tomioka's Story", 'Kimetsu no Yaiba: Tomioka Giyuu Gaiden', ['VIZ']), volumes: null, status: 'FINISHED' };
+    assert.equal(oneShotToCheck(side), side.title.english);
+    assert.ok(!show(side));
+    const academy = { ...al(136382, 'MANGA', 'Demon Slayer: Kimetsu Academy', 'Kimetsu Gakuen!', ['VIZ']), volumes: 6, status: 'FINISHED' };
+    assert.ok(show(academy));
+    // Still running, no count yet: the publisher's page is enough.
+    assert.ok(show({ ...al(3, 'MANGA', 'New Series', 'Shin Series', ['VIZ']), volumes: null, status: 'RELEASING' }));
   } finally {
     globalThis.fetch = realFetch;
   }

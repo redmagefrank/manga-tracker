@@ -5,6 +5,12 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"english art"**: a series picture never falls back to AniList's (usually Japanese) cover
+  while the series has English books; it tries the first few English volumes' covers instead.
+  Search also hides short side stories with no volume count (Demon Slayer's Giyu Tomioka's
+  Story and Kyojuro Rengoku's Story) unless they have an English book of their own, as it does
+  for one-shots.
+
 - **"editions"**: named editions are no longer dropped. The lookup didn't know the names
   "Black Edition" and "All-in-One Edition", so those books were thrown away, and it never
   asked the catalogues for "edition" books, so collector's and anniversary editions could be

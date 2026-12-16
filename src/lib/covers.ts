@@ -34,8 +34,8 @@ export function volumeCoverSources(v: {
 }
 
 /**
- * Pictures for a series, best first: the English first volume's saved cover, its own cover
- * (from AniList or the catalogue), then the covers of its first few volumes. The picture shown skips
+ * Pictures for a series, best first: the covers of its first few English volumes, or its own
+ * cover (from AniList or the catalogue) when it has no English book yet. The picture shown skips
  * any that fails to load or is a "Cover Coming Soon" stand-in.
  */
 export function seriesCoverSources(
@@ -54,21 +54,14 @@ export function seriesCoverSources(
     .filter((v) => v.isbn || v.cover_url || v.cover_path)
     .sort((a, b) => Number(a.edition !== 'standard') - Number(b.edition !== 'standard') || a.number - b.number)
     .slice(0, 3);
-  // The English first volume's cover always comes first: its saved copy, then the publisher
-  // pictures (Amazon, Penguin Random House). AniList's picture, usually the Japanese cover,
-  // is only a fallback when none of those loads.
-  const lead = first[0];
-  const english = lead ? volumeCoverSources(lead) : [];
-  return [
-    ...new Set([
-      ...english,
-      // Not a Google Books or Open Library picture: those can be photos or blank cards.
-      ...(series.cover_url && !/books\.google|googleusercontent|openlibrary\.org/.test(series.cover_url)
-        ? [series.cover_url]
-        : []),
-      ...first.flatMap(volumeCoverSources),
-    ]),
-  ];
+  // English covers only while the series has English books: the first volume's saved copy and
+  // publisher pictures, then the next volumes'. AniList's picture (usually the Japanese cover)
+  // is used only for a series with no English book yet. If none of these loads (a phone that
+  // can't reach Amazon, say), a plain tile shows rather than the Japanese art.
+  const english = first.flatMap(volumeCoverSources);
+  const aniList =
+    series.cover_url && !/books\.google|googleusercontent|openlibrary\.org/.test(series.cover_url) ? [series.cover_url] : [];
+  return [...new Set(english.length ? english : aniList)];
 }
 
 // Some cover services turn away requests without a browser-like User-Agent.

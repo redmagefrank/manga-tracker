@@ -151,6 +151,8 @@ export type EnglishEvidence = {
 type SearchResult = {
   id: number;
   format: string | null;
+  volumes?: number | null;
+  status?: string | null;
   title: { english: string | null; romaji: string | null };
   externalLinks?: { site?: string | null; language: string | null }[] | null;
 };
@@ -162,12 +164,20 @@ const namedIn = (m: SearchResult, names: Set<string> | null | undefined) =>
   Boolean(names) && [m.title.english, m.title.romaji].some((n) => n && names!.has(matchKey(n)));
 
 /**
- * A one-shot with an English publisher's page: some are printed as a book (Look Back), others
+ * A one-shot, or a finished story AniList gives no volume count (a side story told in a few
+ * chapters, like Demon Slayer's Giyu Tomioka's Story): such works were often only printed
+ * inside another book, so they need an English book of their own.
+ */
+const shortWork = (m: SearchResult) =>
+  m.format === 'ONE_SHOT' || (m.volumes == null && m.status != null && m.status !== 'RELEASING' && m.status !== 'NOT_YET_RELEASED');
+
+/**
+ * A one-shot (or short work, see shortWork) with an English publisher's page: some are printed as a book (Look Back), others
  * only ran as a chapter (Bleach's special one-shot). Its own title is searched in Open Library
  * to tell which; returns that title, or null when no check is needed.
  */
 export function oneShotToCheck(m: SearchResult): string | null {
-  return m.format === 'ONE_SHOT' && printPublisherLink(m) ? (m.title.english ?? m.title.romaji) : null;
+  return shortWork(m) && printPublisherLink(m) ? (m.title.english ?? m.title.romaji) : null;
 }
 
 /** True when englishBookNames' answer for a one-shot's own title has it as an English book. */
@@ -180,12 +190,12 @@ export function oneShotIsBook(m: SearchResult, names: Set<string> | null): boole
  * it, Open Library has an English book by its name, or (for a series) AniList links an
  * English print publisher. A one-shot needs both a publisher and a book. AniList alone isn't
  * enough: it gives English titles to Japanese-only books (Color Bleach+) and links VIZ for
- * chapters printed in no book (Bleach's special one-shot). Without Open Library's answer, an
+ * chapters printed in no book (Bleach's special one-shot, Demon Slayer's Giyu Tomioka's Story). Without Open Library's answer, an
  * English title will do.
  */
 export function hasEnglishVolumes(m: SearchResult, evidence: EnglishEvidence): boolean {
   if (evidence.withVolumes.has(m.id)) return true;
-  if (m.format === 'ONE_SHOT')
+  if (shortWork(m))
     return printPublisherLink(m) && (namedIn(m, evidence.bookNames) || Boolean(evidence.oneShotBooks?.has(m.id)));
   if (namedIn(m, evidence.bookNames) || printPublisherLink(m)) return true;
   return evidence.bookNames === null && Boolean(m.title.english);
