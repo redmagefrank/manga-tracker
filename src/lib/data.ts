@@ -394,6 +394,22 @@ export async function seriesWithEnglishVolumes(anilistIds: number[]): Promise<Ma
   );
 }
 
+/**
+ * Of these AniList ids, the search index's English volume 1 ISBNs, looked up ahead of time by
+ * the server (null: looked up, none found). Ids not looked up yet are left out.
+ */
+export async function indexedFirstIsbns(anilistIds: number[]): Promise<Map<number, string | null>> {
+  if (!anilistIds.length) return new Map();
+  const { data } = await supabase
+    .from('title_index')
+    .select('anilist_id, english_isbn')
+    .in('anilist_id', anilistIds.slice(0, 200))
+    .not('cover_checked_at', 'is', null);
+  return new Map(
+    ((data ?? []) as { anilist_id: number; english_isbn: string | null }[]).map((r) => [r.anilist_id, r.english_isbn]),
+  );
+}
+
 export function libraryMatches(library: LibraryEntry[], m: AniListManga): LibraryEntry | undefined {
   const keys = new Set(
     buildTitleEntries({

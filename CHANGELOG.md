@@ -5,6 +5,12 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"cover index"**: the server now looks up the English volume 1 cover for the 10,000 most
+  popular manga ahead of time (60 titles every 10 minutes, so the whole list is done in about a
+  day, then rechecked monthly for series that had no English book yet). Search reads those saved
+  covers, so popular series show their English cover straight away instead of looking it up on
+  each phone.
+
 - **"no japanese art"**: search never shows AniList's picture (the Japanese cover). A result
   whose English cover isn't found yet shows a plain tile in its colour, so nothing flashes from
   Japanese to English.

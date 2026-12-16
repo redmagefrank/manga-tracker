@@ -32,6 +32,7 @@ import {
   removeFromLibrary,
   seriesWithEnglishVolumes,
   titleIndexMatches,
+  indexedFirstIsbns,
   type CoverVolume,
   type LibraryEntry,
 } from '@/lib/data';
@@ -52,7 +53,7 @@ const mangaNames = (m: AniListManga) => [...mangaTitles(m), ...mangaSynonyms(m)]
 const MAX_INDEX_LOOKUPS = 20;
 
 /** A search result, with its English cover pictures (empty when no English book is known). */
-type Found = AniListManga & { englishCovers: string[] };
+type Found = AniListManga & { englishCovers: string[]; coverLookedUp?: boolean };
 
 /**
  * English cover pictures for a result: the app's own first volumes (saved copy, publisher
@@ -86,9 +87,11 @@ async function findSeries(q: string, onSure?: (sure: Found[]) => void): Promise<
     .filter((r) => r.score > 0)
     .slice(0, MAX_INDEX_LOOKUPS)
     .map((r) => r.item.anilist_id);
-  const [extra, withVolumes] = await Promise.all([
+  const ids = [...have, ...extraIds];
+  const [extra, withVolumes, indexedIsbns] = await Promise.all([
     mangaByIds(extraIds).catch(() => [] as AniListManga[]),
-    seriesWithEnglishVolumes([...have, ...extraIds]).catch(() => new Map<number, CoverVolume[]>()),
+    seriesWithEnglishVolumes(ids).catch(() => new Map<number, CoverVolume[]>()),
+    indexedFirstIsbns(ids).catch(() => new Map<number, string | null>()),
   ]);
   const all = [...found, ...extra];
   // Equal matches show the most popular first.
@@ -96,7 +99,12 @@ async function findSeries(q: string, onSure?: (sure: Found[]) => void): Promise<
     all
       .filter((m) => hasEnglishVolumes(m, { withVolumes, bookNames, oneShotBooks }))
       .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0))
-      .map((m) => ({ ...m, englishCovers: englishCoversFor(m, withVolumes.get(m.id), firstEnglishIsbn(m, bookNames)) }));
+      .map((m) => ({
+        ...m,
+        // Looked up ahead of time (see indexedFirstIsbns): no need to look again below.
+        coverLookedUp: indexedIsbns.has(m.id),
+        englishCovers: englishCoversFor(m, withVolumes.get(m.id), indexedIsbns.get(m.id) ?? firstEnglishIsbn(m, bookNames)),
+      }));
   // An empty answer counts nothing as found in Open Library: only the sure ones pass.
   onSure?.(shown(new Map(), new Set()));
   const oneShots = all.flatMap((m) => {
@@ -119,7 +127,7 @@ const MAX_TITLE_COVER_LOOKUPS = 8;
  * by the result's own title (see firstVolumeIsbn). Returns the same list when nothing was found.
  */
 async function withTitleCovers(found: Found[]): Promise<Found[]> {
-  const todo = found.filter((m) => !m.englishCovers.length).slice(0, MAX_TITLE_COVER_LOOKUPS);
+  const todo = found.filter((m) => !m.englishCovers.length && !m.coverLookedUp).slice(0, MAX_TITLE_COVER_LOOKUPS);
   if (!todo.length) return found;
   const isbns = new Map<number, string>();
   await Promise.all(

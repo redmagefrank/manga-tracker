@@ -47,6 +47,7 @@ import {
   type StoredFile,
 } from '../_shared/cover-sources.ts';
 import { emailPendingBugReports } from '../_shared/bug-report.ts';
+import { firstVolumeIsbn } from '../_shared/catalog-search.ts';
 import { healthProblems, type HealthVolume } from '../_shared/health.ts';
 import { LIST_RULES_UPDATED_AT, syncEnglishVolumes } from '../_shared/volume-lookup.ts';
 
@@ -1040,6 +1041,42 @@ const TITLE_PAGES = 200; // 50 titles a page: the 10,000 most popular manga
 const TITLE_PAGES_PER_RUN = 20;
 const TITLE_PASS_DAYS = 7;
 
+const COVER_INDEX_BATCH = 60; // every 10 minutes: the 10,000 titles in about a day
+const COVER_INDEX_RECHECK_DAYS = 30; // titles with no English volume 1 found are tried again
+
+/**
+ * English volume 1 ISBNs for the search index, so search shows English covers at once: the
+ * most popular titles not yet looked up (or not found a month ago), one Open Library search
+ * at a time ("<title> vol 1", see firstVolumeIsbn).
+ */
+async function indexCovers(db: Client, batch: number, dry: boolean, summary: Summary) {
+  const before = new Date(Date.now() - COVER_INDEX_RECHECK_DAYS * 864e5).toISOString();
+  const { data, error } = await db
+    .from('title_index')
+    .select('anilist_id, title_english, title_romaji')
+    .or(`cover_checked_at.is.null,and(english_isbn.is.null,cover_checked_at.lt.${before})`)
+    .order('cover_checked_at', { ascending: true, nullsFirst: true })
+    .order('popularity', { ascending: false })
+    .limit(batch);
+  // Before the migration that adds the columns: skip quietly.
+  if (error) return void (summary.coverIndex = `skipped: ${error.message}`);
+  let found = 0;
+  const started = Date.now();
+  for (const t of (data ?? []) as { anilist_id: number; title_english: string | null; title_romaji: string | null }[]) {
+    if (Date.now() - started > 120e3) break; // stay well inside the function's time limit
+    const title = t.title_english ?? t.title_romaji;
+    const isbn = title ? await firstVolumeIsbn(title).catch(() => null) : null;
+    if (isbn) found++;
+    if (!dry)
+      await db
+        .from('title_index')
+        .update({ english_isbn: isbn, cover_checked_at: new Date().toISOString() })
+        .eq('anilist_id', t.anilist_id);
+    await new Promise((r) => setTimeout(r, 500)); // polite to Open Library
+  }
+  summary.coverIndex = { checked: data?.length ?? 0, found };
+}
+
 /**
  * Fills the title index used by the search's suggestions: AniList's most popular manga,
  * a few pages per hourly run, starting a fresh pass once a week so new series join it.
@@ -1141,6 +1178,8 @@ Deno.serve(async (req) => {
         summary,
         Number(url.searchParams.get('batch') ?? body.batch ?? TITLE_PAGES_PER_RUN),
       );
+    if (mode === 'cover-index')
+      await indexCovers(db, Number(url.searchParams.get('batch') ?? body.batch ?? COVER_INDEX_BATCH), dry, summary);
     if (mode === 'refresh' || mode === 'all') await cacheCovers(db, 80, dry, summary);
     if (mode === 'refresh' || mode === 'all' || mode === 'cleanup') await cleanupCovers(db, dry, summary);
     if (mode === 'inspect')
