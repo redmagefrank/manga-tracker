@@ -5,6 +5,8 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **Bleach 48, 49, 56** (no app update needed): Amazon's picture for these is an angled photo
+  with the spine showing; they now use the publisher's flat cover from Penguin Random House.
 - **"special editions"**: one-off printings of a single volume (anniversary, limited, variant
   cover and special editions) get their own Special editions row on the series page, found
   from book listings like the other editions. Owning one counts that volume as owned (its tile
