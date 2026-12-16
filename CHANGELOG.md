@@ -8,7 +8,8 @@ version line (☰ menu) shows once that change has reached your phone.
 - **"barrage"**: the volume lookup also asks Wikipedia for "<name> (manga)", since its search
   can miss an article named that way (searching Barrage found the artillery article). Barrage
   gets both VIZ volumes, and every series with no ISBN'd volumes is read again under the new
-  lookup over the next few hours.
+  lookup over the next few hours. A series with volumes but no book found for any of them
+  now shows in Needs attention as soon as the app loads it, without waiting for the weekly check.
 - **"english search"**: Add a series shows only series with English volumes. A result needs
   proof: the app already holds English volumes for it, Open Library has its English books, or
   (for a series) AniList links an English print publisher; a one-shot also needs its own

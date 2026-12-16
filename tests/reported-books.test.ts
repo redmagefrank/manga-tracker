@@ -237,3 +237,17 @@ test('reported: Barrage is found under "Barrage (manga)" on Wikipedia', async ()
     globalThis.fetch = realFetch;
   }
 });
+
+test('reported: a series with volumes but no book for any of them shows in Needs attention at once (Barrage)', async () => {
+  const { immediateProblems, stillProblems } = await import('../supabase/functions/_shared/health.ts');
+  const vol = (isbn: string | null, source = 'inferred') => ({
+    number: 1, edition: 'standard', isbn, source, release_date: null, cover_path: null, cover_checked_at: null,
+  });
+  assert.deepEqual(immediateProblems([vol(null)]), ['No English volumes found']);
+  assert.deepEqual(immediateProblems([vol('9781421552750')]), []);
+  assert.deepEqual(immediateProblems([vol(null, 'manual')]), []);
+  assert.deepEqual(immediateProblems([]), []);
+  // It stays until a book is found, then clears.
+  assert.deepEqual(stillProblems(['No English volumes found'], { volumes: [vol(null)], today: '2026-12-16' }), ['No English volumes found']);
+  assert.deepEqual(stillProblems(['No English volumes found'], { volumes: [vol('9781421552750')], today: '2026-12-16' }), []);
+});

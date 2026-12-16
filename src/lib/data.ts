@@ -7,7 +7,7 @@ import { buildTitleEntries, likeFragment, titleKeys } from './titles';
 import { withCombinedBooks } from './combined-books';
 import { supabase } from './supabase';
 import { logUsage } from './usage';
-import { stillProblems } from '@shared/health.ts';
+import { immediateProblems, stillProblems } from '@shared/health.ts';
 import { titleCase } from '@shared/volume-parse.ts';
 
 export type Series = {
@@ -493,10 +493,13 @@ async function fillGenres(series: Series[]) {
 
 /**
  * Drops warnings from the weekly health check whose cause has since been fixed (a book or
- * cover found, a fix shipped), and saves the shorter list, so they clear right away.
+ * cover found, a fix shipped), adds the ones that need no check (immediateProblems), and
+ * saves the list, so Needs attention is right as soon as a series is opened.
  */
 function withCurrentProblems(series: Series, volumes: Volume[]): Series {
-  const stored = series.health_problems ?? [];
+  const saved = series.health_problems ?? [];
+  // A problem that shows on its own (no book found for any volume) is added right away.
+  const stored = [...new Set([...saved, ...immediateProblems(volumes)])];
   if (!stored.length) return series;
   const today = new Date().toISOString().slice(0, 10);
   const current = stillProblems(stored, {
@@ -513,7 +516,7 @@ function withCurrentProblems(series: Series, volumes: Volume[]): Series {
       covers_to: v.covers_to,
     })),
   });
-  if (current.join('\n') === stored.join('\n')) return series;
+  if (current.join('\n') === saved.join('\n')) return series;
   void supabase
     .from('series')
     .update({ health_problems: current })

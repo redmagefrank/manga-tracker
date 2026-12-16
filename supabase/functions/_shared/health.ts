@@ -96,6 +96,15 @@ export function healthProblems({ volumes, englishVolumes, today }: HealthInput):
   return out;
 }
 
+/**
+ * Problems the app shows as soon as a series is opened, without waiting for the weekly check:
+ * volumes listed but not one book (ISBN) found for any of them, as for Barrage, which looked
+ * finished with a lone vol. 1 and no cover.
+ */
+export function immediateProblems(volumes: Pick<HealthVolume, 'isbn' | 'source'>[]): string[] {
+  return volumes.length && !volumes.some((v) => v.isbn || v.source === 'manual') ? ['No English volumes found'] : [];
+}
+
 /** [1,2,3,5] → "vol. 1–3, 5" */
 export function volumeList(numbers: number[]): string {
   const parts: string[] = [];
