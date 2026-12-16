@@ -5,6 +5,8 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **Sgt. Frog 21** (no app update needed): uses Google's final cover; Amazon only has the
+  pre-release mock-up stamped "ART NOT FINAL".
 - **"flat covers"**: the cover check prefers the flat publisher cover everywhere: when
   Amazon's picture of a book is shaped differently from Penguin Random House's flat cover
   (an angled photo with the spine showing, like Bleach 48, 49 and 56), Penguin's is used. Where
