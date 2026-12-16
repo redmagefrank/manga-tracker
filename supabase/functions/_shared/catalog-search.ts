@@ -6,6 +6,7 @@ import {
   ENGLISH_ISBN,
   matchKey,
   OPEN_LIBRARY_FIELDS,
+  type OpenLibraryDoc,
   openLibraryListings,
   splitVolume,
   titleCase,
@@ -65,16 +66,31 @@ const casingScore = (n: string) => (/[A-Z]/.test(n) && /[a-z]/.test(n) ? 2 : 0);
 const EDITION_NAME =
   /\b(?:collector'?s|deluxe|omnibus|perfect edition|complete edition|special edition|black edition|all[- ]in[- ]one|[2-9][- ]in[- ]1|anniversary|limited edition|box ?set|hard ?cover|kanzenban|vizbig|library edition|ultimate edition)\b/i;
 
+/**
+ * One Open Library search, shared: the English check and the catalogue suggestions ask the
+ * same question while someone types, so it is asked once. The last few answers are kept.
+ */
+const openLibraryAnswers = new Map<string, Promise<{ docs?: unknown[] } | null>>();
+export function openLibrarySearch(by: 'q' | 'title', query: string): Promise<{ docs?: unknown[] } | null> {
+  const key = `${by}:${query.trim().toLowerCase()}`;
+  let answer = openLibraryAnswers.get(key);
+  if (!answer) {
+    const params = new URLSearchParams({ [by]: query, fields: OPEN_LIBRARY_FIELDS, limit: '100' });
+    answer = fetch(`https://openlibrary.org/search.json?${params}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null);
+    openLibraryAnswers.set(key, answer);
+    // A failed answer isn't kept, so the next keystroke asks again.
+    void answer.then((a) => (a ? null : openLibraryAnswers.delete(key)));
+    if (openLibraryAnswers.size > 30) openLibraryAnswers.delete(openLibraryAnswers.keys().next().value!);
+  }
+  return answer;
+}
+
 /** Series with numbered English volumes in Open Library whose name matches the search. */
 export async function searchCatalog(query: string): Promise<CatalogSeries[]> {
-  const params = new URLSearchParams({
-    q: query,
-    fields: OPEN_LIBRARY_FIELDS,
-    limit: '80',
-  });
-  const res = await fetch(`https://openlibrary.org/search.json?${params}`);
-  if (!res.ok) return [];
-  const json = await res.json();
+  const json = (await openLibrarySearch('q', query)) as { docs?: OpenLibraryDoc[] } | null;
+  if (!json) return [];
   const q = matchKey(query);
   const groups = new Map<
     string,
@@ -128,10 +144,7 @@ export type BookNames = Map<string, string | null>;
  * search. Searches all fields, or only titles (for one book's own title).
  */
 export async function englishBookNames(query: string, by: 'q' | 'title' = 'q'): Promise<BookNames | null> {
-  const params = new URLSearchParams({ [by]: query, fields: OPEN_LIBRARY_FIELDS, limit: '100' });
-  const res = await fetch(`https://openlibrary.org/search.json?${params}`).catch(() => null);
-  if (!res?.ok) return null;
-  const json = await res.json().catch(() => null);
+  const json = (await openLibrarySearch(by, query)) as { docs?: OpenLibraryDoc[] } | null;
   if (!json) return null;
   const out: BookNames = new Map();
   for (const l of openLibraryListings(json.docs ?? [])) {

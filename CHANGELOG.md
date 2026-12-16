@@ -5,6 +5,12 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"fast search"**: the dropdown shows results known to have English books (the app holds
+  their volumes, or AniList links an English print publisher) as soon as AniList answers; the
+  rest join when Open Library confirms them. Open Library is asked at the same time as AniList
+  instead of after it, and only once per search (the English check and the catalogue
+  suggestions share its answer).
+
 - **"search covers"**: search finds English covers for series nobody has added yet. Open
   Library was only asked about the typed text ("demon sl"), which rarely turns up volume 1, so
   most results kept AniList's Japanese picture until added. The top results without a cover

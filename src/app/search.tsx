@@ -15,6 +15,7 @@ import {
   firstEnglishIsbn,
   firstVolumeIsbn,
   hasEnglishVolumes,
+  type BookNames,
   knownEditions,
   oneShotIsBook,
   oneShotToCheck,
@@ -50,11 +51,6 @@ const mangaSynonyms = (m: AniListManga) => m.synonyms;
 const mangaNames = (m: AniListManga) => [...mangaTitles(m), ...mangaSynonyms(m)];
 const MAX_INDEX_LOOKUPS = 20;
 
-/**
- * AniList's search only matches whole words ("Naru" doesn't find Naruto), so the typed text
- * is also matched against the start of popular titles. The best of those are fetched in full
- * and added to AniList's results, most popular first.
- */
 /** A search result, with its English cover pictures (empty when no English book is known). */
 type Found = AniListManga & { englishCovers: string[] };
 
@@ -67,7 +63,19 @@ function englishCoversFor(m: AniListManga, held: CoverVolume[] | undefined, firs
   return firstIsbn ? coverCandidates({ isbn: firstIsbn, cover_url: null }) : [];
 }
 
-async function findSeries(q: string): Promise<Found[]> {
+/**
+ * AniList's search only matches whole words ("Naru" doesn't find Naruto), so the typed text
+ * is also matched against the start of popular titles. The best of those are fetched in full
+ * and added to AniList's results, most popular first.
+ *
+ * Only series with English volumes are shown (see hasEnglishVolumes). Open Library, which
+ * confirms most of them, is slow (often a second or more), so `onSure` first gets the results
+ * already known to be English (the app holds their volumes, or AniList links an English print
+ * publisher), and the rest join when Open Library answers.
+ */
+async function findSeries(q: string, onSure?: (sure: Found[]) => void): Promise<Found[]> {
+  // Open Library is asked at once, alongside AniList.
+  const bookNamesAnswer = englishBookNames(q);
   const [found, indexed] = await Promise.all([searchManga(q), titleIndexMatches(q).catch(() => [])]);
   const have = new Set(found.map((m) => m.id));
   const extraIds = rankByQuery(
@@ -78,26 +86,32 @@ async function findSeries(q: string): Promise<Found[]> {
     .filter((r) => r.score > 0)
     .slice(0, MAX_INDEX_LOOKUPS)
     .map((r) => r.item.anilist_id);
-  const extra = await mangaByIds(extraIds).catch(() => [] as AniListManga[]);
-  // Only series with English volumes are shown (see hasEnglishVolumes).
+  const [extra, withVolumes] = await Promise.all([
+    mangaByIds(extraIds).catch(() => [] as AniListManga[]),
+    seriesWithEnglishVolumes([...have, ...extraIds]).catch(() => new Map<number, CoverVolume[]>()),
+  ]);
   const all = [...found, ...extra];
+  // Equal matches show the most popular first.
+  const shown = (bookNames: BookNames | null, oneShotBooks: Set<number>) =>
+    all
+      .filter((m) => hasEnglishVolumes(m, { withVolumes, bookNames, oneShotBooks }))
+      .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0))
+      .map((m) => ({ ...m, englishCovers: englishCoversFor(m, withVolumes.get(m.id), firstEnglishIsbn(m, bookNames)) }));
+  // An empty answer counts nothing as found in Open Library: only the sure ones pass.
+  onSure?.(shown(new Map(), new Set()));
   const oneShots = all.flatMap((m) => {
     const title = oneShotToCheck(m);
     return title ? [{ m, title }] : [];
   });
-  const [withVolumes, bookNames, oneShotBooks] = await Promise.all([
-    seriesWithEnglishVolumes(all.map((m) => m.id)).catch(() => new Map<number, CoverVolume[]>()),
-    englishBookNames(q),
+  const [bookNames, oneShotBooks] = await Promise.all([
+    bookNamesAnswer,
     Promise.all(
       oneShots.slice(0, 5).map(async ({ m, title }) => (oneShotIsBook(m, await englishBookNames(title, 'title')) ? [m.id] : [])),
     ).then((ids) => new Set(ids.flat())),
   ]);
-  // Equal matches show the most popular first.
-  return all
-    .filter((m) => hasEnglishVolumes(m, { withVolumes, bookNames, oneShotBooks }))
-    .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0))
-    .map((m) => ({ ...m, englishCovers: englishCoversFor(m, withVolumes.get(m.id), firstEnglishIsbn(m, bookNames)) }));
+  return shown(bookNames, oneShotBooks);
 }
+
 const MAX_TITLE_COVER_LOOKUPS = 8;
 
 /**
@@ -210,7 +224,13 @@ export default function Search() {
         }
         setLoading(true);
         try {
-          const found = await findSeries(q);
+          const found = await findSeries(q, (sure) => {
+            // The sure results show at once; the full list replaces them in a moment.
+            if (!cancelled && sure.length) {
+              setResults({ query: q, items: sure });
+              setLoading(false);
+            }
+          });
           cache.current.set(key, found);
           if (!cancelled) {
             setResults({ query: q, items: found });
