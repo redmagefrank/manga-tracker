@@ -1048,3 +1048,54 @@ export function titleCase(name: string): string {
     .map((w, i) => (i > 0 && SMALL_WORDS.has(w) ? w : w.replace(/^\p{L}/u, (c) => c.toUpperCase())))
     .join('');
 }
+
+/** One row of a series' volumes, as the collected-books check reads it. */
+export type ShelfRow = {
+  number: number;
+  edition: string;
+  isbn: string | null;
+  release_date: string | null;
+  covers_from: number | null;
+  covers_to: number | null;
+};
+
+/**
+ * The books a regular N-in-1 omnibus line should have, worked out from the ones already known:
+ * when most known books hold the same number of volumes, numbered in order (book n holds
+ * volumes (n-1)*N+1 to n*N), the line runs until it covers the last English single, the final
+ * book holding what's left (Bleach 3-in-1 25 is vols. 73-74). Returns each book that is missing,
+ * has no ISBN, or doesn't say which volumes it holds. Empty for irregular lines.
+ */
+export function collectedGaps(
+  rows: ShelfRow[],
+  today: string,
+): { size: number; gaps: { number: number; from: number; to: number; hasRow: boolean; hasIsbn: boolean }[] } {
+  const omni = rows.filter((r) => r.edition === 'omnibus');
+  const ranged = omni.filter((r) => r.covers_from != null && r.covers_to != null);
+  if (ranged.length < 2) return { size: 0, gaps: [] };
+  const counts = new Map<number, number>();
+  for (const r of ranged) {
+    const n = r.covers_to! - r.covers_from! + 1;
+    counts.set(n, (counts.get(n) ?? 0) + 1);
+  }
+  const [size, agree] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+  if (size < 2 || agree < 2) return { size: 0, gaps: [] };
+  // Every book with a range must sit where the pattern puts it, or the line isn't regular.
+  if (ranged.some((r) => r.covers_from !== (r.number - 1) * size + 1)) return { size: 0, gaps: [] };
+  const last = Math.max(
+    0,
+    ...rows
+      .filter((r) => r.edition === 'standard' && (r.isbn || (r.release_date && r.release_date <= today)))
+      .map((r) => r.number),
+  );
+  if (!last) return { size: 0, gaps: [] };
+  const gaps = [];
+  for (let n = 1; n <= Math.ceil(last / size); n++) {
+    const from = (n - 1) * size + 1;
+    const to = Math.min(n * size, last);
+    const row = omni.find((r) => r.number === n);
+    if (row?.isbn && row.covers_from != null) continue;
+    gaps.push({ number: n, from, to, hasRow: Boolean(row), hasIsbn: Boolean(row?.isbn) });
+  }
+  return { size, gaps };
+}

@@ -1601,3 +1601,33 @@ test("Google's 128x184 'image not available' card is a placeholder", async () =>
   const { isPlaceholderCover } = await import('../supabase/functions/_shared/cover-sources.ts');
   assert.ok(isPlaceholderCover('https://books.google.com/books/content?vid=ISBN9781421543017&img=1', 128, 184));
 });
+
+test('collected gaps: a regular 3-in-1 line runs to the last single (Bleach, Dec 2026)', async () => {
+  const { collectedGaps } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const single = (n: number) => ({ number: n, edition: 'standard', isbn: `9781421${n}`, release_date: '2012-01-01', covers_from: null, covers_to: null });
+  const omni = (n: number, isbn: string | null, ranged = true) => ({
+    number: n, edition: 'omnibus', isbn, release_date: null,
+    covers_from: ranged ? (n - 1) * 3 + 1 : null, covers_to: ranged ? n * 3 : null,
+  });
+  const rows = [
+    ...Array.from({ length: 74 }, (_, i) => single(i + 1)),
+    ...Array.from({ length: 22 }, (_, i) => omni(i + 1, `97814215${i}`)).filter((o) => o.number !== 7),
+    omni(7, null),
+    { ...omni(9, '978142156465'), covers_from: null, covers_to: null },
+  ].filter((r, i, all) => !(r.edition === 'omnibus' && r.number === 9 && r.covers_from != null && all.some((x) => x !== r && x.edition === 'omnibus' && x.number === 9)));
+  const { size, gaps } = collectedGaps(rows, '2026-12-16');
+  assert.equal(size, 3);
+  assert.deepEqual(
+    gaps.map((g) => [g.number, g.from, g.to, g.hasRow, g.hasIsbn]),
+    [
+      [7, 19, 21, true, false],
+      [9, 25, 27, true, true],
+      [23, 67, 69, false, false],
+      [24, 70, 72, false, false],
+      [25, 73, 74, false, false],
+    ],
+  );
+  // An irregular line (book 2 doesn't start at vol. 4) is left alone.
+  const odd = [single(1), single(2), single(3), single(4), { ...omni(1, 'a') }, { ...omni(2, 'b'), covers_from: 5, covers_to: 7 }];
+  assert.equal(collectedGaps(odd, '2026-12-16').gaps.length, 0);
+});

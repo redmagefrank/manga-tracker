@@ -5,10 +5,12 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
-- **"bleach"**: Bleach's 25 3-in-1 Edition books are all listed (23-25 were missing), each with
-  the volumes it holds and its cover (7, 9 and 12 had none). Vols. 48, 49 and 56 use VIZ's own
-  covers like the rest. Google's grey "image not available" card in its 128x184 size is now
-  recognised and skipped.
+- **"bleach"**: Bleach's 25 and Naruto's 24 3-in-1 Edition books are all listed, each with the
+  volumes it holds and its cover (some were missing or had no cover: Wikipedia doesn't list
+  3-in-1s, so they came from scattered store listings). For every series, a regular 2-in-1 or
+  3-in-1 line is now completed on its refresh: missing books are looked up one by one and
+  books without a range get one. Bleach vols. 48, 49 and 56 use VIZ's own covers like the rest.
+  Google's grey "image not available" card in its 128x184 size is now recognised and skipped.
 - **"demon sacred"**: Demon Sacred stops at vol. 4, the
   last one printed in English (vol. 5 was cancelled in 2011, so it never had a cover). Rozen
   Maiden's seven Collector's Editions are no longer flagged in Needs attention: they gather a

@@ -12,6 +12,8 @@ import {
   OPEN_LIBRARY_FIELDS,
   openLibraryListings,
   parseOmnibuses,
+  collectedGaps,
+  type ShelfRow,
   parseVolumes,
   searchNames,
   singleVolume,
@@ -517,6 +519,61 @@ export async function fillMissingIsbns(
 }
 
 /**
+ * Fills in a regular N-in-1 omnibus line (see collectedGaps): books the series-wide search
+ * missed are looked up one by one ("Bleach 3-in-1 Edition 23"), and books saved without the
+ * volumes they hold get their range. Volumes entered by hand are left alone.
+ */
+export async function fillCollectedBooks(
+  db: Db,
+  seriesId: string,
+  names: string[],
+  googleKey = '',
+  useGoogle = true,
+  publisher = '',
+): Promise<number> {
+  const { data, error } = await db
+    .from('volumes')
+    .select('id, number, edition, isbn, release_date, covers_from, covers_to, source')
+    .eq('series_id', seriesId);
+  if (error || !data) return 0;
+  const rows = data as (ShelfRow & { id: string; source: string })[];
+  const { size, gaps } = collectedGaps(rows, new Date().toISOString().slice(0, 10));
+  if (!gaps.length) return 0;
+  const name = searchNames(names)[0];
+  if (!name) return 0;
+  const used = new Set(rows.map((r) => r.isbn).filter(Boolean));
+  let filled = 0;
+  for (const g of gaps.slice(0, MAX_ISBN_SEARCHES)) {
+    const row = rows.find((r) => r.edition === 'omnibus' && r.number === g.number);
+    if (row?.source === 'manual' && row.isbn) continue;
+    if (g.hasIsbn) {
+      // Known book, only its range was missing.
+      const { error: e } = await db.from('volumes').update({ covers_from: g.from, covers_to: g.to }).eq('id', row!.id);
+      if (!e) filled++;
+      continue;
+    }
+    const pick = (listings: BookListing[]) =>
+      parseOmnibuses(listings, names).find(
+        (o) => o.line === 'omnibus' && o.number === g.number && o.isbn && !used.has(o.isbn),
+      );
+    const query = `${name} ${size}-in-1 Edition ${g.number}`;
+    let hit = pick(await fetchOpenLibrary('q', query, publisher).catch(() => [] as BookListing[]));
+    if (!hit && useGoogle)
+      hit = pick(await fetchListings(googleKey, `${name} ${size}-in-1`, 1, `intitle:${g.number}`, 20).catch(() => [] as BookListing[]));
+    if (!hit?.isbn) continue;
+    used.add(hit.isbn);
+    const patch: Record<string, unknown> = { isbn: hit.isbn, covers_from: g.from, covers_to: g.to };
+    if (hit.releaseDate) Object.assign(patch, { release_date: hit.releaseDate, date_approximate: hit.approximateDate });
+    if (hit.coverUrl) patch.cover_url = hit.coverUrl;
+    const { error: e } = row
+      ? await db.from('volumes').update(patch).eq('id', row.id).is('isbn', null)
+      : await db.from('volumes').insert({ series_id: seriesId, number: g.number, edition: 'omnibus', source: 'imported', ...patch });
+    if (!e) filled++;
+  }
+  return filled;
+}
+
+/**
  * Saves the found single volumes and omnibus editions. Volumes entered by hand keep
  * their values; only empty fields are filled in. Imported volumes are refreshed.
  */
@@ -624,6 +681,15 @@ export async function syncEnglishVolumes(
     series.publisher_en?.trim() ?? '',
     series.publisher_en ? 0 : (mu?.englishVolumes ?? 0),
   ).catch(() => 0);
+  // A regular 3-in-1 (etc.) line with books missing or without the volumes they hold.
+  const collectedFound = await fillCollectedBooks(
+    db,
+    series.id,
+    [series.title_english, series.title_display, series.title_romaji, ...otherNames].filter(Boolean) as string[],
+    options.googleKey,
+    options.google !== false,
+    series.publisher_en?.trim() ?? '',
+  ).catch(() => 0);
   const found = volumes.length + omnibuses.length;
   const note = found ? null : 'No English volumes found. It may not be licensed in English yet.';
   // Without Wikipedia the list may be incomplete: leave it due, so the next refresh tries again.
@@ -637,7 +703,7 @@ export async function syncEnglishVolumes(
   return {
     found,
     added: a.added + b.added,
-    updated: a.updated + b.updated + isbnsFound,
+    updated: a.updated + b.updated + isbnsFound + collectedFound,
     wikipediaFailed,
     isbnsFound,
     mangaUpdates: mu ? (mu.failed ? 'failed' : (mu.englishVolumes ?? 'no count')) : undefined,
