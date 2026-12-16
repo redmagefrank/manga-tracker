@@ -46,6 +46,7 @@ const EDITION_TITLE: Record<string, string> = {
   collector: "Collector's editions",
   perfect: 'Perfect editions',
   complete: 'Complete editions',
+  special: 'Special editions',
 };
 
 const STATUS_LABEL: Record<ReadingStatus, string> = {
@@ -175,8 +176,12 @@ export default function SeriesScreen() {
     const views = classifyVolumes(toVolumeInputs(detail), today).map((cv): GridVolume & { unit: boolean } => {
       const v = byKey.get(`${cv.number}|${cv.edition}`)!;
       const collected = isCollected(cv.edition);
-      const name = `${EDITION_LABEL[cv.edition ?? ''] ?? 'Edition'} ${cv.number}`;
-      const range = collected && cv.coversFrom != null ? `Vols. ${cv.coversFrom}–${cv.coversTo}` : null;
+      const name =
+        cv.edition === 'special' ? 'Special edition' : `${EDITION_LABEL[cv.edition ?? ''] ?? 'Edition'} ${cv.number}`;
+      // A special printing reprints one volume: "Vol. 1", with "Special edition" under it.
+      const single = cv.coversFrom != null && cv.coversFrom === cv.coversTo;
+      const range =
+        collected && cv.coversFrom != null ? (single ? `Vol. ${cv.coversFrom}` : `Vols. ${cv.coversFrom}–${cv.coversTo}`) : null;
       return {
         id: v.id,
         number: cv.number,
@@ -472,7 +477,9 @@ export default function SeriesScreen() {
                         {EDITION_TITLE[edition] ?? 'Other editions'}
                       </T>
                       <T size={13} secondary>
-                        Owning one counts the volumes inside it as owned.
+                        {edition === 'special'
+                          ? 'One-off printings, like anniversary editions. Owning one counts that volume as owned.'
+                          : 'Owning one counts the volumes inside it as owned.'}
                       </T>
                       <VolumeGrid
                         volumes={volumes}

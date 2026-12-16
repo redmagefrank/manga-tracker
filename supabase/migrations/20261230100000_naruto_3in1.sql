@@ -45,3 +45,11 @@ set isbn = excluded.isbn,
 where public.volumes.isbn is distinct from excluded.isbn
    or public.volumes.covers_from is distinct from excluded.covers_from
    or public.volumes.covers_to is distinct from excluded.covers_to;
+
+-- Bleach 20th Anniversary Edition, Vol. 1 (VIZ, Aug 2, 2022): a one-off reprint of vol. 1, kept
+-- as a special edition of that volume (owning it counts as owning vol. 1).
+insert into public.volumes (series_id, number, edition, isbn, source, release_date, date_approximate, covers_from, covers_to)
+select s.id, 1, 'special', '9781974735983', 'manual', date '2022-08-02', false, 1, 1
+from public.series s
+where lower(coalesce(s.title_english, s.title_display)) = 'bleach'
+on conflict (series_id, number, edition) do nothing;

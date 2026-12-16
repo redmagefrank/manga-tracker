@@ -183,7 +183,9 @@ export function VolumeGrid({
           v.state === 'upcoming' && v.dateLabel
             ? v.dateLabel
             : v.viaOmnibus
-              ? `In ${v.omnibusLabel ?? 'omnibus'}`
+              ? v.omnibusLabel === 'Special edition'
+                ? 'Special edition'
+                : `In ${v.omnibusLabel ?? 'omnibus'}`
               : STATE_LABEL[v.state];
         return (
           <View key={v.id} style={styles.tile}>

@@ -88,7 +88,7 @@ export function todayIso(now: Date = new Date()): string {
 }
 
 /** Collected editions: omnibus, deluxe, collector's, perfect and complete editions. */
-const COLLECTED = new Set(['omnibus', 'deluxe', 'collector', 'perfect', 'complete']);
+const COLLECTED = new Set(['omnibus', 'deluxe', 'collector', 'perfect', 'complete', 'special']);
 /** Short name of an edition line, as shown on tiles: "Omnibus 2", "Deluxe 1". */
 export const EDITION_LABEL: Record<string, string> = {
   omnibus: 'Omnibus',
@@ -96,6 +96,7 @@ export const EDITION_LABEL: Record<string, string> = {
   collector: "Collector's",
   perfect: 'Perfect',
   complete: 'Complete',
+  special: 'Special',
 };
 export const isCollected = (edition: string | undefined | null) => Boolean(edition && COLLECTED.has(edition));
 const isOmnibus = (v: VolumeInput) => isCollected(v.edition);
@@ -125,7 +126,7 @@ export function classifyVolumes(volumes: VolumeInput[], today: string): VolumeVi
   const covered = new Map<number, { label: string; read: boolean }>();
   for (const o of volumes) {
     if (isOmnibus(o) && o.owned && o.coversFrom != null && o.coversTo != null) {
-      const label = `${EDITION_LABEL[o.edition!] ?? 'Omnibus'} ${o.number}`;
+      const label = o.edition === 'special' ? 'Special edition' : `${EDITION_LABEL[o.edition!] ?? 'Omnibus'} ${o.number}`;
       for (let n = o.coversFrom; n <= o.coversTo; n++)
         if (!covered.get(n)?.read) covered.set(n, { label, read: o.read });
     }

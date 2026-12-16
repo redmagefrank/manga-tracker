@@ -21,7 +21,7 @@ export type ParsedVolume = {
 };
 
 const SPECIAL_EDITION =
-  /\b(box ?set|omnibus|strategy guide|game guide|player'?s guide|official (?:strategy |game |collector'?s )?guide|walkthrough|prima|bradygames|hyrule historia|encyclopa?edia|arts? (?:and|&) artifacts|art of|creating a champion|\d+-in-\d+|collector'?s|deluxe|complete collection|light novel|novel|artbook|art book|fanbook|guidebook|coloring|anthology|official guide|vols?\.?\s*\d+\s*[-–&]\s*\d+)\b/i;
+  /\b(box ?set|omnibus|strategy guide|game guide|player'?s guide|official (?:strategy |game |collector'?s )?guide|walkthrough|prima|bradygames|hyrule historia|encyclopa?edia|arts? (?:and|&) artifacts|art of|creating a champion|\d+-in-\d+|collector'?s|deluxe|complete collection|light novel|novel|artbook|art book|fanbook|guidebook|coloring|anthology|official guide|anniversary|limited edition|variant cover|special edition|vols?\.?\s*\d+\s*[-–&]\s*\d+)\b/i;
 // "Vol. 3", "Volume 03", "Book 3", "#3"
 const VOLUME_KEYWORD = /[,:;]?\s*\b(?:vol(?:ume)?\.?|book|#)\s*0*(\d{1,3})(?!\d)/i;
 // "Title 07", "Title 15 (Manga)"
@@ -756,7 +756,7 @@ function nameHeads(seriesTitles: string[]): Set<string> {
 // ---------------------------------------------------------------------------
 
 /** Collected-edition lines, stored as the volume's `edition`. */
-export const COLLECTED_EDITIONS = ['omnibus', 'deluxe', 'collector', 'perfect', 'complete'] as const;
+export const COLLECTED_EDITIONS = ['omnibus', 'deluxe', 'collector', 'perfect', 'complete', 'special'] as const;
 export type CollectedEdition = (typeof COLLECTED_EDITIONS)[number];
 
 export type ParsedOmnibus = ParsedVolume & {
@@ -770,10 +770,15 @@ export type ParsedOmnibus = ParsedVolume & {
 const NOT_OMNIBUS = /\b(box ?set|light novel|novel|artbook|art book|fanbook|guidebook|coloring|anthology)\b/i;
 const RANGE = /\b(?:vols?\.?|volumes?|books?)\s*0*(\d{1,3})\s*(?:-|–|—|&|and|to)\s*0*(\d{1,3})\b/i;
 const INCLUDES = /\b(?:includes?|contains?|collects?)\s+(?:vols?\.?|volumes?)\s*([\d\s,&–-]+(?:and\s+\d+)?)/i;
+/** One-off printings of one volume: anniversary, limited, variant-cover and special editions. */
+const SPECIAL_PRINTING =
+  /\b(?:\d+(?:st|nd|rd|th)\s+)?anniversary(?:\s+edition)?\b|\blimited edition\b|\bvariant(?: cover)? edition\b|\bspecial edition\b/i;
 const LINE_WORDS =
-  /\b(?:hard ?cover|paperback|deluxe(?:\s+edition)?|collector'?s(?:\s+edition)?|perfect(?:\s+edition)?|complete(?:\s+edition)?|kanzenban|omnibus(?:\s+edition)?|[2-9][- ]in[- ]1(?:\s+edition)?|edition)\b/gi;
+  /\b(?:\d+(?:st|nd|rd|th)\s+anniversary(?:\s+edition)?|anniversary(?:\s+edition)?|limited\s+edition|variant(?:\s+cover)?\s+edition|special\s+edition)\b|\b(?:hard ?cover|paperback|deluxe(?:\s+edition)?|collector'?s(?:\s+edition)?|perfect(?:\s+edition)?|complete(?:\s+edition)?|kanzenban|omnibus(?:\s+edition)?|[2-9][- ]in[- ]1(?:\s+edition)?|edition)\b/gi;
 
 function lineOf(text: string): CollectedEdition | null {
+  // A one-off printing of a single volume ("Bleach 20th Anniversary Edition, Vol. 1").
+  if (SPECIAL_PRINTING.test(text)) return 'special';
   if (/\bdeluxe\b/i.test(text)) return 'deluxe';
   if (/\bcollector'?s\b/i.test(text)) return 'collector';
   if (/\bperfect edition\b/i.test(text)) return 'perfect';
@@ -835,11 +840,19 @@ export function omnibusParts(text: string): OmnibusParts | null {
   if (from !== null && (to === null || to < from || to - from > 10)) [from, to] = [null, null];
   if (number === null && from === null) return null;
   if (number !== null && from === null && perBook) [from, to] = [(number - 1) * perBook + 1, number * perBook];
+  // A special printing reprints the volume it's numbered as.
+  if (line === 'special' && number !== null && from === null) [from, to] = [number, number];
   return { line, base, number, from, to };
 }
 
 /** Numbers one line of collected editions, merges duplicates and fills gaps in a regular run. */
 function numberLine(line: CollectedEdition, list: ParsedOmnibus[]): ParsedOmnibus[] {
+  // Special printings exist only for some volumes: numbered by the volume, no gaps filled.
+  if (line === 'special') {
+    const byVolume = new Map<number, ParsedOmnibus>();
+    for (const o of list) if (o.number > 0 && !byVolume.has(o.number)) byVolume.set(o.number, o);
+    return [...byVolume.values()].sort((a, b) => a.number - b.number);
+  }
   // The same book found once by number and once by range.
   const ranged = new Set(list.filter((o) => o.coversFrom !== null && o.number).map((o) => o.number));
   list = list.filter((o) => o.coversFrom !== null || !ranged.has(o.number));

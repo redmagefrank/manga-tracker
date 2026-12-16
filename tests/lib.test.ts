@@ -1631,3 +1631,15 @@ test('collected gaps: a regular 3-in-1 line runs to the last single (Bleach, Dec
   const odd = [single(1), single(2), single(3), single(4), { ...omni(1, 'a') }, { ...omni(2, 'b'), covers_from: 5, covers_to: 7 }];
   assert.equal(collectedGaps(odd, '2026-12-16').gaps.length, 0);
 });
+
+test('special printings: "20th Anniversary Edition, Vol. 1" is a special edition of vol. 1, not a single', async () => {
+  const { parseOmnibuses, parseVolumes } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const listings = [
+    { title: 'Bleach 20th Anniversary Edition, Vol. 1', isbn13: '9781974735983', publishedDate: '2022-08-02' },
+    { title: 'Bleach, Vol. 1', isbn13: '9781591164418', publishedDate: '2004-07-06' },
+  ];
+  const special = parseOmnibuses(listings, ['Bleach']).filter((o) => o.line === 'special');
+  assert.deepEqual(special.map((o) => [o.number, o.coversFrom, o.coversTo, o.isbn]), [[1, 1, 1, '9781974735983']]);
+  const singles = parseVolumes(listings, ['Bleach']);
+  assert.deepEqual(singles.map((v) => [v.number, v.isbn]), [[1, '9781591164418']]);
+});

@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"special editions"**: one-off printings of a single volume (anniversary, limited, variant
+  cover and special editions) get their own Special editions row on the series page, found
+  from book listings like the other editions. Owning one counts that volume as owned (its tile
+  says "Special edition"). Bleach's 20th Anniversary Edition, Vol. 1 is added.
 - **"bleach"**: Bleach's 25 and Naruto's 24 3-in-1 Edition books are all listed, each with the
   volumes it holds and its cover (some were missing or had no cover: Wikipedia doesn't list
   3-in-1s, so they came from scattered store listings). For every series, a regular 2-in-1 or
