@@ -354,6 +354,9 @@ test("reported: a collector's edition isn't offered as its own series (Fruits Ba
         doc("Fruits Basket Collector's Edition, Vol. 2", '9780316360173'),
         doc('Fruits Basket, Vol. 1', '9781591826033'),
         doc('Fruits Basket, Vol. 2', '9781591826040'),
+        // The French edition, with no language given (Frieren Tome 1, Dec 16).
+        { title: 'Fruits Basket Tome 1', isbn: ['9782505000001'] },
+        { title: 'Fruits Basket Tome 2', isbn: ['9782505000002'] },
       ],
     })) as typeof fetch;
   try {

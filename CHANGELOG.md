@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"english catalogue"**: the Open Library suggestions in search need an English-language
+  ISBN. Open Library often leaves out a book's language, so foreign editions such as "Frieren
+  Tome" (French) were offered as series.
+
 - **"fast search"**: the dropdown shows results known to have English books (the app holds
   their volumes, or AniList links an English print publisher) as soon as AniList answers; the
   rest join when Open Library confirms them. Open Library is asked at the same time as AniList

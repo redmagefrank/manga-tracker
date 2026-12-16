@@ -98,6 +98,9 @@ export async function searchCatalog(query: string): Promise<CatalogSeries[]> {
   >();
   for (const l of openLibraryListings(json.docs ?? [])) {
     if (l.language && l.language !== 'en') continue;
+    // English books only: Open Library often leaves the language out ("Frieren Tome 1", the
+    // French edition with a 979-10 ISBN), so the ISBN must be an English-language one too.
+    if (!l.isbn13 || !ENGLISH_ISBN.test(l.isbn13)) continue;
     const split = splitVolume(l.title);
     if (!split) continue;
     const name = split.base.replace(/[\s,:;-]+$/, '').trim();
