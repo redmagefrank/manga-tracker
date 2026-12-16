@@ -129,7 +129,7 @@ for (const c of CASES) {
 // Search: only series with English volumes are offered (Dec 16: Bleach's Japanese-only
 // spin-offs showed up with no volumes). AniList's answers for "bleach" and others, as recorded.
 test('reported: search offers only series with English volumes (Bleach spin-offs, Dec 2026)', async () => {
-  const { hasEnglishVolumes, oneShotToCheck, oneShotIsBook, englishBookNames } = await import(
+  const { hasEnglishVolumes, oneShotToCheck, oneShotIsBook, englishBookNames, firstEnglishIsbn } = await import(
     '../supabase/functions/_shared/catalog-search.ts'
   );
   const link = (site: string) => ({ site, language: 'English' });
@@ -160,6 +160,9 @@ test('reported: search offers only series with English volumes (Bleach spin-offs
     const evidence = { withVolumes: new Set<number>(), bookNames };
     const show = (m: ReturnType<typeof al>) => hasEnglishVolumes(m, evidence);
     assert.ok(show(al(30012, 'MANGA', 'Bleach', 'BLEACH', ['MANGA Plus', 'VIZ'])));
+    // Search shows the English volume 1 cover, found by its ISBN (Dec 16).
+    assert.equal(firstEnglishIsbn(al(30012, 'MANGA', 'Bleach', 'BLEACH'), bookNames), '9781591164418');
+    assert.equal(firstEnglishIsbn(al(2, 'MANGA', '+Anima', '+Anima'), bookNames), null);
     assert.ok(!show(al(104300, 'MANGA', 'Color Bleach+: The Bleach Official Bootleg', 'Tsurezure Nichijou Ekotoba Colourful Bleach')));
     assert.ok(!show(al(60541, 'MANGA', null, 'Bleach 4-koma: Komaburi')));
     assert.ok(!show(al(41330, 'ONE_SHOT', null, 'Bleach Short Story Edition')));

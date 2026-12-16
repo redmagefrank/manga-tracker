@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 
+import { SeriesCover } from '@/components/series-cover';
 import { T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -22,6 +23,8 @@ export type Suggestion = {
   matchedName?: string | null;
   meta?: string;
   coverUrl?: string | null;
+  /** Pictures to try in turn (see SeriesCover); used instead of coverUrl when given. */
+  covers?: string[];
   coverColor?: string | null;
   tag?: string;
 };
@@ -216,7 +219,11 @@ export function Typeahead({
                   style={[styles.row, { backgroundColor: active === i ? theme.backgroundSelected : 'transparent' }]}
                 >
                   <View style={[styles.thumb, { backgroundColor: s.coverColor ?? theme.backgroundElement }]}>
-                    {s.coverUrl ? <Image source={s.coverUrl} style={{ flex: 1 }} contentFit="cover" /> : null}
+                    {s.covers ? (
+                      <SeriesCover sources={s.covers} />
+                    ) : s.coverUrl ? (
+                      <Image source={s.coverUrl} style={{ flex: 1 }} contentFit="cover" />
+                    ) : null}
                   </View>
                   <View style={{ flex: 1 }}>
                     <T size={15} weight="500" numberOfLines={1}>

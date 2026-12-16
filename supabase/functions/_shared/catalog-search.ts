@@ -110,27 +110,36 @@ export async function searchCatalog(query: string): Promise<CatalogSeries[]> {
     .slice(0, 8);
 }
 
+/** English book names (matchKey keys), each with its volume 1's English ISBN when one was seen. */
+export type BookNames = Map<string, string | null>;
+
 /**
  * Names of English books in Open Library that match the search (each book's series name,
  * without its volume number), as matchKey keys; null when Open Library didn't answer. An
  * English book is one listed in English or with an English-language ISBN (978-0, 978-1, 979-8).
- * Searches all fields, or only titles (for one book's own title).
+ * Each name keeps volume 1's English ISBN when it was among them, for an English cover in
+ * search. Searches all fields, or only titles (for one book's own title).
  */
-export async function englishBookNames(query: string, by: 'q' | 'title' = 'q'): Promise<Set<string> | null> {
+export async function englishBookNames(query: string, by: 'q' | 'title' = 'q'): Promise<BookNames | null> {
   const params = new URLSearchParams({ [by]: query, fields: OPEN_LIBRARY_FIELDS, limit: '100' });
   const res = await fetch(`https://openlibrary.org/search.json?${params}`).catch(() => null);
   if (!res?.ok) return null;
   const json = await res.json().catch(() => null);
   if (!json) return null;
-  const out = new Set<string>();
+  const out: BookNames = new Map();
   for (const l of openLibraryListings(json.docs ?? [])) {
     // Open Library merges a book's editions in several languages (Look Back is filed as
     // Portuguese and German, with VIZ's English ISBN among them), so an English ISBN counts.
     const english = l.language === 'en' || (l.isbn13 != null && ENGLISH_ISBN.test(l.isbn13));
     if (!english) continue;
-    const base = splitVolume(l.title)?.base.replace(/[\s,:;-]+$/, '').trim() ?? l.title;
-    for (const name of [base, l.title, l.subtitle ? `${l.title} ${l.subtitle}` : null])
-      if (name && matchKey(name).length >= 3) out.add(matchKey(name));
+    const split = splitVolume(l.title);
+    const base = split?.base.replace(/[\s,:;-]+$/, '').trim() ?? l.title;
+    const firstIsbn = split?.number === 1 && l.isbn13 && ENGLISH_ISBN.test(l.isbn13) ? l.isbn13 : null;
+    for (const name of [base, l.title, l.subtitle ? `${l.title} ${l.subtitle}` : null]) {
+      if (!name || matchKey(name).length < 3) continue;
+      const k = matchKey(name);
+      if (!out.get(k)) out.set(k, firstIsbn);
+    }
   }
   return out;
 }
@@ -141,9 +150,9 @@ const PRINT_PUBLISHERS =
 
 export type EnglishEvidence = {
   /** AniList ids of series that already have volumes with an ISBN in the app. */
-  withVolumes: Set<number>;
+  withVolumes: ReadonlySet<number> | ReadonlyMap<number, unknown>;
   /** englishBookNames' answer for the search; null when Open Library didn't answer. */
-  bookNames: Set<string> | null;
+  bookNames: BookNames | null;
   /** One-shots found as an English book when searched by their own title (see oneShotToCheck). */
   oneShotBooks?: Set<number>;
 };
@@ -160,7 +169,7 @@ type SearchResult = {
 const printPublisherLink = (m: SearchResult) =>
   (m.externalLinks ?? []).some((l) => l.language === 'English' && l.site != null && PRINT_PUBLISHERS.test(l.site.trim()));
 
-const namedIn = (m: SearchResult, names: Set<string> | null | undefined) =>
+const namedIn = (m: SearchResult, names: BookNames | null | undefined) =>
   Boolean(names) && [m.title.english, m.title.romaji].some((n) => n && names!.has(matchKey(n)));
 
 /**
@@ -181,7 +190,7 @@ export function oneShotToCheck(m: SearchResult): string | null {
 }
 
 /** True when englishBookNames' answer for a one-shot's own title has it as an English book. */
-export function oneShotIsBook(m: SearchResult, names: Set<string> | null): boolean {
+export function oneShotIsBook(m: SearchResult, names: BookNames | null): boolean {
   return namedIn(m, names);
 }
 
@@ -199,4 +208,13 @@ export function hasEnglishVolumes(m: SearchResult, evidence: EnglishEvidence): b
     return printPublisherLink(m) && (namedIn(m, evidence.bookNames) || Boolean(evidence.oneShotBooks?.has(m.id)));
   if (namedIn(m, evidence.bookNames) || printPublisherLink(m)) return true;
   return evidence.bookNames === null && Boolean(m.title.english);
+}
+
+/** Volume 1's English ISBN for a search result, from englishBookNames' answer, if it had one. */
+export function firstEnglishIsbn(m: SearchResult, names: BookNames | null): string | null {
+  for (const n of [m.title.english, m.title.romaji]) {
+    const isbn = n ? names?.get(matchKey(n)) : null;
+    if (isbn) return isbn;
+  }
+  return null;
 }

@@ -373,16 +373,25 @@ export async function addKnownEdition(e: {
 }
 
 /** Finds library series whose names match a typed query, so search can say "already in your library". */
-/** Of these AniList ids, the series the app already holds English volumes (with an ISBN) for. */
-export async function seriesWithEnglishVolumes(anilistIds: number[]): Promise<Set<number>> {
-  if (!anilistIds.length) return new Set();
+/** A volume's cover details, enough for its cover sources (see seriesCoverSources). */
+export type CoverVolume = Pick<Volume, 'number' | 'edition' | 'isbn' | 'cover_url' | 'cover_path' | 'cover_checked_at' | 'source'>;
+
+/**
+ * Of these AniList ids, the series the app already holds English volumes (with an ISBN) for,
+ * each with its first few such volumes (for an English cover in search).
+ */
+export async function seriesWithEnglishVolumes(anilistIds: number[]): Promise<Map<number, CoverVolume[]>> {
+  if (!anilistIds.length) return new Map();
   const { data } = await supabase
     .from('series')
-    .select('anilist_id, volumes!inner(id)')
+    .select('anilist_id, volumes!inner(number, edition, isbn, cover_url, cover_path, cover_checked_at, source)')
     .in('anilist_id', anilistIds.slice(0, 200))
     .not('volumes.isbn', 'is', null)
-    .limit(1, { referencedTable: 'volumes' });
-  return new Set((data ?? []).map((r) => r.anilist_id as number));
+    .order('number', { referencedTable: 'volumes' })
+    .limit(6, { referencedTable: 'volumes' });
+  return new Map(
+    ((data ?? []) as unknown as { anilist_id: number; volumes: CoverVolume[] }[]).map((r) => [r.anilist_id, r.volumes]),
+  );
 }
 
 export function libraryMatches(library: LibraryEntry[], m: AniListManga): LibraryEntry | undefined {

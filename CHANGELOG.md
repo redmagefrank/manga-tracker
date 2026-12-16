@@ -5,8 +5,11 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
-- **"english art"**: a series picture never falls back to AniList's (usually Japanese) cover
-  while the series has English books; it tries the first few English volumes' covers instead.
+- **"english art"**: search shows English covers. The dropdown and results used AniList's
+  picture, which is the Japanese cover; they now use the app's English volume 1 cover (or the
+  library's own picture), else volume 1 by the ISBN Open Library gives, and AniList's only when
+  no English book is known. A series picture never falls back to AniList's cover while the
+  series has English books; it tries the first few English volumes' covers instead.
   Search also hides short side stories with no volume count (Demon Slayer's Giyu Tomioka's
   Story and Kyojuro Rengoku's Story) unless they have an English book of their own, as it does
   for one-shots.

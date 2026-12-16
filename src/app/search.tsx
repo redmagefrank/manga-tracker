@@ -1,4 +1,3 @@
-import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
@@ -8,8 +7,12 @@ import { Button, Card, ErrorText, Screen, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { displayTitle, mangaByIds, searchManga, type AniListManga } from '@/lib/anilist';
+import { coverCandidates } from '@shared/cover-sources.ts';
+
+import { SeriesCover } from '@/components/series-cover';
 import {
   englishBookNames,
+  firstEnglishIsbn,
   hasEnglishVolumes,
   knownEditions,
   oneShotIsBook,
@@ -27,8 +30,10 @@ import {
   removeFromLibrary,
   seriesWithEnglishVolumes,
   titleIndexMatches,
+  type CoverVolume,
   type LibraryEntry,
 } from '@/lib/data';
+import { seriesCoverSources } from '@/lib/covers';
 import { rankByQuery, titleKeys } from '@/lib/titles';
 import { publicationStatus } from '@/lib/collection';
 import { loadSettings } from '@/lib/settings';
@@ -49,7 +54,19 @@ const MAX_INDEX_LOOKUPS = 20;
  * is also matched against the start of popular titles. The best of those are fetched in full
  * and added to AniList's results, most popular first.
  */
-async function findSeries(q: string): Promise<AniListManga[]> {
+/** A search result, with its English cover pictures (empty when no English book is known). */
+type Found = AniListManga & { englishCovers: string[] };
+
+/**
+ * English cover pictures for a result: the app's own first volumes (saved copy, publisher
+ * scans), else volume 1 by the ISBN Open Library gave. AniList's picture is the Japanese cover.
+ */
+function englishCoversFor(m: AniListManga, held: CoverVolume[] | undefined, firstIsbn: string | null): string[] {
+  if (held?.length) return seriesCoverSources({ cover_url: null }, held);
+  return firstIsbn ? coverCandidates({ isbn: firstIsbn, cover_url: null }) : [];
+}
+
+async function findSeries(q: string): Promise<Found[]> {
   const [found, indexed] = await Promise.all([searchManga(q), titleIndexMatches(q).catch(() => [])]);
   const have = new Set(found.map((m) => m.id));
   const extraIds = rankByQuery(
@@ -68,7 +85,7 @@ async function findSeries(q: string): Promise<AniListManga[]> {
     return title ? [{ m, title }] : [];
   });
   const [withVolumes, bookNames, oneShotBooks] = await Promise.all([
-    seriesWithEnglishVolumes(all.map((m) => m.id)).catch(() => new Set<number>()),
+    seriesWithEnglishVolumes(all.map((m) => m.id)).catch(() => new Map<number, CoverVolume[]>()),
     englishBookNames(q),
     Promise.all(
       oneShots.slice(0, 5).map(async ({ m, title }) => (oneShotIsBook(m, await englishBookNames(title, 'title')) ? [m.id] : [])),
@@ -77,8 +94,13 @@ async function findSeries(q: string): Promise<AniListManga[]> {
   // Equal matches show the most popular first.
   return all
     .filter((m) => hasEnglishVolumes(m, { withVolumes, bookNames, oneShotBooks }))
-    .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
+    .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0))
+    .map((m) => ({ ...m, englishCovers: englishCoversFor(m, withVolumes.get(m.id), firstEnglishIsbn(m, bookNames)) }));
 }
+/** A result's pictures: English covers, or AniList's when no English book is known. */
+const coversOf = (m: Found) =>
+  m.englishCovers.length ? m.englishCovers : m.coverImage.large ? [m.coverImage.large] : [];
+
 /** Names that differ by more than capitals ("Bleach" and "BLEACH" are one name), first spelling kept. */
 function distinctNames(names: (string | null | undefined)[]): string[] {
   const seen = new Set<string>();
@@ -97,7 +119,7 @@ const entryNames = (e: LibraryEntry) => [
 
 type Target =
   | { kind: 'library'; entry: LibraryEntry }
-  | { kind: 'anilist'; manga: AniListManga; inLibrary?: LibraryEntry }
+  | { kind: 'anilist'; manga: Found; inLibrary?: LibraryEntry }
   | { kind: 'known'; edition: KnownEdition }
   | { kind: 'catalog'; series: CatalogSeries };
 
@@ -116,12 +138,12 @@ function metaLine(m: AniListManga, withVolumes = false) {
 export default function Search() {
   const { library } = useLibrary();
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<{ query: string; items: AniListManga[] } | null>(null);
+  const [results, setResults] = useState<{ query: string; items: Found[] } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<AniListManga | null>(null);
+  const [preview, setPreview] = useState<Found | null>(null);
   const [showAll, setShowAll] = useState(false);
-  const cache = useRef(new Map<string, AniListManga[]>());
+  const cache = useRef(new Map<string, Found[]>());
   // Series found in Open Library's catalogue, for ones AniList doesn't have.
   const [catalog, setCatalog] = useState<{ query: string; items: CatalogSeries[] } | null>(null);
   const catalogCache = useRef(new Map<string, CatalogSeries[]>());
@@ -254,6 +276,7 @@ export default function Search() {
         matchedName: r.matchedName,
         meta: 'In your library',
         coverUrl: r.item.series.cover_url,
+        covers: seriesCoverSources(r.item.series, r.item.volumes),
         coverColor: r.item.series.cover_color,
         tag: 'In library',
       });
@@ -267,6 +290,9 @@ export default function Search() {
         matchedName: r.matchedName,
         meta: metaLine(r.item),
         coverUrl: r.item.coverImage.large,
+        // English covers first (the library's copy, then the app's or Open Library's volume 1);
+        // AniList's Japanese picture only when no English book is known.
+        covers: r.inLibrary ? seriesCoverSources(r.inLibrary.series, r.inLibrary.volumes) : coversOf(r.item),
         coverColor: r.item.coverImage.color,
         tag: r.inLibrary ? 'In library' : undefined,
       });
@@ -391,7 +417,7 @@ function ResultCard({
   library,
   onError,
 }: {
-  manga: AniListManga;
+  manga: Found;
   library: LibraryEntry[] | null;
   onError: (e: string) => void;
 }) {
@@ -452,7 +478,7 @@ function ResultCard({
           backgroundColor: m.coverImage.color ?? theme.backgroundSelected,
         }}
       >
-        {m.coverImage.large ? <Image source={m.coverImage.large} style={{ flex: 1 }} contentFit="cover" /> : null}
+        <SeriesCover sources={coversOf(m)} />
       </View>
       <View style={{ flex: 1, gap: 2 }}>
         <T size={17} weight="700">
