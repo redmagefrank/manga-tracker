@@ -1102,6 +1102,10 @@ test('the health check names what is wrong in words', async () => {
     }),
     ['Not known which volumes are inside the collected books, for vol. 1'],
   );
+  // Rozen Maiden: 7 Collector's Editions next to 8 singles are a separate, revised edition.
+  const singles = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => v(n, `97815981631${n}0`));
+  const collectors = [1, 2, 3, 4, 5, 6, 7].map((n) => v(n, `97988916059${n}0`, { edition: 'collector' }));
+  assert.deepEqual(healthProblems({ volumes: [...singles, ...collectors], today: '2026-12-12' }), []);
 });
 
 test('A to Z skips a leading "The"', async () => {

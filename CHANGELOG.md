@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **Demon Sacred and Rozen Maiden** (no app update needed): Demon Sacred stops at vol. 4, the
+  last one printed in English (vol. 5 was cancelled in 2011, so it never had a cover). Rozen
+  Maiden's seven Collector's Editions are no longer flagged in Needs attention: they gather a
+  revised, longer run than Tokyopop's eight volumes, so they aren't omnibuses of those singles.
 - **Cover cleanup** (no app update needed): the hourly job deletes saved cover files no volume
   uses any more (left behind when a fix changed a volume's ISBN, for example), so the free 1 GB
   of cover storage only holds covers in use. Files saved in the last day are never touched.

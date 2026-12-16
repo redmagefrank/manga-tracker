@@ -60,7 +60,10 @@ export function healthProblems({ volumes, englishVolumes, today }: HealthInput):
         .map((v) => v.number)
         .sort((a, b) => a - b)
     : [];
-  if (noRange.length) out.push(`Not known which volumes are inside the collected books, for ${volumeList(noRange)}`);
+  // More collected books than could each hold two of these singles (Rozen Maiden's seven
+  // Collector's Editions gather a revised, longer run than Tokyopop's eight volumes): they're a
+  // separate edition, not omnibuses of these singles, so no ranges are expected.
+  if (noRange.length && noRange.length * 2 <= standard.length) out.push(`Not known which volumes are inside the collected books, for ${volumeList(noRange)}`);
   // Released books the cover search has looked at and found nothing for.
   const noCover = volumes
     .filter((v) => v.isbn && !v.cover_path && v.cover_checked_at && v.release_date && v.release_date <= today)
