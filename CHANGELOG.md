@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"whole covers"**: the cover check skips Amazon's broken scans, where the bottom of the
+  cover is flat grey (Demon Slayer 5 now uses Penguin Random House's whole cover). Every saved
+  cover is checked again under this rule over the next day or so. +Anima 2 gets its correct
+  ISBN (9781598163483), which has the real cover.
 - **Sgt. Frog 21** (no app update needed): uses Google's final cover; Amazon only has the
   pre-release mock-up stamped "ART NOT FINAL".
 - **"flat covers"**: the cover check prefers the flat publisher cover everywhere: when

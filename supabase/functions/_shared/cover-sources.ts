@@ -52,6 +52,34 @@ export function coverCandidates(v: { cover_url: string | null; isbn: string | nu
   return [...new Set(out)];
 }
 
+/**
+ * Amazon sometimes stores a broken scan: the top of the cover, then flat mid-grey (128,128,128)
+ * where the rest of the picture should be (Demon Slayer 5 is 62% grey, at every size Amazon
+ * serves). The server checks Amazon's 100-pixel copy of the same scan for that, which costs
+ * almost nothing to decode. Null for other sources.
+ */
+export function amazonPreviewUrl(url: string): string | null {
+  if (!url.includes('media-amazon.com/images/P/')) return null;
+  return url.replace(/\.01\.[^/]*\.jpg$/, '.01._SCRMZZZZZZ_SX100_.jpg');
+}
+
+/** True when the bottom of the picture (at least 5% of its height) is flat mid-grey. Takes RGBA bytes. */
+export function looksCutOff(rgba: Uint8Array | Uint8ClampedArray, width: number, height: number): boolean {
+  if (!width || !height || rgba.length < width * height * 4) return false;
+  const grey = (v: number) => Math.abs(v - 128) <= 8;
+  let rows = 0;
+  for (let y = height - 1; y >= 0; y--) {
+    let flat = true;
+    for (let x = 0; x < width && flat; x++) {
+      const i = (y * width + x) * 4;
+      flat = grey(rgba[i]) && grey(rgba[i + 1]) && grey(rgba[i + 2]);
+    }
+    if (!flat) break;
+    rows++;
+  }
+  return rows >= Math.max(2, height * 0.05);
+}
+
 /** A Google Books picture: the server checks these for a printed page before using one. */
 export const isGoogleCover = (url: string) => /books\.google|googleusercontent/.test(url);
 

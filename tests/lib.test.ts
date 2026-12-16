@@ -1569,6 +1569,31 @@ test("Google's printed pages aren't covers (+Anima 2, Tokyo Mew Mew 4, Dec 2026)
   assert.ok(!isGoogleCover('https://m.media-amazon.com/images/P/1.jpg'));
 });
 
+test("Amazon's broken scans, cut off into flat grey, aren't covers (Demon Slayer 5, Dec 2026)", async () => {
+  const { looksCutOff, amazonPreviewUrl } = await import('../supabase/functions/_shared/cover-sources.ts');
+  const fill = (pick: (x: number, y: number) => [number, number, number]) => {
+    const px = new Uint8Array(100 * 150 * 4);
+    for (let y = 0; y < 150; y++) for (let x = 0; x < 100; x++) px.set([...pick(x, y), 255], (y * 100 + x) * 4);
+    return px;
+  };
+  // Demon Slayer 5's 100-pixel copy: cover art for the top 64 rows, then grey.
+  assert.ok(looksCutOff(fill((x, y) => (y < 64 ? [40 + x, 120, 60] : [128, 128, 128])), 100, 150));
+  // A whole cover, and one with a dark band at the bottom that isn't the broken-scan grey.
+  assert.ok(!looksCutOff(fill((x) => [200, 40 + x, 90]), 100, 150));
+  assert.ok(!looksCutOff(fill((x, y) => (y < 100 ? [200, 40, 90] : [20, 20, 20])), 100, 150));
+  // A grey bottom band with text or art across it is fine.
+  assert.ok(!looksCutOff(fill((x, y) => (x === 50 ? [0, 0, 0] : y < 100 ? [200, 40, 90] : [128, 128, 128])), 100, 150));
+  assert.equal(
+    amazonPreviewUrl('https://m.media-amazon.com/images/P/1974700569.01._SCRMZZZZZZ_SX900_.jpg'),
+    'https://m.media-amazon.com/images/P/1974700569.01._SCRMZZZZZZ_SX100_.jpg',
+  );
+  assert.equal(
+    amazonPreviewUrl('https://m.media-amazon.com/images/P/1974700569.01._SCLZZZZZZZ_.jpg'),
+    'https://m.media-amazon.com/images/P/1974700569.01._SCRMZZZZZZ_SX100_.jpg',
+  );
+  assert.equal(amazonPreviewUrl('https://images.penguinrandomhouse.com/cover/9781974700561'), null);
+});
+
 test('Karneval: volumes marked "Part of omnibus volume N" go in that 2-in-1 (Dec 2026)', async () => {
   const { wikiEditions } = await import('../supabase/functions/_shared/volume-parse.ts');
   const row = (n: number, rel: string, isbn: string) =>

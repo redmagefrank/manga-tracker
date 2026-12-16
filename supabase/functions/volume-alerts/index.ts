@@ -32,8 +32,10 @@ import {
   type DigestItem,
 } from '../_shared/alerts.ts';
 import {
+  amazonPreviewUrl,
   coverCandidates,
   isGoogleCover,
+  looksCutOff,
   looksLikePrintedPage,
   imageSize,
   isPlaceholderCover,
@@ -768,6 +770,30 @@ function printedPage(bytes: Uint8Array, type: string): boolean {
   }
 }
 
+/**
+ * Amazon's broken scans (see looksCutOff), checked on its 100-pixel copy of the same scan. A
+ * preview that can't be fetched or decoded counts as fine, so a hiccup never drops a cover.
+ */
+async function amazonCutOff(url: string): Promise<boolean> {
+  const preview = amazonPreviewUrl(url);
+  if (!preview) return false;
+  try {
+    const res = await fetch(preview, { headers: { 'User-Agent': BROWSER_UA }, signal: AbortSignal.timeout(8000) });
+    if (!res.ok) {
+      await res.body?.cancel();
+      return false;
+    }
+    const img = jpeg.decode(new Uint8Array(await res.arrayBuffer()), {
+      useTArray: true,
+      maxResolutionInMP: 1,
+      formatAsRGBA: true,
+    });
+    return looksCutOff(img.data, img.width, img.height);
+  } catch {
+    return false;
+  }
+}
+
 async function findCover(v: { cover_url: string | null; isbn: string | null; source?: string }) {
   let unreachable = false;
   const found = await Promise.all(
@@ -786,7 +812,8 @@ async function findCover(v: { cover_url: string | null; isbn: string | null; sou
           bytes.length < 1000 ||
           isPlaceholderCover(url, size.width, size.height) ||
           looksBlank(bytes.length, size.width, size.height) ||
-          (isGoogleCover(url) && printedPage(bytes, size.type))
+          (isGoogleCover(url) && printedPage(bytes, size.type)) ||
+          (await amazonCutOff(url))
         )
           return null;
         return { url, data: bytes, bytes: bytes.length, ...size };
