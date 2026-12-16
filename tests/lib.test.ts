@@ -1097,10 +1097,21 @@ test('the health check names what is wrong in words', async () => {
   // Tokyo Mew Mew's omnibuses were saved without the volumes they hold.
   assert.deepEqual(
     healthProblems({
-      volumes: [v(1, '9781'), v(2, '9782'), v(1, '9781935429876', { edition: 'omnibus' })],
+      volumes: [
+        v(1, '9781'), v(2, '9782'), v(3, '9783'), v(4, '9784'),
+        v(1, '9781935429876', { edition: 'omnibus' }), v(2, '9781935429883', { edition: 'omnibus' }),
+      ],
       today: '2026-12-12',
     }),
-    ['Not known which volumes are inside the collected books, for vol. 1'],
+    ['Not known which volumes are inside the collected books, for vol. 1–2'],
+  );
+  // Naruto: one lone collector's book next to 72 singles is a one-off printing, not flagged.
+  assert.deepEqual(
+    healthProblems({
+      volumes: [...Array.from({ length: 72 }, (_, i) => v(i + 1, `978142150${i}`)), v(1, '9781974700001', { edition: 'collector' })],
+      today: '2026-12-12',
+    }),
+    [],
   );
   // Rozen Maiden: 7 Collector's Editions next to 8 singles are a separate, revised edition.
   const singles = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => v(n, `97815981631${n}0`));
@@ -1642,4 +1653,14 @@ test('special printings: "20th Anniversary Edition, Vol. 1" is a special edition
   assert.deepEqual(special.map((o) => [o.number, o.coversFrom, o.coversTo, o.isbn]), [[1, 1, 1, '9781974735983']]);
   const singles = parseVolumes(listings, ['Bleach']);
   assert.deepEqual(singles.map((v) => [v.number, v.isbn]), [[1, '9781591164418']]);
+});
+
+test("flat covers first: Amazon's angled photo with the spine loses to Penguin's flat cover (Bleach 48)", async () => {
+  const { pickBestCover } = await import('../supabase/functions/_shared/cover-sources.ts');
+  const amazon = (w: number, h: number) => ({ url: 'https://m.media-amazon.com/images/P/1421543013.01._SCRMZZZZZZ_SX900_.jpg', width: w, height: h, bytes: 1 });
+  const prh = { url: 'https://images.penguinrandomhouse.com/cover/9781421543017', width: 267, height: 400, bytes: 1 };
+  assert.equal(pickBestCover([amazon(900, 1328), prh], null)?.url, prh.url); // angled, spine showing
+  assert.equal(pickBestCover([amazon(900, 1350), prh], null)?.url, amazon(900, 1350).url); // same flat cover, sharper
+  assert.equal(pickBestCover([amazon(900, 1292), { ...prh, width: 279 }], null)?.width, 900); // Karneval's shape
+  assert.equal(pickBestCover([amazon(900, 1328)], null)?.width, 900); // no Penguin picture to compare with
 });

@@ -192,6 +192,13 @@ export function coverTrust(url: string, manualUrl: string | null, saved = false)
   return 2;
 }
 
+/** Two pictures with the same width-to-height ratio, within 1% (rounding at 400 pixels is 0.2%). */
+export function sameShape(a: { width: number; height: number }, b: { width: number; height: number }): boolean {
+  const ra = a.width / a.height;
+  const rb = b.width / b.height;
+  return Math.abs(ra - rb) / rb <= 0.01;
+}
+
 /** A manga cover is portrait, about 2:3; a photo of a book on a table usually isn't. */
 export function coverShapeOk(width: number, height: number): boolean {
   const r = width / height;
@@ -209,7 +216,14 @@ export function pickBestCover<T extends CoverOption>(options: T[], manualUrl: st
   const usable = options.filter(
     (o) => coverTrust(o.url, manualUrl, o.saved) < 2 || (coverShapeOk(o.width, o.height) && o.width >= 250),
   );
-  const rank = (o: CoverOption) => coverTrust(o.url, manualUrl, o.saved) + (coverShapeOk(o.width, o.height) ? 0 : 1);
+  // Penguin Random House always sends the flat publisher cover. When another picture of the
+  // same book is shaped differently (Amazon's angled photos with the spine showing, as for
+  // Bleach 48, are wider), it's not the flat cover, so Penguin's comes first.
+  const flat = usable.find((o) => o.url.includes('images.penguinrandomhouse.com'));
+  const notFlat = (o: CoverOption) =>
+    Boolean(flat) && o !== flat && !(manualUrl && o.url === manualUrl) && !o.saved && !sameShape(o, flat!);
+  const rank = (o: CoverOption) =>
+    coverTrust(o.url, manualUrl, o.saved) + (coverShapeOk(o.width, o.height) ? 0 : 1) + (notFlat(o) ? 1 : 0);
   return [...usable].sort((a, b) => rank(a) - rank(b) || b.width * b.height - a.width * a.height)[0] ?? null;
 }
 

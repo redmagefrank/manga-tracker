@@ -54,16 +54,21 @@ export function healthProblems({ volumes, englishVolumes, today }: HealthInput):
   if (englishVolumes && !collected && highest < englishVolumes)
     out.push(`MangaUpdates lists ${englishVolumes} English volumes; books found up to vol. ${highest}`);
   // Collected books saved without the volumes they hold: owning one can't fill in the singles.
-  const noRange = standard.length
-    ? volumes
-        .filter((v) => v.edition !== 'standard' && v.covers_from == null)
-        .map((v) => v.number)
-        .sort((a, b) => a - b)
-    : [];
-  // More collected books than could each hold two of these singles (Rozen Maiden's seven
-  // Collector's Editions gather a revised, longer run than Tokyopop's eight volumes): they're a
-  // separate edition, not omnibuses of these singles, so no ranges are expected.
-  if (noRange.length && noRange.length * 2 <= standard.length) out.push(`Not known which volumes are inside the collected books, for ${volumeList(noRange)}`);
+  // Checked per line of editions. Not flagged: a line of one book (a one-off printing, such as
+  // a lone collector's or anniversary edition, Naruto's), or a line with more books than could
+  // each hold two of these singles (Rozen Maiden's seven Collector's Editions gather a revised,
+  // longer run than Tokyopop's eight volumes): neither is a set of omnibuses of these singles.
+  const noRange: number[] = [];
+  if (standard.length) {
+    for (const edition of new Set(volumes.filter((v) => v.edition !== 'standard').map((v) => v.edition))) {
+      const line = volumes.filter((v) => v.edition === edition);
+      const missing = line.filter((v) => v.covers_from == null);
+      if (!missing.length || line.length < 2 || line.length * 2 > standard.length) continue;
+      noRange.push(...missing.map((v) => v.number));
+    }
+    noRange.sort((a, b) => a - b);
+  }
+  if (noRange.length) out.push(`Not known which volumes are inside the collected books, for ${volumeList(noRange)}`);
   // Released books the cover search has looked at and found nothing for.
   const noCover = volumes
     .filter((v) => v.isbn && !v.cover_path && v.cover_checked_at && v.release_date && v.release_date <= today)

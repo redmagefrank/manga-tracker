@@ -5,8 +5,12 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
-- **Bleach 48, 49, 56** (no app update needed): Amazon's picture for these is an angled photo
-  with the spine showing; they now use the publisher's flat cover from Penguin Random House.
+- **"flat covers"**: the cover check prefers the flat publisher cover everywhere: when
+  Amazon's picture of a book is shaped differently from Penguin Random House's flat cover
+  (an angled photo with the spine showing, like Bleach 48, 49 and 56), Penguin's is used.
+  Every saved cover is checked again under this rule over the coming days; Bleach 48, 49 and
+  56 are switched right away. Needs attention no longer flags a lone collector's or special
+  book (Naruto's) for not saying which volumes it holds.
 - **"special editions"**: one-off printings of a single volume (anniversary, limited, variant
   cover and special editions) get their own Special editions row on the series page, found
   from book listings like the other editions. Owning one counts that volume as owned (its tile
