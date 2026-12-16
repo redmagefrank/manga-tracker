@@ -125,3 +125,61 @@ for (const c of CASES) {
     else assert.ok(best?.url.includes(c.picks), `should pick ${c.picks}, picked ${best?.url ?? 'nothing'}`);
   });
 }
+
+// Search: only series with English volumes are offered (Dec 16: Bleach's Japanese-only
+// spin-offs showed up with no volumes). AniList's answers for "bleach" and others, as recorded.
+test('reported: search offers only series with English volumes (Bleach spin-offs, Dec 2026)', async () => {
+  const { hasEnglishVolumes, oneShotToCheck, oneShotIsBook, englishBookNames } = await import(
+    '../supabase/functions/_shared/catalog-search.ts'
+  );
+  const link = (site: string) => ({ site, language: 'English' });
+  const al = (id: number, format: string, english: string | null, romaji: string, links: string[] = []) => ({
+    id,
+    format,
+    title: { english, romaji },
+    externalLinks: links.map(link),
+  });
+  const realFetch = globalThis.fetch;
+  // Open Library's English Bleach volumes, a Japanese art book, and Look Back filed under
+  // Portuguese and German with VIZ's English ISBN among them.
+  const docs: Record<string, unknown[]> = {
+    bleach: [
+      { title: 'Bleach, Vol. 1', language: ['eng'], isbn: ['9781591164418'] },
+      { title: 'Bleach, Vol. 2', isbn: ['9781591164425'] },
+      { title: 'Colorful Bleach', language: ['jpn'], isbn: ['9784088700000'] },
+    ],
+    'Look Back': [{ title: 'Look Back', language: ['por', 'ger'], isbn: ['9783755500933', '9781974734641'] }],
+  };
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    const key = url.searchParams.get('q') ?? url.searchParams.get('title') ?? '';
+    return Response.json({ docs: docs[key] ?? [] });
+  }) as typeof fetch;
+  try {
+    const bookNames = await englishBookNames('bleach');
+    const evidence = { withVolumes: new Set<number>(), bookNames };
+    const show = (m: ReturnType<typeof al>) => hasEnglishVolumes(m, evidence);
+    assert.ok(show(al(30012, 'MANGA', 'Bleach', 'BLEACH', ['MANGA Plus', 'VIZ'])));
+    assert.ok(!show(al(104300, 'MANGA', 'Color Bleach+: The Bleach Official Bootleg', 'Tsurezure Nichijou Ekotoba Colourful Bleach')));
+    assert.ok(!show(al(60541, 'MANGA', null, 'Bleach 4-koma: Komaburi')));
+    assert.ok(!show(al(41330, 'ONE_SHOT', null, 'Bleach Short Story Edition')));
+    // A chapter VIZ ran, but never printed in a book of its own.
+    const special = al(137620, 'ONE_SHOT', 'Bleach: Special One-Shot', 'BLEACH Gokumeimeihen', ['VIZ', 'MANGA Plus']);
+    assert.equal(oneShotToCheck(special), 'Bleach: Special One-Shot');
+    assert.ok(!oneShotIsBook(special, await englishBookNames('Bleach: Special One-Shot', 'title')));
+    assert.ok(!show(special));
+    // A one-shot VIZ printed as a book.
+    const lookBack = al(1, 'ONE_SHOT', 'Look Back', 'Look Back', ['VIZ']);
+    assert.ok(oneShotIsBook(lookBack, await englishBookNames('Look Back', 'title')));
+    assert.ok(hasEnglishVolumes(lookBack, { ...evidence, oneShotBooks: new Set([1]) }));
+    // Older series AniList links no English publisher for (+Anima): shown once the app holds
+    // its volumes, or when Open Library has its books.
+    const anima = al(2, 'MANGA', '+Anima', '+Anima');
+    assert.ok(!show(anima));
+    assert.ok(hasEnglishVolumes(anima, { withVolumes: new Set([2]), bookNames }));
+    // Open Library didn't answer: an English title will do.
+    assert.ok(hasEnglishVolumes(anima, { withVolumes: new Set(), bookNames: null }));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

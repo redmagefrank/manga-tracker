@@ -373,6 +373,18 @@ export async function addKnownEdition(e: {
 }
 
 /** Finds library series whose names match a typed query, so search can say "already in your library". */
+/** Of these AniList ids, the series the app already holds English volumes (with an ISBN) for. */
+export async function seriesWithEnglishVolumes(anilistIds: number[]): Promise<Set<number>> {
+  if (!anilistIds.length) return new Set();
+  const { data } = await supabase
+    .from('series')
+    .select('anilist_id, volumes!inner(id)')
+    .in('anilist_id', anilistIds.slice(0, 200))
+    .not('volumes.isbn', 'is', null)
+    .limit(1, { referencedTable: 'volumes' });
+  return new Set((data ?? []).map((r) => r.anilist_id as number));
+}
+
 export function libraryMatches(library: LibraryEntry[], m: AniListManga): LibraryEntry | undefined {
   const keys = new Set(
     buildTitleEntries({

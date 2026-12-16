@@ -2,7 +2,14 @@
 // apart from another edition), and series found in Open Library's book catalogue (for ones
 // AniList doesn't have, like the American manga Devil's Candy).
 
-import { matchKey, OPEN_LIBRARY_FIELDS, openLibraryListings, splitVolume, titleCase } from './volume-parse.ts';
+import {
+  ENGLISH_ISBN,
+  matchKey,
+  OPEN_LIBRARY_FIELDS,
+  openLibraryListings,
+  splitVolume,
+  titleCase,
+} from './volume-parse.ts';
 
 export type KnownEdition = {
   key: string;
@@ -101,4 +108,85 @@ export async function searchCatalog(query: string): Promise<CatalogSeries[]> {
     })
     .sort((a, b) => b.volumes - a.volumes)
     .slice(0, 8);
+}
+
+/**
+ * Names of English books in Open Library that match the search (each book's series name,
+ * without its volume number), as matchKey keys; null when Open Library didn't answer. An
+ * English book is one listed in English or with an English-language ISBN (978-0, 978-1, 979-8).
+ * Searches all fields, or only titles (for one book's own title).
+ */
+export async function englishBookNames(query: string, by: 'q' | 'title' = 'q'): Promise<Set<string> | null> {
+  const params = new URLSearchParams({ [by]: query, fields: OPEN_LIBRARY_FIELDS, limit: '100' });
+  const res = await fetch(`https://openlibrary.org/search.json?${params}`).catch(() => null);
+  if (!res?.ok) return null;
+  const json = await res.json().catch(() => null);
+  if (!json) return null;
+  const out = new Set<string>();
+  for (const l of openLibraryListings(json.docs ?? [])) {
+    // Open Library merges a book's editions in several languages (Look Back is filed as
+    // Portuguese and German, with VIZ's English ISBN among them), so an English ISBN counts.
+    const english = l.language === 'en' || (l.isbn13 != null && ENGLISH_ISBN.test(l.isbn13));
+    if (!english) continue;
+    const base = splitVolume(l.title)?.base.replace(/[\s,:;-]+$/, '').trim() ?? l.title;
+    for (const name of [base, l.title, l.subtitle ? `${l.title} ${l.subtitle}` : null])
+      if (name && matchKey(name).length >= 3) out.add(matchKey(name));
+  }
+  return out;
+}
+
+/** English print publishers, as AniList names them in a series' links. */
+const PRINT_PUBLISHERS =
+  /^(viz|yen press|kodansha( usa| comics)?|seven seas( entertainment)?|dark horse( comics| manga)?|tokyopop|del rey( manga)?|square enix( manga( & books)?)?|vertical( comics)?|ghost ship|udon( entertainment)?|denpa|one peace books|titan( manga| comics)?|ize press|sublime|digital manga( publishing)?|j-novel club|airship|cmx|go! comi|aurora|netcomics|yaoi press|juné|june|kaiten books|azuki)$/i;
+
+export type EnglishEvidence = {
+  /** AniList ids of series that already have volumes with an ISBN in the app. */
+  withVolumes: Set<number>;
+  /** englishBookNames' answer for the search; null when Open Library didn't answer. */
+  bookNames: Set<string> | null;
+  /** One-shots found as an English book when searched by their own title (see oneShotToCheck). */
+  oneShotBooks?: Set<number>;
+};
+
+type SearchResult = {
+  id: number;
+  format: string | null;
+  title: { english: string | null; romaji: string | null };
+  externalLinks?: { site?: string | null; language: string | null }[] | null;
+};
+
+const printPublisherLink = (m: SearchResult) =>
+  (m.externalLinks ?? []).some((l) => l.language === 'English' && l.site != null && PRINT_PUBLISHERS.test(l.site.trim()));
+
+const namedIn = (m: SearchResult, names: Set<string> | null | undefined) =>
+  Boolean(names) && [m.title.english, m.title.romaji].some((n) => n && names!.has(matchKey(n)));
+
+/**
+ * A one-shot with an English publisher's page: some are printed as a book (Look Back), others
+ * only ran as a chapter (Bleach's special one-shot). Its own title is searched in Open Library
+ * to tell which; returns that title, or null when no check is needed.
+ */
+export function oneShotToCheck(m: SearchResult): string | null {
+  return m.format === 'ONE_SHOT' && printPublisherLink(m) ? (m.title.english ?? m.title.romaji) : null;
+}
+
+/** True when englishBookNames' answer for a one-shot's own title has it as an English book. */
+export function oneShotIsBook(m: SearchResult, names: Set<string> | null): boolean {
+  return namedIn(m, names);
+}
+
+/**
+ * True when a search result is known to have English volumes: the app already holds some for
+ * it, Open Library has an English book by its name, or (for a series) AniList links an
+ * English print publisher. A one-shot needs both a publisher and a book. AniList alone isn't
+ * enough: it gives English titles to Japanese-only books (Color Bleach+) and links VIZ for
+ * chapters printed in no book (Bleach's special one-shot). Without Open Library's answer, an
+ * English title will do.
+ */
+export function hasEnglishVolumes(m: SearchResult, evidence: EnglishEvidence): boolean {
+  if (evidence.withVolumes.has(m.id)) return true;
+  if (m.format === 'ONE_SHOT')
+    return printPublisherLink(m) && (namedIn(m, evidence.bookNames) || Boolean(evidence.oneShotBooks?.has(m.id)));
+  if (namedIn(m, evidence.bookNames) || printPublisherLink(m)) return true;
+  return evidence.bookNames === null && Boolean(m.title.english);
 }

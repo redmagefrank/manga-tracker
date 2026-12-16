@@ -30,7 +30,7 @@ const TRAILING_NUMBER = /^(.*?\D)\s+0*(\d{1,3})\s*(?:\((?:manga|graphic novel|co
 const NAME_NOISE = /\s*\((?:manga|graphic novel|comic)\)|\s+(?:the\s+)?manga$/gi;
 
 // English-language ISBN ranges: 978-0, 978-1 and 979-8.
-const ENGLISH_ISBN = /^(?:9780|9781|9798)/;
+export const ENGLISH_ISBN = /^(?:9780|9781|9798)/;
 
 function norm(s: string): string {
   return (

@@ -5,6 +5,11 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"english search"**: Add a series shows only series with English volumes. A result needs
+  proof: the app already holds English volumes for it, Open Library has its English books, or
+  (for a series) AniList links an English print publisher; a one-shot also needs its own
+  English book (Look Back yes, Bleach's special one-shot no). Japanese-only spin-offs, art
+  books and one-shots no longer show up.
 - **Beck** (no app update needed): vols. 13–34 get Kodansha's ISBNs (digital only, 2020), so
   their covers load like vols. 1–12.
 - **Bleach Collector's Edition, All You Need Is Kill** (no app update needed): Bleach gets

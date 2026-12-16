@@ -16,7 +16,7 @@ export type AniListManga = {
   volumes: number | null;
   chapters: number | null;
   startDate: { year: number | null } | null;
-  externalLinks?: { language: string | null }[] | null;
+  externalLinks?: { site?: string | null; language: string | null }[] | null;
   isAdult?: boolean | null;
   popularity?: number | null;
   genres?: string[] | null;
@@ -33,7 +33,7 @@ const FIELDS = `
   volumes
   chapters
   startDate { year }
-  externalLinks { language }
+  externalLinks { site language }
   isAdult
   popularity
   genres
@@ -64,8 +64,8 @@ export function hasEnglishRelease(m: Pick<AniListManga, 'title' | 'externalLinks
 
 /**
  * Searches manga, manhwa and manhua by any title (English, romaji or Japanese).
- * Light novels are left out. Series AniList knows to be out in English come first; the rest
- * follow, since AniList misses the English release of some older series.
+ * Light novels are left out. Series AniList knows to be out in English come first; the search
+ * screen then keeps only the ones with English volumes (hasEnglishVolumes).
  */
 export async function searchManga(search: string): Promise<AniListManga[]> {
   const media = await searchAniList(search);

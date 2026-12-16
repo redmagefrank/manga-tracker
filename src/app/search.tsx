@@ -8,7 +8,16 @@ import { Button, Card, ErrorText, Screen, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { displayTitle, mangaByIds, searchManga, type AniListManga } from '@/lib/anilist';
-import { knownEditions, searchCatalog, type CatalogSeries, type KnownEdition } from '@/lib/catalog-search';
+import {
+  englishBookNames,
+  hasEnglishVolumes,
+  knownEditions,
+  oneShotIsBook,
+  oneShotToCheck,
+  searchCatalog,
+  type CatalogSeries,
+  type KnownEdition,
+} from '@/lib/catalog-search';
 import {
   addKnownEdition,
   addSeriesByName,
@@ -16,6 +25,7 @@ import {
   libraryMatches,
   loadWishlist,
   removeFromLibrary,
+  seriesWithEnglishVolumes,
   titleIndexMatches,
   type LibraryEntry,
 } from '@/lib/data';
@@ -51,8 +61,23 @@ async function findSeries(q: string): Promise<AniListManga[]> {
     .slice(0, MAX_INDEX_LOOKUPS)
     .map((r) => r.item.anilist_id);
   const extra = await mangaByIds(extraIds).catch(() => [] as AniListManga[]);
+  // Only series with English volumes are shown (see hasEnglishVolumes).
+  const all = [...found, ...extra];
+  const oneShots = all.flatMap((m) => {
+    const title = oneShotToCheck(m);
+    return title ? [{ m, title }] : [];
+  });
+  const [withVolumes, bookNames, oneShotBooks] = await Promise.all([
+    seriesWithEnglishVolumes(all.map((m) => m.id)).catch(() => new Set<number>()),
+    englishBookNames(q),
+    Promise.all(
+      oneShots.slice(0, 5).map(async ({ m, title }) => (oneShotIsBook(m, await englishBookNames(title, 'title')) ? [m.id] : [])),
+    ).then((ids) => new Set(ids.flat())),
+  ]);
   // Equal matches show the most popular first.
-  return [...found, ...extra].sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
+  return all
+    .filter((m) => hasEnglishVolumes(m, { withVolumes, bookNames, oneShotBooks }))
+    .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
 }
 const entryNames = (e: LibraryEntry) => [
   e.series.title_display,
@@ -327,7 +352,7 @@ export default function Search() {
         }}
       />
       <T size={13} secondary>
-        Series published in English come first. Data from AniList and Open Library.
+        Only series with English volumes are shown. Data from AniList and Open Library.
       </T>
       {query.trim().length >= 2 && !waiting && suggestions.length === 0 ? (
         <Pressable onPress={addByName} disabled={addingByName} accessibilityRole="button">
