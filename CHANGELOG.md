@@ -12,7 +12,9 @@ version line (☰ menu) shows once that change has reached your phone.
   last resort when Amazon's is angled.
   Every saved cover is checked again under this rule over the coming days; Bleach 48, 49 and
   56 are switched right away. Needs attention no longer flags a lone collector's or special
-  book (Naruto's) for not saying which volumes it holds.
+  book (Naruto's) for not saying which volumes it holds. New in Needs attention: a volume whose
+  ISBN is from a different publisher than the volumes on both sides of it (most likely another
+  edition's number, which gives a real-looking but wrong cover).
 - **"special editions"**: one-off printings of a single volume (anniversary, limited, variant
   cover and special editions) get their own Special editions row on the series page, found
   from book listings like the other editions. Owning one counts that volume as owned (its tile

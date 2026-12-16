@@ -69,6 +69,24 @@ export function healthProblems({ volumes, englishVolumes, today }: HealthInput):
     noRange.sort((a, b) => a - b);
   }
   if (noRange.length) out.push(`Not known which volumes are inside the collected books, for ${volumeList(noRange)}`);
+  // A single whose ISBN comes from another publisher than the volumes on both sides of it, when
+  // those two agree: most likely another book's or edition's number (a box set, a library
+  // rebind, a different printing), which gives a real-looking but wrong cover. A change of
+  // publisher part for a run of volumes (VIZ moved from 1-59116 to 1-4215) isn't flagged, and
+  // ISBNs set by hand are trusted.
+  const withIsbn = standard.filter((v) => v.isbn).sort((a, b) => a.number - b.number);
+  const prefix = (isbn: string) => isbn.replace(/[^\dX]/gi, '').slice(0, 7);
+  const oddPublisher = withIsbn
+    .filter((v, i) => {
+      const before = withIsbn[i - 1];
+      const after = withIsbn[i + 1];
+      if (!before || !after || v.source === 'manual') return false;
+      const p = prefix(v.isbn!);
+      return prefix(before.isbn!) === prefix(after.isbn!) && p !== prefix(before.isbn!);
+    })
+    .map((v) => v.number);
+  if (oddPublisher.length)
+    out.push(`ISBN from a different publisher than the volumes around it, for ${volumeList(oddPublisher)}`);
   // Released books the cover search has looked at and found nothing for.
   const noCover = volumes
     .filter((v) => v.isbn && !v.cover_path && v.cover_checked_at && v.release_date && v.release_date <= today)

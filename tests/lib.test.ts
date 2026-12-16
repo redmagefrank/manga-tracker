@@ -1672,3 +1672,24 @@ test('flat covers without Penguin: Google is the yardstick and the last resort',
   assert.equal(pickBestCover([amazon(900, 1350), google], null)?.width, 900); // same flat cover: Amazon's sharper copy
   assert.equal(pickBestCover([amazon(900, 1328), google], null)?.url, google.url); // Amazon's is angled
 });
+
+test('health: a single with another publisher\'s ISBN between two that agree is flagged', async () => {
+  const { healthProblems } = await import('../supabase/functions/_shared/health.ts');
+  const v = (number: number, isbn: string, source = 'imported') => ({
+    number, edition: 'standard', isbn, source, release_date: '2012-01-01', cover_path: null, cover_checked_at: null,
+  });
+  // Vol. 3 picked up a library rebind's number.
+  assert.deepEqual(
+    healthProblems({ volumes: [v(1, '9781421500010'), v(2, '9781421500027'), v(3, '9780606000003'), v(4, '9781421500041')], today: '2026-12-16' }),
+    ['ISBN from a different publisher than the volumes around it, for vol. 3'],
+  );
+  // A publisher-part change for a run of volumes (VIZ's 1-59116 to 1-4215) is fine, and so is a hand-set ISBN.
+  assert.deepEqual(
+    healthProblems({ volumes: [v(1, '9781591160001'), v(2, '9781591160002'), v(3, '9781421500003'), v(4, '9781421500004')], today: '2026-12-16' }),
+    [],
+  );
+  assert.deepEqual(
+    healthProblems({ volumes: [v(1, '9781421500010'), v(2, '9780606000003', 'manual'), v(3, '9781421500041')], today: '2026-12-16' }),
+    [],
+  );
+});
