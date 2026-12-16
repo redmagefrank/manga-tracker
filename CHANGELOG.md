@@ -5,6 +5,8 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **Majora's Mask** (no app update needed): uses Amazon's sharp 900-pixel cover, like the
+  other Zelda books.
 - **"whole covers"**: the cover check skips Amazon's broken scans, where the bottom of the
   cover is flat grey (Demon Slayer 5 now uses Penguin Random House's whole cover). Every saved
   cover is checked again under this rule over the next day or so. +Anima 2 gets its correct
