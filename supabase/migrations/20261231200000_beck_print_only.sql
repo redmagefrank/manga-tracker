@@ -1,17 +1,15 @@
--- Beck: Tokyopop printed vols. 1-12 in English as single books (2005-2008). Kodansha's
--- vols. 13-34 were digital only, and the app lists printed English books only, so the
--- digital ISBNs entered earlier are removed (and with them any marks on those volumes).
--- Safe to run again.
+-- Beck: kept to Kodansha's English print omnibuses only, as asked. Single volumes 1-34 are
+-- removed (Tokyopop's long out-of-print 1-12 and Kodansha's digital-only 13-34), and with
+-- them any marks on those volumes. Safe to run again.
 delete from public.volumes v
 using public.series s
 where v.series_id = s.id
   and lower(coalesce(s.title_english, s.title_display)) ~ '^beck($|[^a-z])'
-  and v.edition = 'standard'
-  and v.number > 12;
+  and v.edition = 'standard';
 
 -- Kodansha's new print edition: 2-in-1 paperback omnibuses (new translation), four announced
--- so far. Entered by hand from Penguin Random House's listings; later ones are found by the
--- lookup as they are announced.
+-- so far. Entered by hand from Penguin Random House's listings. The series is then kept as
+-- entered (a refresh would bring the singles back), so later omnibuses are added by hand.
 with beck as (
   select id from public.series
   where lower(coalesce(title_english, title_display)) ~ '^beck($|[^a-z])'
@@ -32,3 +30,8 @@ set isbn = excluded.isbn, source = 'manual', release_date = excluded.release_dat
     cover_url = null, cover_path = null, cover_checked_at = null
 where public.volumes.isbn is distinct from excluded.isbn
    or public.volumes.covers_from is distinct from excluded.covers_from;
+
+update public.series
+set format = 'ISBN_LIST'
+where lower(coalesce(title_english, title_display)) ~ '^beck($|[^a-z])'
+  and coalesce(format, '') not in ('NOVEL', 'ISBN_LIST');

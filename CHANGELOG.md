@@ -16,8 +16,8 @@ version line (☰ menu) shows once that change has reached your phone.
   digitally (every release names a digital store such as ComiXology, no print ISBN), a
   digital-only ISBN, and a digital edition's count on MangaUpdates no longer make volumes.
   Numbers past Wikipedia's list with no book are removed on the next read, and every series
-  is read again. Beck keeps Tokyopop's 12 printed volumes and gets Kodansha's new 2-in-1
-  omnibuses 1-4 (Nov 2026 to Aug 2027); Kodansha's digital 13-34 are gone. Bleach Short Story
+  is read again. Beck shows only Kodansha's 2-in-1 omnibuses 1-4 (Nov 2026 to Aug 2027), kept as
+  entered; its single volumes 1-34 are removed. Bleach Short Story
   Edition (digital only in English) is removed, and a guide book's name ("Official Character
   Book") is no longer searched as a series' name.
 

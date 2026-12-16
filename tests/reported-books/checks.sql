@@ -83,9 +83,8 @@ do $$ begin
   end if;
 end $$;
 
--- Beck: printed in English up to vol. 12 only (13-34 were digital, Dec 16).
-select pg_temp.expect_numbers('Beck: Mongolian Chop Squad', 'standard', array(select generate_series(1, 12)));
--- and Kodansha's 2-in-1 omnibuses (from Nov 2026).
+-- Beck: Kodansha's 2-in-1 omnibuses only, no singles (Dec 16).
+select pg_temp.expect_numbers('Beck: Mongolian Chop Squad', 'standard', '{}');
 select pg_temp.expect_numbers('Beck: Mongolian Chop Squad', 'omnibus', '{1,2,3,4}');
 select pg_temp.expect('Beck: Mongolian Chop Squad', 1, '9798888778470', edition => 'omnibus');
 select pg_temp.expect('Beck: Mongolian Chop Squad', 4, '9798888778777', edition => 'omnibus');
