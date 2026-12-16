@@ -183,3 +183,57 @@ test('reported: search offers only series with English volumes (Bleach spin-offs
     globalThis.fetch = realFetch;
   }
 });
+
+// Barrage (Dec 2026): Wikipedia's search for its volume list finds "Barrage (artillery)", never
+// "Barrage (manga)", so only one volume with no ISBN was found and the series kept AniList's
+// Japanese picture.
+test('reported: Barrage is found under "Barrage (manga)" on Wikipedia', async () => {
+  const { wikipediaVolumes } = await import('../supabase/functions/_shared/wikipedia.ts');
+  const realFetch = globalThis.fetch;
+  const page = `{{Graphic novel list/header
+| Language        = Japanese
+| WithTitle       = no
+}}
+{{Graphic novel list
+| VolumeNumber    = 1
+| OriginalRelDate = October 4, 2012<ref name="volume1">{{cite web|url=x|publisher=[[Shueisha]]}}</ref>
+| OriginalISBN    = 978-4-08-870583-5
+| LicensedRelDate = October 4, 2012 {{small|(Digital)}}<ref name="englishvolume1">{{cite web|url=https://www.viz.com/read/manga/barrage-volume-1/product/3189|title=Barrage 1|publisher=[[Viz Media]]}}</ref><br /> March 5, 2013 {{small|(Print)}}<ref name="englishvolume1"/> 
+| LicensedISBN    = 978-1421552750
+| ChapterList     = 
+* 01. {{Nihongo|"The Piercer"|つらぬくもの|Tsuranuku Mono}}
+| Summary =
+}}
+{{Graphic novel list
+| VolumeNumber    = 2
+| OriginalRelDate = November 2, 2012
+| OriginalISBN    = 978-4-08-870584-2
+| LicensedRelDate = November 13, 2012 {{small|(Digital)}}<ref name="englishvolume2">{{cite web|url=y|title=Barrage 2}}</ref><br /> April 2, 2013 {{small|(Print)}}<ref name="englishvolume2"/>
+| LicensedISBN    = 978-1421555713
+| ChapterList     = 
+* 08. {{Nihongo|"Tiko"|ティコ|Tiko}}
+| Summary =
+}}
+{{Graphic novel list/footer}}`;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    const p = url.searchParams;
+    if (p.get('list') === 'search') return Response.json({ query: { search: [{ title: 'Barrage (artillery)' }, { title: 'List of Mashle chapters' }] } });
+    if (p.get('list') === 'allpages') return Response.json({ query: { allpages: [] } });
+    if (p.get('action') === 'parse')
+      return Response.json(p.get('page') === 'Barrage (manga)' ? { parse: { wikitext: page } } : { error: { code: 'missingtitle' } });
+    return new Response('not found', { status: 404 });
+  }) as typeof fetch;
+  try {
+    const eds = await wikipediaVolumes(['Barrage', 'Sensei no Barrage']);
+    assert.deepEqual(
+      eds.volumes.map((v) => [v.number, v.isbn]),
+      [
+        [1, '9781421552750'],
+        [2, '9781421555713'],
+      ],
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

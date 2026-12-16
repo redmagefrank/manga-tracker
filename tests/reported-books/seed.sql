@@ -99,6 +99,10 @@ begin
   s := pg_temp.series('Beck: Mongolian Chop Squad');
   for n in 1..34 loop perform pg_temp.vol(s, n, case when n <= 12 then '97815953' || lpad(n::text, 5, '0') end); end loop;
 
+  -- Barrage: one volume with no ISBN; vol. 2 missing (Dec 16).
+  s := pg_temp.series('Barrage');
+  perform pg_temp.vol(s, 1, null);
+
   -- Older reports: another book with the same name (Perfect World 1, Roses and Champagne 1),
   -- the main series' volumes on a one-shot (Death Note Short Stories), a sequel's volume
   -- (The Cain Saga 6).

@@ -97,7 +97,10 @@ export async function wikipediaVolumes(names: string[]): Promise<WikiEditions> {
       const eds = wikiEditions(texts.join('\n'), names);
       if (eds.volumes.length || eds.omnibuses.length) return eds;
     }
-    for (const article of articles.slice(0, 1)) {
+    // The series' article can have a word in brackets that the search never turns up:
+    // searching "Barrage" finds "Barrage (artillery)", not "Barrage (manga)". Asked for by name.
+    if (!articles.length) articles.push(...queries.slice(0, 2).map((q) => `${q} (manga)`));
+    for (const article of articles.slice(0, 2)) {
       const eds = wikiEditions(await wikitext(article), names);
       if (eds.volumes.length || eds.omnibuses.length) return eds;
     }
