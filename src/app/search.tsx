@@ -140,9 +140,7 @@ async function withTitleCovers(found: Found[]): Promise<Found[]> {
   const isbns = new Map<number, string>();
   await Promise.all(
     todo.map(async (m) => {
-      const title = m.title.english ?? m.title.romaji;
-      if (!title) return;
-      const isbn = await firstVolumeIsbn(title).catch(() => null);
+      const isbn = await firstVolumeIsbn([m.title.english, m.title.romaji]).catch(() => null);
       if (isbn) isbns.set(m.id, isbn);
     }),
   );

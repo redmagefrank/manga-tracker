@@ -191,12 +191,16 @@ type SearchResult = {
 };
 
 const printPublisherLink = (m: SearchResult) =>
-  (m.externalLinks ?? []).some((l) => l.language === 'English' && l.site != null && PRINT_PUBLISHERS.test(l.site.trim()));
+  (m.externalLinks ?? []).some(
+    (l) => l.language === 'English' && l.site != null && PRINT_PUBLISHERS.test(l.site.trim()),
+  );
 
 const namedIn = (m: SearchResult, names: BookNames | null | undefined) => {
   if (!names) return false;
   const titles = [m.title.english, m.title.romaji].filter((n): n is string => Boolean(n));
-  return titles.some((n) => names.has(matchKey(n))) || titles.some((n) => [...names.keys()].some((k) => sameSubtitle(n, k)));
+  return (
+    titles.some((n) => names.has(matchKey(n))) || titles.some((n) => [...names.keys()].some((k) => sameSubtitle(n, k)))
+  );
 };
 
 /**
@@ -205,7 +209,8 @@ const namedIn = (m: SearchResult, names: BookNames | null | undefined) => {
  * inside another book, so they need an English book of their own.
  */
 const shortWork = (m: SearchResult) =>
-  m.format === 'ONE_SHOT' || (m.volumes == null && m.status != null && m.status !== 'RELEASING' && m.status !== 'NOT_YET_RELEASED');
+  m.format === 'ONE_SHOT' ||
+  (m.volumes == null && m.status != null && m.status !== 'RELEASING' && m.status !== 'NOT_YET_RELEASED');
 
 /**
  * A one-shot (or short work, see shortWork) with an English publisher's page: some are printed as a book (Look Back), others
@@ -246,25 +251,98 @@ export function firstEnglishIsbn(m: SearchResult, names: BookNames | null): stri
   return null;
 }
 
-/**
- * Volume 1's English ISBN for a series, from an Open Library search for "<title> vol 1", for
- * an English cover in search. A listing named like the series wins; else the first volume 1
- * filed under its Japanese title (Open Library files Demon Slayer as 鬼滅の刃 1, with VIZ's
- * English ISBN). Null when none is found or Open Library didn't answer.
- */
-export async function firstVolumeIsbn(title: string): Promise<string | null> {
-  const params = new URLSearchParams({ q: `${title} vol 1`, fields: OPEN_LIBRARY_FIELDS, limit: '20' });
-  const res = await fetch(`https://openlibrary.org/search.json?${params}`).catch(() => null);
-  if (!res?.ok) return null;
-  const json = await res.json().catch(() => null);
-  const want = matchKey(title);
+/** Volume 1's English ISBN among book listings (title + ISBN), matched to one of the names. */
+function pickFirstVolume(listings: { title: string; isbn13?: string | null }[], names: string[]): string | null {
+  const wanted = new Set(names.map(matchKey));
   let fallback: string | null = null;
-  for (const l of openLibraryListings(json?.docs ?? [])) {
+  for (const l of listings) {
     const split = splitVolume(l.title);
     if (split?.number !== 1 || !l.isbn13 || !ENGLISH_ISBN.test(l.isbn13)) continue;
-    const base = matchKey(split.base.replace(/[\s,:;-]+$/, ''));
-    if (base === want) return l.isbn13;
+    if (wanted.has(matchKey(split.base.replace(/[\s,:;-]+$/, '')))) return l.isbn13;
     if (!fallback && !/[a-z]/i.test(split.base)) fallback = l.isbn13;
   }
   return fallback;
+}
+
+async function openLibraryFirstVolume(query: string, names: string[]): Promise<string | null> {
+  const params = new URLSearchParams({ q: query, fields: OPEN_LIBRARY_FIELDS, limit: '20' });
+  const res = await fetch(`https://openlibrary.org/search.json?${params}`).catch(() => null);
+  if (!res?.ok) return null;
+  const json = await res.json().catch(() => null);
+  return pickFirstVolume(openLibraryListings(json?.docs ?? []), names);
+}
+
+/** Thrown when Google Books says its daily limit is used up, so the caller can stop asking. */
+export class GoogleBooksLimit extends Error {}
+
+/** "VIZ Media LLC" and "Viz Media" are one publisher: the first word of the name decides. */
+const publisherWord = (p: string) => p.toLowerCase().match(/[a-z0-9]+/)?.[0] ?? '';
+
+async function googleFirstVolume(name: string, key: string, publishers: string[] = []): Promise<string | null> {
+  const params = new URLSearchParams({
+    q: `intitle:"${name.replace(/"/g, '')}" vol 1`,
+    printType: 'books',
+    langRestrict: 'en',
+    maxResults: '20',
+    key,
+  });
+  const res = await fetch(`https://www.googleapis.com/books/v1/volumes?${params}`).catch(() => null);
+  if (res?.status === 429 || res?.status === 403) throw new GoogleBooksLimit('Google Books limit reached');
+  if (!res?.ok) return null;
+  const json = await res.json().catch(() => null);
+  type Item = {
+    volumeInfo?: {
+      title?: string;
+      subtitle?: string;
+      publisher?: string;
+      industryIdentifiers?: { type: string; identifier: string }[];
+    };
+  };
+  const known = new Set(publishers.map(publisherWord).filter(Boolean));
+  const listings = ((json?.items ?? []) as Item[]).flatMap((it) => {
+    const v = it.volumeInfo;
+    // The English publisher is known (MangaUpdates): a book from another one is another edition.
+    if (known.size && v?.publisher && !known.has(publisherWord(v.publisher))) return [];
+    const isbn13 = v?.industryIdentifiers?.find((x) => x.type === 'ISBN_13')?.identifier;
+    if (!v?.title || !isbn13) return [];
+    // "Naruto" + "Vol. 1" come apart in Google's answer: put them back together.
+    return [{ title: v.title, isbn13 }, ...(v.subtitle ? [{ title: `${v.title}, ${v.subtitle}`, isbn13 }] : [])];
+  });
+  return pickFirstVolume(listings, [name]);
+}
+
+/**
+ * The English volume 1 ISBN of a series, from a book catalogue search by its names (English
+ * name first, then romaji). Open Library is asked with each name ("<name> vol 1", then
+ * "<name> volume 1"); with `googleKey`, Google Books is asked last. Null when none is found.
+ */
+export async function firstVolumeIsbn(
+  titles: string | (string | null | undefined)[],
+  /**
+   * `onGoogle` is called once when Google Books is asked (Open Library found nothing).
+   * `publishers`: the English publishers, when known; Google Books answers from others are skipped.
+   */
+  opts: { googleKey?: string; onGoogle?: () => void; publishers?: string[]; googleOnly?: boolean } = {},
+): Promise<string | null> {
+  const names = [
+    ...new Map(
+      (Array.isArray(titles) ? titles : [titles])
+        .filter((t): t is string => Boolean(t?.trim()))
+        .map((t) => [matchKey(t), t.trim()] as const),
+    ).values(),
+  ].slice(0, 3);
+  for (const name of opts.googleOnly ? [] : names) {
+    const isbn =
+      (await openLibraryFirstVolume(`${name} vol 1`, names)) ??
+      (await openLibraryFirstVolume(`${name} volume 1`, names));
+    if (isbn) return isbn;
+  }
+  if (opts.googleKey && names.length) {
+    opts.onGoogle?.();
+    for (const name of names) {
+      const isbn = await googleFirstVolume(name, opts.googleKey, opts.publishers);
+      if (isbn) return isbn;
+    }
+  }
+  return null;
 }

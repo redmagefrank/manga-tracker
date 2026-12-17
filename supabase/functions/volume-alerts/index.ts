@@ -48,7 +48,8 @@ import {
   type StoredFile,
 } from '../_shared/cover-sources.ts';
 import { emailPendingBugReports } from '../_shared/bug-report.ts';
-import { firstVolumeIsbn } from '../_shared/catalog-search.ts';
+import { GoogleBooksLimit } from '../_shared/catalog-search.ts';
+import { findFirstVolume } from '../_shared/first-volume.ts';
 import { healthProblems, type HealthVolume } from '../_shared/health.ts';
 import { LIST_RULES_UPDATED_AT, syncEnglishVolumes } from '../_shared/volume-lookup.ts';
 
@@ -1056,14 +1057,22 @@ const TITLE_PASS_DAYS = 7;
 
 const COVER_INDEX_BATCH = 60; // every 10 minutes: the 10,000 titles in about a day
 const COVER_INDEX_RECHECK_DAYS = 30; // titles with no English volume 1 found are tried again
+// When the lookup last got better (more names, MangaUpdates, Wikipedia, Google Books): titles it found
+// nothing for before then are looked up again straight away.
+const COVER_INDEX_RULES_UPDATED_AT = Date.parse('2026-12-17T16:00:00Z');
+// Google Books is asked only where Open Library found nothing, and at most this many times per
+// 10-minute run (about 430 a day), so its daily limit stays free for volume lookups.
+const COVER_INDEX_GOOGLE_PER_RUN = 3;
 
 /**
  * English volume 1 ISBNs for the search index, so search shows English covers at once: the
  * most popular titles not yet looked up (or not found a month ago), one Open Library search
- * at a time ("<title> vol 1", see firstVolumeIsbn).
+ * at a time (see findFirstVolume: Open Library, MangaUpdates' names, Wikipedia, Google Books).
  */
 async function indexCovers(db: Client, batch: number, dry: boolean, summary: Summary) {
-  const before = new Date(Date.now() - COVER_INDEX_RECHECK_DAYS * 864e5).toISOString();
+  const before = new Date(
+    Math.max(Date.now() - COVER_INDEX_RECHECK_DAYS * 864e5, COVER_INDEX_RULES_UPDATED_AT),
+  ).toISOString();
   const { data, error } = await db
     .from('title_index')
     .select('anilist_id, title_english, title_romaji')
@@ -1074,12 +1083,24 @@ async function indexCovers(db: Client, batch: number, dry: boolean, summary: Sum
   // Before the migration that adds the columns: skip quietly.
   if (error) return void (summary.coverIndex = `skipped: ${error.message}`);
   let found = 0;
+  const bySource: Record<string, number> = {};
+  let googleLeft = env('GOOGLE_BOOKS_API_KEY') ? COVER_INDEX_GOOGLE_PER_RUN : 0;
   const started = Date.now();
   for (const t of (data ?? []) as { anilist_id: number; title_english: string | null; title_romaji: string | null }[]) {
     if (Date.now() - started > 120e3) break; // stay well inside the function's time limit
-    const title = t.title_english ?? t.title_romaji;
-    const isbn = title ? await firstVolumeIsbn(title).catch(() => null) : null;
-    if (isbn) found++;
+    const names = [t.title_english, t.title_romaji];
+    const hit = await findFirstVolume(names, {
+      googleKey: googleLeft > 0 ? env('GOOGLE_BOOKS_API_KEY') : undefined,
+      onGoogle: () => googleLeft--,
+    }).catch((e) => {
+      if (e instanceof GoogleBooksLimit) googleLeft = 0;
+      return null;
+    });
+    const isbn = hit?.isbn ?? null;
+    if (hit) {
+      found++;
+      bySource[hit.source] = (bySource[hit.source] ?? 0) + 1;
+    }
     if (!dry)
       await db
         .from('title_index')
@@ -1087,7 +1108,7 @@ async function indexCovers(db: Client, batch: number, dry: boolean, summary: Sum
         .eq('anilist_id', t.anilist_id);
     await new Promise((r) => setTimeout(r, 500)); // polite to Open Library
   }
-  summary.coverIndex = { checked: data?.length ?? 0, found };
+  summary.coverIndex = { checked: data?.length ?? 0, found, bySource };
 }
 
 /**
