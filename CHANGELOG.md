@@ -14,6 +14,11 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"volumes for all"**: a series page shows every English volume and edition found, even for a
+  series that isn't in your library, so you can look a series over (or check two possible
+  duplicates) before adding it. Covers can't be marked owned until it's added; press and hold
+  still shows a cover larger.
+
 - **"english list"**: the catalogue now aims at every series printed in English, not only
   AniList's 10,000 most popular. The 10-minute catalog run walks MangaUpdates' list of series
   licensed in English (manga, manhwa and manhua; no adult titles), reads each one's English
