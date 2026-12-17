@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"english counts"**: search results no longer show AniList's Japanese volume count ("12 vols
+  (JP)"), which can differ from the English edition. The series page shows the English count.
+
 - **Cover storage cap** (no app update needed): the hourly job stops saving cover copies once the
   covers bucket holds 900 MB (set `COVERS_STORAGE_LIMIT_MB` to change it), leaving room under the
   free plan's 1 GB. Past it, covers show from the publisher's link as before, and the job's summary

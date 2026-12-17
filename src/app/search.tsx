@@ -180,12 +180,13 @@ type Target =
   | { kind: 'known'; edition: KnownEdition }
   | { kind: 'catalog'; series: CatalogSeries };
 
-function metaLine(m: AniListManga, withVolumes = false) {
+// No volume count: AniList's is the Japanese edition's, and English editions are sometimes
+// split or combined differently. The series page counts the English volumes.
+function metaLine(m: AniListManga) {
   return [
     FORMAT_LABEL[m.format ?? ''] ?? m.format,
     COUNTRY_LABEL[m.countryOfOrigin ?? ''] ?? m.countryOfOrigin,
     m.startDate?.year,
-    withVolumes && m.volumes ? `${m.volumes} vols (JP)` : null,
     publicationStatus(m.status),
   ]
     .filter(Boolean)
@@ -597,7 +598,7 @@ function ResultCard({
           </T>
         ))}
         <T size={12} secondary>
-          {metaLine(m, true)}
+          {metaLine(m)}
         </T>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.two }}>
           {inLibrary ? (
