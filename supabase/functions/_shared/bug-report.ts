@@ -25,8 +25,14 @@ export async function emailBugReport(db: Client, id: string): Promise<{ sent: bo
   if (error || !r) return { sent: false, error: error?.message ?? 'report not found' };
   if (r.emailed_at) return { sent: true };
   const to = await ownerEmail(db);
-  if (!to) return { sent: false, error: 'no address to send bug reports to' };
-  if (!env('RESEND_API_KEY')) return { sent: false, error: 'RESEND_API_KEY is not set' };
+  if (!to) {
+    console.error(`Bug report ${id}: no address to send it to`);
+    return { sent: false, error: 'no address to send bug reports to' };
+  }
+  if (!env('RESEND_API_KEY')) {
+    console.error(`Bug report ${id}: RESEND_API_KEY is not set`);
+    return { sent: false, error: 'RESEND_API_KEY is not set' };
+  }
 
   const { data: who } = await db.auth.admin.getUserById(r.user_id);
   const from = who?.user?.email ?? 'unknown account';
@@ -64,7 +70,13 @@ export async function emailBugReport(db: Client, id: string): Promise<{ sent: bo
       html,
     }),
   });
-  if (!res.ok) return { sent: false, error: `email failed (${res.status})` };
+  if (!res.ok) {
+    // Shown in Supabase > Edge Functions > Logs, so a refused email (wrong key, unverified
+    // sender, test sender to another address) can be seen without reading the code.
+    const reason = (await res.text().catch(() => '')).slice(0, 300);
+    console.error(`Bug report ${id}: Resend refused the email (${res.status}) ${reason}`);
+    return { sent: false, error: `email failed (${res.status}) ${reason}`.trim() };
+  }
   await db.from('bug_reports').update({ emailed_at: new Date().toISOString() }).eq('id', id);
   return { sent: true };
 }
