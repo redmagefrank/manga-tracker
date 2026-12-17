@@ -178,6 +178,16 @@ select pg_temp.expect_numbers('Higurashi WHEN THEY CRY: Cotton Drifting Arc', 's
 select pg_temp.expect_numbers('Higurashi WHEN THEY CRY: Cotton Drifting Arc', 'omnibus', '{}');
 
 do $$
+begin
+  if exists (select 1 from public.series where title_display = 'Don''t Be Cruel : 2-In-1 Edition') then
+    insert into failures values ('Don''t Be Cruel : 2-In-1 Edition', 'still a separate entry');
+  end if;
+  if not exists (select 1 from public.series where title_display = 'Don''t Be Cruel') then
+    insert into failures values ('Don''t Be Cruel', 'main entry removed');
+  end if;
+end $$;
+
+do $$
 declare n int; msg text;
 begin
   select count(*), string_agg(format('  %s: %s', book, problem), E'\n' order by book) into n, msg from failures;
