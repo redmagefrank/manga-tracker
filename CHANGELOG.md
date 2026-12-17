@@ -5,11 +5,16 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
-- **Storage warnings by email** (no app update needed): the hourly covers run now measures cover
+- **Storage warnings by email** (no app update needed): the covers run at :08 each hour now measures cover
   storage against its cap (900 MB) and the database against the free plan's 500 MB, and emails
   you when either passes 75%, 90% or 100%, once per step (again only if it drops back and
   crosses it again). Sent to the same address as bug reports. The job's summary shows both sizes
   every hour.
+
+- **Cover copies every 10 minutes** (no app update needed): the separate hourly covers run still
+  hit the CPU limit, after 3 covers. Only the picture that would be picked is now decoded for the
+  pixel checks (before, every candidate was), and covers run every 10 minutes, 6 at a time
+  (about 860 a day), with the storage cleanup once an hour. The hourly refresh now finishes.
 
 - **Hourly job fixed** (no app update needed): the hourly server run had been stopped every hour
   by Supabase's CPU-time limit for edge functions, after the health check, so cover copies, the
