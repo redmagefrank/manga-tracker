@@ -144,4 +144,10 @@ begin
   perform pg_temp.vol(s, 2, '9780759529847');
   perform pg_temp.vol(s, 3, '9780316123792');
   perform pg_temp.vol(s, 1, '9780316229449', 'omnibus');
+  -- Don't Be Cruel: a second, hand-added "2-In-1 Edition" entry with the same books (Dec 17).
+  s := pg_temp.series('Don''t Be Cruel');
+  update public.series set anilist_id = 31964 where id = s;
+  perform pg_temp.vol(s, 1, '9781421586977', 'omnibus');
+  s := pg_temp.series('Don''t Be Cruel : 2-In-1 Edition');
+  perform pg_temp.vol(s, 1, '9781421586977', 'omnibus');
 end $$;
