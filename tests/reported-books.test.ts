@@ -515,3 +515,65 @@ test('reported: the lookup prefers the ISBN with a print cover over a likely ebo
     globalThis.fetch = realFetch;
   }
 });
+
+// One Piece omnibus (Dec 17): VIZ lists "One Piece (Omnibus Edition), Vol. 1" with the range
+// only in its subtitle ("Includes vols. 1, 2 & 3"). The title alone was read first, so no book
+// got a range, the line's size (3) was never learned and the missing books were never looked up.
+test('reported: omnibus ranges come from the subtitle, and missing books are searched as "Omnibus N" (One Piece, Dec 2026)', async () => {
+  const { parseOmnibuses } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const { fillCollectedBooks } = await import('../supabase/functions/_shared/volume-lookup.ts');
+  const L = (title: string, subtitle: string | null, isbn13: string) => ({ title, subtitle, isbn13, language: 'en' });
+  const books = parseOmnibuses(
+    [
+      L('One Piece (Omnibus Edition), Vol. 1', 'Includes vols. 1, 2 & 3', '9781421536255'),
+      L('One Piece (Omnibus Edition), Vol. 1', null, '9781421536255'),
+      L('One Piece (Omnibus Edition), Vol. 2', 'Includes vols. 4, 5 & 6', '9781421536262'),
+    ],
+    ['One Piece'],
+  );
+  assert.deepEqual(
+    books.map((o) => [o.number, o.isbn, o.coversFrom, o.coversTo]),
+    [
+      [1, '9781421536255', 1, 3],
+      [2, '9781421536262', 4, 6],
+    ],
+  );
+
+  // Saved: books 1 and 2 with ranges, book 3 without an ISBN, singles 1-9.
+  const rows = [
+    { id: 'o1', number: 1, edition: 'omnibus', isbn: '9781421536255', release_date: null, covers_from: 1, covers_to: 3, source: 'imported' },
+    { id: 'o2', number: 2, edition: 'omnibus', isbn: '9781421536262', release_date: null, covers_from: 4, covers_to: 6, source: 'imported' },
+    { id: 'o3', number: 3, edition: 'omnibus', isbn: null, release_date: null, covers_from: null, covers_to: null, source: 'inferred' },
+    ...Array.from({ length: 9 }, (_, i) => ({
+      id: `s${i + 1}`, number: i + 1, edition: 'standard', isbn: `97814215${String(i).padStart(5, '0')}`,
+      release_date: '2010-01-01', covers_from: null, covers_to: null, source: 'imported',
+    })),
+  ];
+  const updates: [string, Record<string, unknown>][] = [];
+  const db = {
+    from: () => ({
+      select: () => ({ eq: async () => ({ data: rows, error: null }) }),
+      update: (patch: Record<string, unknown>) => ({
+        eq: (_c: string, id: string) => ({ is: async () => (updates.push([id, patch]), { error: null }) }),
+      }),
+    }),
+  };
+  const searched: string[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL) => {
+    const url = new URL(String(input));
+    const q = url.searchParams.get('q') ?? '';
+    searched.push(q);
+    // Open Library only knows the book as "One Piece Omnibus 3".
+    const docs = q === 'One Piece Omnibus 3' ? [{ title: 'One Piece Omnibus 3', language: ['eng'], isbn: ['9781421536279'] }] : [];
+    return new Response(JSON.stringify(url.hostname === 'openlibrary.org' ? { docs } : { totalItems: 0, items: [] }));
+  }) as typeof fetch;
+  try {
+    const n = await fillCollectedBooks(db as never, 's', ['One Piece'], '', false);
+    assert.equal(n, 1);
+    assert.deepEqual(updates, [['o3', { isbn: '9781421536279', covers_from: 7, covers_to: 9 }]]);
+    assert.ok(searched.includes('One Piece 3-in-1 Edition 3'));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
