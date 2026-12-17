@@ -14,6 +14,12 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"higurashi arcs"**: Higurashi When They Cry: Abducted by Demons Arc and Cotton Drifting
+  Arc each had the same six books (Abducted by Demons 1-2, Eye Opening Arc 3-4 and two later
+  omnibuses) from the series-wide Wikipedia list. Each now has its own two books, entered by
+  hand so a refresh can't undo it (Cotton Drifting Arc 1 is 978-0-7595-2985-4, 2 is
+  978-0-7595-2986-1). Marks on vol. 1 and 2 are kept.
+
 - **"city hero"**: a spin-off whose English name is its parent's name plus a subtitle no longer
   takes the parent's volumes. Fairy Tail: City Hero had all 63 Fairy Tail volumes (and Tail of
   the Moon: The Other Hanzo(u) all of Tail of the Moon's) because the Wikipedia lookup took
