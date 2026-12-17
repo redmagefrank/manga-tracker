@@ -102,7 +102,7 @@ export function healthProblems({ volumes, englishVolumes, today }: HealthInput):
     out.push(`ISBN from a different publisher than the volumes around it, for ${volumeList(oddPublisher)}`);
   // Released books the cover search has looked at and found nothing for.
   const noCover = volumes
-    .filter((v) => v.isbn && !v.cover_path && v.cover_checked_at && v.release_date && v.release_date <= today)
+    .filter((v) => v.isbn && !v.cover_path && v.cover_checked_at && (!v.release_date || v.release_date <= today))
     .map((v) => v.number)
     .sort((a, b) => a - b);
   if (noCover.length) out.push(`No cover found for ${volumeList(noCover)}`);

@@ -6,6 +6,7 @@
 
 import { aniListInfo } from './anilist-info.ts';
 import { imageSize, isPlaceholderCover } from './cover-sources.ts';
+import { type LineBook, listingFitsSlot, neighbourIsbns } from './isbn-neighbours.ts';
 import { mangaUpdatesInfo } from './mangaupdates.ts';
 import { wikipediaVolumes } from './wikipedia.ts';
 import {
@@ -249,7 +250,7 @@ async function fetchOpenLibrary(
  * series' next open in the app and by the hourly job (oldest first), so a fix reaches every
  * series without opening each one.
  */
-export const LIST_RULES_UPDATED_AT = Date.parse('2026-12-17T01:00:00Z');
+export const LIST_RULES_UPDATED_AT = Date.parse('2026-12-17T19:00:00Z');
 
 export type EnglishEditions = {
   volumes: ParsedVolume[];
@@ -517,6 +518,31 @@ async function dropStrayIsbns(db: Db, seriesId: string) {
 }
 
 const MAX_ISBN_SEARCHES = 15; // per series per sync: keeps a sync quick and within Google's daily limit
+const MAX_NEIGHBOUR_LOOKUPS = 24; // ISBN lookups per series per sync for books found by their neighbours
+
+/**
+ * Book `slot` found by its neighbours' ISBNs (see isbn-neighbours.ts): each ISBN between the
+ * known books around it is looked up on Open Library, and taken only when exactly one of them
+ * is titled with the series and that number. `budget.left` caps the lookups per sync.
+ */
+async function findByNeighbours(
+  line: LineBook[],
+  slot: number,
+  used: ReadonlySet<string | null>,
+  names: string[],
+  collected: { from: number; to: number } | null,
+  budget: { left: number },
+): Promise<ParsedVolume | null> {
+  const fits: ParsedVolume[] = [];
+  for (const isbn of neighbourIsbns(line, slot, used)) {
+    if (budget.left <= 0) return null; // not every ISBN was looked at: a single fit isn't proof
+    budget.left--;
+    const listings = await fetchOpenLibrary('q', `isbn:${isbn}`).catch(() => [] as BookListing[]);
+    const fit = listings.map((l) => listingFitsSlot({ ...l, isbn13: isbn }, names, slot, collected)).find(Boolean);
+    if (fit) fits.push(fit);
+  }
+  return fits.length === 1 ? fits[0] : null;
+}
 
 /**
  * Looks up the ISBN of each released single volume that still has none, one volume at a time.
@@ -580,6 +606,7 @@ export async function fillMissingIsbns(
   if (!name) return 0;
 
   let filled = 0;
+  const budget = { left: MAX_NEIGHBOUR_LOOKUPS };
   const queue = [...todo];
   const worker = async () => {
     for (let r = queue.shift(); r; r = queue.shift()) {
@@ -590,6 +617,11 @@ export async function fillMissingIsbns(
       // Some publishers number "Tokyo Aliens 09", which a search for "9" doesn't find.
       if (!hit && r.number < 10)
         hit = pick(await fetchOpenLibrary('q', `${name} 0${r.number}`, publisher).catch(() => [] as BookListing[]));
+      // Filed under another name: found by the ISBNs of the volumes around it.
+      if (!hit) {
+        const near = await findByNeighbours(singles, r.number, used, names, null, budget);
+        if (near && !stray(near)) hit = near;
+      }
       if (!hit && useGoogle)
         hit = pick(
           await fetchListings(
@@ -638,6 +670,7 @@ export async function fillCollectedBooks(
   const name = searchNames(names)[0];
   if (!name) return 0;
   const used = new Set(rows.map((r) => r.isbn).filter(Boolean));
+  const budget = { left: MAX_NEIGHBOUR_LOOKUPS };
   let filled = 0;
   for (const g of gaps.slice(0, MAX_ISBN_SEARCHES)) {
     const row = rows.find((r) => r.edition === 'omnibus' && r.number === g.number);
@@ -654,14 +687,44 @@ export async function fillCollectedBooks(
       );
     // Publishers name the line either way: "Bleach 3-in-1 Edition 23", "One Piece Omnibus 34".
     let hit = pick(
-      await fetchOpenLibrary('q', `${name} ${size}-in-1 Edition ${g.number}`, publisher).catch(() => [] as BookListing[]),
+      await fetchOpenLibrary('q', `${name} ${size}-in-1 Edition ${g.number}`, publisher).catch(
+        () => [] as BookListing[],
+      ),
     );
     if (!hit)
-      hit = pick(await fetchOpenLibrary('q', `${name} Omnibus ${g.number}`, publisher).catch(() => [] as BookListing[]));
+      hit = pick(
+        await fetchOpenLibrary('q', `${name} Omnibus ${g.number}`, publisher).catch(() => [] as BookListing[]),
+      );
+    // Filed under a plain name ("One Piece, Vol. 9" for 3-in-1 no. 9): found by the ISBNs of the
+    // books around it in the line.
+    if (!hit) {
+      const line = rows.filter((r) => r.edition === 'omnibus');
+      const near = await findByNeighbours(line, g.number, used, names, { from: g.from, to: g.to }, budget);
+      if (near?.isbn)
+        hit = {
+          line: 'omnibus',
+          number: g.number,
+          coversFrom: g.from,
+          coversTo: g.to,
+          releaseDate: near.releaseDate,
+          approximateDate: near.approximateDate,
+          isbn: near.isbn,
+          coverUrl: near.coverUrl,
+          inferred: false,
+        };
+    }
     if (!hit && useGoogle)
-      hit = pick(await fetchListings(googleKey, `${name} ${size}-in-1`, 1, `intitle:${g.number}`, 20).catch(() => [] as BookListing[]));
+      hit = pick(
+        await fetchListings(googleKey, `${name} ${size}-in-1`, 1, `intitle:${g.number}`, 20).catch(
+          () => [] as BookListing[],
+        ),
+      );
     if (!hit && useGoogle)
-      hit = pick(await fetchListings(googleKey, name, 1, `intitle:omnibus intitle:${g.number}`, 20).catch(() => [] as BookListing[]));
+      hit = pick(
+        await fetchListings(googleKey, name, 1, `intitle:omnibus intitle:${g.number}`, 20).catch(
+          () => [] as BookListing[],
+        ),
+      );
     if (!hit?.isbn) continue;
     used.add(hit.isbn);
     const patch: Record<string, unknown> = { isbn: hit.isbn, covers_from: g.from, covers_to: g.to };
@@ -669,7 +732,9 @@ export async function fillCollectedBooks(
     if (hit.coverUrl) patch.cover_url = hit.coverUrl;
     const { error: e } = row
       ? await db.from('volumes').update(patch).eq('id', row.id).is('isbn', null)
-      : await db.from('volumes').insert({ series_id: seriesId, number: g.number, edition: 'omnibus', source: 'imported', ...patch });
+      : await db
+          .from('volumes')
+          .insert({ series_id: seriesId, number: g.number, edition: 'omnibus', source: 'imported', ...patch });
     if (!e) filled++;
   }
   return filled;
