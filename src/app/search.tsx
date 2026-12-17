@@ -268,6 +268,10 @@ export default function Search() {
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      // A search cut short by the next keystroke never clears its spinner itself (and a cached
+      // answer for the next text doesn't start one), so it's cleared here. The text-vs-results
+      // check below keeps the spinner up until the newer answer arrives.
+      setLoading(false);
     };
   }, [query]);
 
@@ -434,7 +438,7 @@ export default function Search() {
     () => rankByQuery(items, mangaTitles, query, mangaSynonyms).map((r) => r.item),
     [items, query],
   );
-  const waiting = loading || (active && results?.query !== query.trim() && !error);
+  const waiting = active && (loading || (results?.query !== query.trim() && !error));
 
   return (
     <Screen>
