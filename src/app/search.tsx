@@ -34,6 +34,7 @@ import {
   titleIndexMatches,
   indexedFirstIsbns,
   coverIndexProgress,
+  saveFoundCovers,
   type CoverVolume,
   type LibraryEntry,
 } from '@/lib/data';
@@ -140,6 +141,8 @@ async function withTitleCovers(found: Found[]): Promise<Found[]> {
     }),
   );
   if (!isbns.size) return found;
+  // Saved for everyone, so this series shows its English cover from the start next time.
+  void saveFoundCovers(isbns).catch(() => {});
   return found.map((m) =>
     isbns.has(m.id) ? { ...m, englishCovers: coverCandidates({ isbn: isbns.get(m.id)!, cover_url: null }) } : m,
   );

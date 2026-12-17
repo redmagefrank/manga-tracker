@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"saved covers"**: when search finds a series' English cover itself (a series outside the
+  10,000-title list), it saves it for everyone, so that series shows its English cover from the
+  start in every later search. A saved cover is never changed by another phone.
+
 - **"cover notice"**: while the server is still fetching English covers, the Add a series screen
   shows a small notice with how far along it is. It goes away by itself once every cover is in.
 

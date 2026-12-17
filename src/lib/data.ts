@@ -400,13 +400,28 @@ export async function seriesWithEnglishVolumes(anilistIds: number[]): Promise<Ma
  */
 export async function indexedFirstIsbns(anilistIds: number[]): Promise<Map<number, string | null>> {
   if (!anilistIds.length) return new Map();
-  const { data } = await supabase
-    .from('title_index')
-    .select('anilist_id, english_isbn')
-    .in('anilist_id', anilistIds.slice(0, 200))
-    .not('cover_checked_at', 'is', null);
-  return new Map(
-    ((data ?? []) as { anilist_id: number; english_isbn: string | null }[]).map((r) => [r.anilist_id, r.english_isbn]),
+  const ids = anilistIds.slice(0, 200);
+  const [indexed, found] = await Promise.all([
+    supabase.from('title_index').select('anilist_id, english_isbn').in('anilist_id', ids).not('cover_checked_at', 'is', null),
+    supabase.from('found_covers').select('anilist_id, english_isbn').in('anilist_id', ids),
+  ]);
+  const out = new Map<number, string | null>(
+    ((indexed.data ?? []) as { anilist_id: number; english_isbn: string | null }[]).map((r) => [
+      r.anilist_id,
+      r.english_isbn,
+    ]),
+  );
+  // A cover a phone found (see saveFoundCovers) fills in where the server's lookup has none.
+  for (const r of (found.data ?? []) as { anilist_id: number; english_isbn: string }[]) {
+    if (!out.get(r.anilist_id)) out.set(r.anilist_id, r.english_isbn);
+  }
+  return out;
+}
+
+/** Saves English covers found in search for everyone's later searches. Never changes a known one. */
+export async function saveFoundCovers(isbns: Map<number, string>): Promise<void> {
+  await Promise.all(
+    [...isbns].map(([id, isbn]) => supabase.rpc('save_found_cover', { p_anilist_id: id, p_isbn: isbn })),
   );
 }
 
