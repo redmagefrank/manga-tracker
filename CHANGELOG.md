@@ -5,6 +5,11 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"book names"**: the volume lookup also takes the books' own spelling of a series' main name
+  when the subtitle is the same, so Alice in the Country of Hearts: My Fanatic Rabbit (AniList:
+  "...of the Heart") finds its Yen Press volumes and English covers. Tap Refresh volumes on a
+  series that showed none.
+
 - **"subtitle names"**: search finds a series whose main name AniList writes differently from
   the English books when the subtitle is the same. Alice in the Country of Hearts: My Fanatic
   Rabbit is "Alice in the Country of the Heart" on AniList, so typing Yen Press's title found

@@ -443,3 +443,28 @@ test('reported: search shows a series whose main name AniList writes differently
     globalThis.fetch = realFetch;
   }
 });
+
+// Added from search (Dec 17), My Fanatic Rabbit found no volumes: the volume lookup matched
+// books by AniList's "of the Heart" name only. Books with the same subtitle now count.
+test('reported: volume lookup takes the books\' spelling of the main name (My Fanatic Rabbit, Dec 2026)', async () => {
+  const { subtitleTwins, parseVolumes } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const titles = ['Alice in the Country of the Heart: My Fanatic Rabbit', 'Heart no Kuni no Alice: My Fanatic Rabbit'];
+  const listings = [
+    { title: 'Alice in the Country of Hearts: My Fanatic Rabbit, Vol. 1', isbn13: '9780316244336', language: 'en' },
+    { title: 'Alice in the Country of Hearts: My Fanatic Rabbit, Vol. 2', isbn13: '9780316234924', language: 'en' },
+    { title: 'Alice in the Country of Hearts, Vol. 2', isbn13: '9780316228923', language: 'en' },
+    { title: 'Peter Pan: My Fanatic Rabbit, Vol. 1', isbn13: '9780000000001', language: 'en' },
+  ];
+  const twins = subtitleTwins(listings, titles);
+  assert.deepEqual(twins, ['Alice in the Country of Hearts: My Fanatic Rabbit']);
+  assert.deepEqual(parseVolumes(listings, titles).length, 0);
+  assert.deepEqual(
+    parseVolumes(listings, [...titles, ...twins]).map((v) => [v.number, v.isbn]),
+    [
+      [1, '9780316244336'],
+      [2, '9780316234924'],
+    ],
+  );
+  // No subtitle: nothing to compare.
+  assert.deepEqual(subtitleTwins(listings, ['Alice in the Country of Hearts']), []);
+});

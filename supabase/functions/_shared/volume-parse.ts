@@ -82,6 +82,44 @@ export function matchKey(s: string): string {
   return nameKey(s).replace(/ /g, '');
 }
 
+/** "Main name: Subtitle" or "Main name - Subtitle". */
+const SUBTITLE_SPLIT = /\s*:\s*|\s+[-–—]\s+/;
+
+/**
+ * True when a book name (a matchKey key) has the same subtitle as a series title and shares a
+ * word of its main name. AniList and the publisher sometimes write the main name differently:
+ * AniList's "Alice in the Country of the Heart: My Fanatic Rabbit" is Yen Press's "Alice in
+ * the Country of Hearts: My Fanatic Rabbit". Short subtitles ("Side Story") don't count.
+ */
+export function sameSubtitle(title: string, bookKey: string): boolean {
+  const [main, ...rest] = title.split(SUBTITLE_SPLIT);
+  if (!rest.length) return false;
+  const sub = matchKey(rest.join(' '));
+  if (sub.length < 10 || bookKey.length <= sub.length || !bookKey.endsWith(sub)) return false;
+  const front = bookKey.slice(0, -sub.length);
+  return nameKey(main)
+    .split(' ')
+    .some((w) => w.length >= 4 && front.includes(w));
+}
+
+/**
+ * Series names from book listings that have the same subtitle as one of the series' titles
+ * (see sameSubtitle), for a series whose main name the catalogues write another way.
+ */
+export function subtitleTwins(listings: BookListing[], seriesTitles: string[]): string[] {
+  const titles = seriesTitles.filter((t) => SUBTITLE_SPLIT.test(t));
+  if (!titles.length) return [];
+  const own = new Set(seriesTitles.map(matchKey));
+  const out = new Map<string, string>();
+  for (const l of listings) {
+    const name = (splitVolume(l.title)?.base ?? l.title).replace(/[\s,:;-]+$/, '').trim();
+    const k = matchKey(name);
+    if (!k || own.has(k) || out.has(k)) continue;
+    if (titles.some((t) => sameSubtitle(t, k))) out.set(k, name);
+  }
+  return [...out.values()];
+}
+
 /** Long-vowel spellings of a series name ("Yuu Yuu" -> "Yu Yu", "Shoujo" -> "Shojo"). Used only on the series' own names. */
 function longVowelKeys(s: string): string[] {
   const k = matchKey(s);

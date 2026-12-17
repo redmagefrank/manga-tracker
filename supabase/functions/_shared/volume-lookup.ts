@@ -19,6 +19,7 @@ import {
   searchNames,
   singleVolume,
   strayIsbns,
+  subtitleTwins,
   titleCase,
   type BookListing,
   type ParsedOmnibus,
@@ -178,6 +179,8 @@ export type EnglishEditions = {
   problems?: string[];
   /** The list came from Wikipedia (so its shape, e.g. 2-in-1s only, can be trusted). */
   fromWikipedia?: boolean;
+  /** The series' name as the books write it, when it differs from AniList's (see subtitleTwins). */
+  bookNames?: string[];
 };
 
 export type LookupOptions = {
@@ -270,6 +273,10 @@ export async function findEnglishVolumes(
   const wiki =
     options.oneVolume && wikiFound.volumes.length > 1 ? { ...wikiFound, volumes: [], omnibuses: [] } : wikiFound;
   const listings = [...g, ...o];
+  // The books may write the main name differently from AniList ("Alice in the Country of
+  // Hearts: My Fanatic Rabbit" for AniList's "...of the Heart: ..."): same subtitle, same series.
+  const bookNames = subtitleTwins(listings, allNames);
+  allNames.push(...bookNames);
   const omnibuses = mergeOmnibuses(wiki.omnibuses, parseOmnibuses(listings, allNames));
   // Wikipedia shows the English release is omnibus-only: don't guess singles from stray listings.
   const omnibusOnly = wiki.omnibuses.length > 0 && wiki.volumes.length === 0;
@@ -286,6 +293,7 @@ export async function findEnglishVolumes(
     wikipediaFailed: wiki.failed,
     fromWikipedia: wiki.volumes.length + wiki.omnibuses.length > 0,
     problems: [...trouble],
+    bookNames,
   };
 }
 
@@ -616,7 +624,7 @@ export async function syncEnglishVolumes(
   const status = al?.status ?? (mu?.englishComplete ? 'FINISHED' : null);
   if (status && status !== (series as { status?: string | null }).status)
     await db.from('series').update({ status }).eq('id', series.id);
-  const { volumes, omnibuses, wikipediaFailed, problems, fromWikipedia } = await findEnglishVolumes(
+  const { volumes, omnibuses, wikipediaFailed, problems, fromWikipedia, bookNames } = await findEnglishVolumes(
     series,
     otherNames,
     {
@@ -687,6 +695,8 @@ export async function syncEnglishVolumes(
   // ISBNs saved earlier that belong to another book with the same name: cleared, so the
   // volume is looked up again below (and its wrong cover fetched afresh).
   await dropStrayIsbns(db, series.id);
+  // The books' own spelling of the name finds them when each volume is looked up on its own.
+  if (bookNames?.length) otherNames = [...otherNames, ...bookNames];
   // Volumes the series-wide search didn't turn up: look each one up on its own.
   const isbnsFound = await fillMissingIsbns(
     db,

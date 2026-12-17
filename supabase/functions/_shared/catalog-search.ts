@@ -5,7 +5,7 @@
 import {
   ENGLISH_ISBN,
   matchKey,
-  nameKey,
+  sameSubtitle,
   OPEN_LIBRARY_FIELDS,
   type OpenLibraryDoc,
   openLibraryListings,
@@ -193,33 +193,10 @@ type SearchResult = {
 const printPublisherLink = (m: SearchResult) =>
   (m.externalLinks ?? []).some((l) => l.language === 'English' && l.site != null && PRINT_PUBLISHERS.test(l.site.trim()));
 
-/** "Main name: Subtitle" or "Main name - Subtitle". */
-const SUBTITLE_SPLIT = /\s*:\s*|\s+[-–—]\s+/;
-
-/**
- * True when a book name has the same subtitle as one of the series' titles and shares a word
- * of its main name. AniList and the publisher sometimes write the main name differently:
- * AniList's "Alice in the Country of the Heart: My Fanatic Rabbit" is Yen Press's "Alice in
- * the Country of Hearts: My Fanatic Rabbit". Short subtitles ("Side Story") don't count.
- */
-function sameSubtitle(title: string, names: BookNames): boolean {
-  const [main, ...rest] = title.split(SUBTITLE_SPLIT);
-  if (!rest.length) return false;
-  const sub = matchKey(rest.join(' '));
-  if (sub.length < 10) return false;
-  const words = nameKey(main).split(' ').filter((w) => w.length >= 4);
-  for (const k of names.keys()) {
-    if (k.length <= sub.length || !k.endsWith(sub)) continue;
-    const front = k.slice(0, -sub.length);
-    if (words.some((w) => front.includes(w))) return true;
-  }
-  return false;
-}
-
 const namedIn = (m: SearchResult, names: BookNames | null | undefined) => {
   if (!names) return false;
   const titles = [m.title.english, m.title.romaji].filter((n): n is string => Boolean(n));
-  return titles.some((n) => names.has(matchKey(n))) || titles.some((n) => sameSubtitle(n, names));
+  return titles.some((n) => names.has(matchKey(n))) || titles.some((n) => [...names.keys()].some((k) => sameSubtitle(n, k)));
 };
 
 /**
