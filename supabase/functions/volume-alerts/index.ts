@@ -35,6 +35,7 @@ import {
 import {
   amazonPreviewUrl,
   coverCandidates,
+  coverStorageLimit,
   isGoogleCover,
   looksCutOff,
   looksLikePrintedPage,
@@ -903,6 +904,26 @@ async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Sum
       offset -= suspect.length; // removed files no longer take up places in the listing
     }
   }
+  // Storage cap: what the bucket holds now, and the most it may hold (see coverStorageLimit).
+  const storageLimit = coverStorageLimit(env('COVERS_STORAGE_LIMIT_MB'));
+  let stored = 0;
+  for (let offset = 0; ; offset += 1000) {
+    const { data: files, error: listErr } = await db.storage.from('covers').list('', { limit: 1000, offset });
+    // Without a size, nothing is uploaded this run: the cap can't be checked.
+    if (listErr) return void (summary.covers = `skipped: couldn't measure storage (${listErr.message})`);
+    stored += (files ?? []).reduce((n, f) => n + ((f.metadata?.size as number | undefined) ?? 0), 0);
+    if (!files || files.length < 1000) break;
+  }
+  let storageFull = 0;
+  // Already at the cap: don't fetch covers that can't be saved.
+  if (stored >= storageLimit && !dry) {
+    summary.covers = {
+      storedMB: Math.round(stored / 1e5) / 10,
+      limitMB: Math.round(storageLimit / 1e5) / 10,
+      storageFull: 'the storage cap is reached: no covers saved this run (the app shows them by link)',
+    };
+    return;
+  }
   const retryBefore = new Date(Date.now() - COVER_RETRY_DAYS * 864e5).toISOString();
   const { data, error } = await db
     .from('volumes')
@@ -952,7 +973,15 @@ async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Sum
         continue;
       }
       let path: string | null = null;
+      // Storage cap reached: no upload. The volume keeps its old copy (if any) and the app shows
+      // the publisher's picture by link; it's tried again in a few days, once space is freed.
+      if (cover && stored + cover.bytes.length > storageLimit) {
+        storageFull++;
+        await db.from('volumes').update({ cover_checked_at: new Date().toISOString() }).eq('id', v.id);
+        continue;
+      }
       if (cover) {
+        stored += cover.bytes.length; // counted before the upload, so the workers share one total
         const ext = cover.type.split('/')[1].replace('jpeg', 'jpg');
         // A new name each time, so phones and the storage CDN never show an old copy.
         path = `${v.id}-${SAVED_COVER_MARK}-${Date.now().toString(36)}.${ext}`;
@@ -960,6 +989,7 @@ async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Sum
           .from('covers')
           .upload(path, cover.bytes, { contentType: cover.type, upsert: true, cacheControl: '2592000' });
         if (upErr) {
+          stored -= cover.bytes.length;
           failed.push(upErr.message);
           continue; // not marked checked: tried again next run
         }
@@ -978,6 +1008,9 @@ async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Sum
     saved,
     noCoverYet: none,
     stillToCheck: count ?? 0,
+    storedMB: Math.round(stored / 1e5) / 10,
+    limitMB: Math.round(storageLimit / 1e5) / 10,
+    ...(storageFull ? { storageFull: `${storageFull} covers not saved: the storage cap is reached` } : {}),
     ...(failed.length ? { failed: failed.slice(0, 3) } : {}),
     ...(missing.length ? { noCover: missing.slice(0, 50) } : {}),
   };

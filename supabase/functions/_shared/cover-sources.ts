@@ -291,3 +291,13 @@ export function unusedCoverFiles(files: StoredFile[], inUse: Set<string>, now: n
     return Number.isFinite(made) && now - made > minAgeMs;
   });
 }
+
+/**
+ * The most the covers bucket may hold, in bytes: COVERS_STORAGE_LIMIT_MB when set, else 900 MB,
+ * which leaves room under the free plan's 1 GB of file storage. Past it, no new cover is
+ * uploaded: the app shows the publisher's picture by its link instead (see coverCandidates).
+ */
+export function coverStorageLimit(setting: string | undefined | null): number {
+  const mb = Number(setting);
+  return (Number.isFinite(mb) && mb > 0 ? mb : 900) * 1e6;
+}

@@ -5,6 +5,11 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **Cover storage cap** (no app update needed): the hourly job stops saving cover copies once the
+  covers bucket holds 900 MB (set `COVERS_STORAGE_LIMIT_MB` to change it), leaving room under the
+  free plan's 1 GB. Past it, covers show from the publisher's link as before, and the job's summary
+  says the cap is reached.
+
 - **"book names"**: the volume lookup also takes the books' own spelling of a series' main name
   when the subtitle is the same, so Alice in the Country of Hearts: My Fanatic Rabbit (AniList:
   "...of the Heart") finds its Yen Press volumes and English covers. Tap Refresh volumes on a
