@@ -352,6 +352,29 @@ test('Wikipedia: "Blue Lock volumes" headings, generic headings and print dates'
   // A list about a series whose name is just the first word doesn't count.
   assert.ok(!wikiTitleMatches('List of Monster chapters', ['The Monster & The Ghost', 'Monster and Ghost']));
   assert.ok(wikiTitleMatches('List of The Monster and the Ghost chapters', ['The Monster & The Ghost']));
+  assert.ok(
+    wikiTitleMatches('List of Frieren chapters', [
+      "Frieren: Beyond Journey's End",
+      "FRIEREN: BEYOND JOURNEY'S END",
+      'Sousou no Frieren',
+      'Frieren',
+    ]),
+  );
+  // A spin-off whose subtitle is part of its own name: the list before it is the parent's.
+  assert.ok(!wikiTitleMatches('List of Fairy Tail chapters', ['Fairy Tail: City Hero', 'FAIRY TAIL CITY HERO']));
+  assert.ok(
+    !wikiTitleMatches('List of Higurashi When They Cry chapters', [
+      'Higurashi WHEN THEY CRY: Abducted by Demons Arc',
+      'Higurashi no Naku Koro ni: Onikakushi-hen',
+    ]),
+  );
+  assert.ok(
+    !wikiTitleMatches('List of Tail of the Moon chapters', [
+      'Tail of the Moon: The Other Hanzo(u)',
+      'Tsuki no Toiki: Ai no Kizu',
+      'Tail of the Moon Prequel: The Other Hanzo',
+    ]),
+  );
 });
 
 test('Wikipedia volumes anchor the list; other sources fill in but cannot run far past it', () => {

@@ -819,13 +819,41 @@ export function ownNames(mainTitles: (string | null | undefined)[], otherNames: 
   });
 }
 
-/** Keys for each name's part before a subtitle: "Frieren: Beyond Journey's End" -> "frieren". */
+const SUBTITLE_SEP = /\s*[:\u2013\u2014]\s*|\s+-\s+|\s*\(/;
+const LATIN_NAME = /^[\p{Script=Latin}\p{N}\p{P}\p{S}\s]+$/u;
+
+/**
+ * Keys for each name's part before a subtitle: "Frieren: Beyond Journey's End" -> "frieren".
+ * Only when the subtitle was added for the English edition. A subtitle that is part of the
+ * series' own name means the part before it is another series, the one it comes from:
+ * - another name carries the subtitle too ("FAIRY TAIL CITY HERO" for "Fairy Tail: City Hero"),
+ * - another name has a subtitle of its own ("Higurashi no Naku Koro ni: Onikakushi-hen" for
+ *   "Higurashi When They Cry: Abducted by Demons Arc", "Tsuki no Toiki: Ai no Kizu" for
+ *   "Tail of the Moon: The Other Hanzo(u)"),
+ * - or another name is the part before it plus spin-off words ("Tail of the Moon Prequel").
+ * Frieren's other names ("Sousou no Frieren") have none of these.
+ */
 function nameHeads(seriesTitles: string[]): Set<string> {
   const out = new Set<string>();
-  for (const t of seriesTitles.filter(Boolean)) {
-    const [head] = t.split(/\s*[:\u2013\u2014]\s*|\s+-\s+|\s*\(/);
+  const names = seriesTitles.filter(Boolean);
+  for (const t of names) {
+    const [head] = t.split(SUBTITLE_SEP);
     if (!head || head.trim() === t.trim()) continue;
-    if (SPIN_OFF_SUBTITLE.test(t.slice(head.length))) continue;
+    const sub = t.slice(head.length);
+    if (SPIN_OFF_SUBTITLE.test(sub)) continue;
+    const subKey = matchKey(sub);
+    const headName = nameKey(head);
+    const hasSubtitle = (n: string) => n.split(SUBTITLE_SEP)[0].trim() !== n.trim();
+    // The same name written another way ("FRIEREN: BEYOND JOURNEY'S END") says nothing new;
+    // the same words without the colon ("FAIRY TAIL CITY HERO") do.
+    const others = names.filter((n) => LATIN_NAME.test(n) && !(matchKey(n) === matchKey(t) && hasSubtitle(n)));
+    const ownSubtitle = others.some(
+      (n) =>
+        (subKey.length >= 3 && matchKey(n).includes(subKey)) ||
+        hasSubtitle(n) ||
+        (nameKey(n).startsWith(`${headName} `) && SPIN_OFF_SUBTITLE.test(nameKey(n).slice(headName.length))),
+    );
+    if (ownSubtitle) continue;
     out.add(matchKey(head));
   }
   return out;
@@ -1071,7 +1099,10 @@ export function parseOmnibuses(listings: BookListing[], seriesTitles: string[]):
     if (!prev.number && parts.number) prev.number = parts.number;
   }
   const all = [...found.values()];
-  const lines = [...COLLECTED_EDITIONS, ...new Set(all.map((o) => o.line).filter((l) => l.startsWith(NAMED_EDITION_PREFIX)))];
+  const lines = [
+    ...COLLECTED_EDITIONS,
+    ...new Set(all.map((o) => o.line).filter((l) => l.startsWith(NAMED_EDITION_PREFIX))),
+  ];
   return lines.flatMap((line) => {
     const list = all.filter((o) => o.line === line);
     return list.length ? numberLine(line, list) : [];
