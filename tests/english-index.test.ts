@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { muYear, pickAniListMatch, printedInEnglish } from '../supabase/functions/_shared/english-index.ts';
+import { muSeries, muYear, pickAniListMatch, printedInEnglish } from '../supabase/functions/_shared/english-index.ts';
 
 test('english list: printed or digital only, from the English publishers', () => {
   // Fullmetal Alchemist, as MangaUpdates lists it.
@@ -44,4 +44,13 @@ test('english list: MangaUpdates years', () => {
   assert.equal(muYear('2001'), 2001);
   assert.equal(muYear('2001-2005'), 2001);
   assert.equal(muYear(''), null);
+});
+
+test('english list: a series no AniList entry fits is added from MangaUpdates', () => {
+  const e = muSeries({ mu_id: 7, title: 'Acid Town', type: 'Manga', names: ['ACID TOWN', 'アシッド タウン'], genres: ['Drama'] });
+  assert.equal(e?.row.mangaupdates_id, 7);
+  assert.equal(e?.row.anilist_id, null);
+  assert.equal(e?.row.country, 'JP');
+  assert.ok(e!.titles.length >= 2);
+  assert.equal(muSeries({ mu_id: 8, title: ' ', type: 'Manhwa' }), null);
 });

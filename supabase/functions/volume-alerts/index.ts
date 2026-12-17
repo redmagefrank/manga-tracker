@@ -58,6 +58,7 @@ import {
   ENGLISH_INDEX_FIRST_YEAR,
   ENGLISH_INDEX_TYPES,
   muYear,
+  muSeries,
   pickAniListMatch,
   printedInEnglish,
   searchNames,
@@ -1487,6 +1488,87 @@ async function feedEnglishIndex(db: Client, dry: boolean) {
   return out;
 }
 
+/**
+ * The catalog lane's step 1b: one series printed in English (the English list) that no AniList
+ * entry fits is added from its MangaUpdates details and looked up by its names, like any other.
+ * Kept only when English books are found. A series already in the catalogue under one of its
+ * names (an AniList entry under another name) isn't added again: it's noted instead.
+ */
+async function addFromMangaUpdates(db: Client) {
+  const { data: next, error } = await db
+    .from('english_index')
+    .select('mu_id, title, type, names')
+    .eq('print', true)
+    .not('matched_at', 'is', null)
+    .is('anilist_id', null)
+    .is('added_at', null)
+    .order('matched_at')
+    .limit(1);
+  if (error) return `skipped: ${error.message}`;
+  const r = (next ?? [])[0] as { mu_id: number; title: string; type: string; names: string[] | null } | undefined;
+  if (!r) return null;
+  const done = (patch: Record<string, unknown>) =>
+    db.from('english_index').update({ added_at: new Date().toISOString(), ...patch }).eq('mu_id', r.mu_id);
+  const detail = (await muFetch(`/series/${r.mu_id}`).catch(() => null)) as { genres?: { genre?: string }[] } | null;
+  const entry = muSeries({
+    ...r,
+    genres: (detail?.genres ?? []).map((g) => g.genre ?? '').filter(Boolean),
+  });
+  if (!entry) return void (await done({ add_note: 'no usable name' }));
+  // Already in the catalogue: by MangaUpdates id, or under one of its names.
+  const { data: byMu } = await db.from('series').select('id, title_display').eq('mangaupdates_id', r.mu_id).limit(1);
+  const { data: byName } = await db
+    .from('series_titles')
+    .select('series_id, series(title_display)')
+    .in('normalized', entry.titles.map((t) => t.normalized))
+    .limit(1);
+  const have = (byMu ?? [])[0] as { id: string; title_display: string } | undefined;
+  const named = (byName ?? [])[0] as unknown as { series_id: string; series: { title_display: string } | null } | undefined;
+  if (have || named) {
+    await done({
+      series_id: have?.id ?? named!.series_id,
+      add_note: `already in the catalogue as ${have?.title_display ?? named?.series?.title_display ?? 'another series'}`,
+    });
+    return `${r.title}: already in the catalogue`;
+  }
+  const { data: row, error: insErr } = await db.from('series').insert(entry.row).select('*').single();
+  if (insErr || !row) throw new Error(`${r.title}: ${insErr?.message ?? 'not saved'}`);
+  await db
+    .from('series_titles')
+    .upsert(
+      entry.titles.map((t) => ({ series_id: row.id, ...t })),
+      { onConflict: 'series_id,normalized', ignoreDuplicates: true },
+    );
+  const res = await syncEnglishVolumes(db, row as never, entry.titles.map((t) => t.title), {
+    google: false,
+    mangaUpdates: true,
+  });
+  const { count } = await db
+    .from('volumes')
+    .select('id', { count: 'exact', head: true })
+    .eq('series_id', row.id)
+    .not('isbn', 'is', null);
+  if (!count) {
+    // A catalogue was down: tried again on a later run. Otherwise no English books: not kept.
+    const outage = Boolean(res.wikipediaFailed || res.problems?.length);
+    const { count: follows } = await db
+      .from('user_series')
+      .select('series_id', { count: 'exact', head: true })
+      .eq('series_id', row.id);
+    if (!follows) await db.from('series').delete().eq('id', row.id);
+    if (outage) {
+      // To the back of the queue, so one series can't hold up the rest.
+      await db.from('english_index').update({ matched_at: new Date().toISOString() }).eq('mu_id', r.mu_id);
+      return `${r.title}: retry later`;
+    }
+    await done({ add_note: 'no printed English books found' });
+    return `${r.title}: no English books found`;
+  }
+  if (!res.wikipediaFailed && !res.problems?.length) await saveHealth(db, row as never, res.mangaUpdates);
+  await done({ series_id: row.id, add_note: `added with ${count} books` });
+  return `${r.title}: added (${count} books)`;
+}
+
 async function catalogLane(db: Client, dry: boolean, summary: Summary) {
   const started = Date.now();
   const timeLeft = () => Date.now() - started < 100e3;
@@ -1590,6 +1672,15 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
   }
   Object.assign(out, { added, noEnglishBooks: noBooks });
   if (failed.length) out.failed = failed;
+
+  // 1b. One English-printed series no AniList entry fits, added straight from MangaUpdates.
+  if (timeLeft() && !dry) {
+    try {
+      out.fromMangaUpdates = await addFromMangaUpdates(db);
+    } catch (e) {
+      out.fromMangaUpdates = `failed: ${e instanceof Error ? e.message : e}`;
+    }
+  }
 
   // 2. One series looked up again: one not looked up for a long while, else the series nobody
   //    follows that the catalog sweep most needs to look at (same schedule as followed ones:

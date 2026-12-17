@@ -546,17 +546,27 @@ export async function loadCatalogAttention(): Promise<AttentionSeries[]> {
   }
 }
 
-export type UnmatchedEnglish = { mu_id: number; title: string; type: string; year: number | null; match_note: string | null };
+export type UnmatchedEnglish = {
+  mu_id: number;
+  title: string;
+  type: string;
+  year: number | null;
+  match_note: string | null;
+  /** Added from MangaUpdates instead (or already in the catalogue under another name). */
+  series_id: string | null;
+  add_note: string | null;
+};
 
 /**
  * Series printed in English (MangaUpdates' English list) that the catalog job couldn't match
- * to an AniList entry, so it couldn't add them: for an admin to look at. Empty before the
+ * to an AniList entry: added from MangaUpdates instead, or not (no English books found), for
+ * an admin to look over (a duplicate under another name, a wrong book). Empty before the
  * English list's migration, and for everyone else.
  */
 export async function loadUnmatchedEnglish(): Promise<{ total: number; rows: UnmatchedEnglish[] }> {
   const { data, count, error } = await supabase
     .from('english_index')
-    .select('mu_id, title, type, year, match_note', { count: 'exact' })
+    .select('mu_id, title, type, year, match_note, series_id, add_note', { count: 'exact' })
     .eq('print', true)
     .not('matched_at', 'is', null)
     .is('anilist_id', null)

@@ -2,7 +2,8 @@
 -- manhua; adult titles left out), so the catalog lane adds every series printed in English,
 -- not only AniList's most popular. The server job (mode "catalog") lists them, checks each for
 -- a printed English edition, and matches it to its AniList entry; matched ones go into the
--- search index marked english_print, and the lane adds those first. Safe to run more than once.
+-- search index marked english_print, and the lane adds those first. Ones no AniList entry fits
+-- are added straight from MangaUpdates (series.mangaupdates_id), if English books are found. Safe to run more than once.
 
 create table if not exists public.english_index (
   mu_id bigint primary key,
@@ -18,13 +19,20 @@ create table if not exists public.english_index (
   match_note text,
   listed_at timestamptz not null default now(),
   checked_at timestamptz,
-  matched_at timestamptz
+  matched_at timestamptz,
+  -- No AniList entry fit: the series added straight from MangaUpdates (or the one already in
+  -- the catalogue under one of its names), and when that was tried.
+  series_id uuid references public.series (id) on delete set null,
+  added_at timestamptz,
+  add_note text
 );
 create index if not exists english_index_to_check on public.english_index (listed_at) where print is null;
 create index if not exists english_index_to_match on public.english_index (checked_at) where print and matched_at is null;
+create index if not exists english_index_to_add on public.english_index (matched_at)
+  where print and anilist_id is null and added_at is null;
 
 -- Only the server job writes it; admins can read it (titles that matched no AniList entry
--- show on Needs attention for them).
+-- show on Needs attention for them, added or not).
 alter table public.english_index enable row level security;
 drop policy if exists english_index_admin_read on public.english_index;
 create policy english_index_admin_read on public.english_index

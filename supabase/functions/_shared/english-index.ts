@@ -4,6 +4,7 @@
 // digital only), and matched to its AniList entry, which the catalogue is built on. Pure
 // helpers, tested on their own; the job itself is in volume-alerts.
 
+import { buildTitleEntries, type TitleEntry } from './titles.ts';
 import { DIGITAL_ONLY, matchKey } from './volume-parse.ts';
 
 /**
@@ -102,4 +103,33 @@ export function pickAniListMatch(
 export function muYear(year: string | null | undefined): number | null {
   const m = (year ?? '').match(/\b(19|20)\d{2}\b/);
   return m ? Number(m[0]) : null;
+}
+
+/**
+ * The series row and stored names for a MangaUpdates series no AniList entry fits, so it can be
+ * added and looked up by its names like any other (the catalogue holds series with no AniList
+ * entry already). Null for a series with no usable name.
+ */
+export function muSeries(r: {
+  mu_id: number;
+  title: string;
+  type: string;
+  names?: string[] | null;
+  genres?: string[] | null;
+}): { row: Record<string, unknown>; titles: TitleEntry[] } | null {
+  const display = r.title.trim();
+  if (!display || display.length > 300) return null;
+  const others = (r.names ?? []).filter((n) => n && n.length <= 300 && n.trim() !== display);
+  return {
+    row: {
+      anilist_id: null,
+      mangaupdates_id: r.mu_id,
+      title_display: display,
+      title_romaji: display,
+      format: 'MANGA',
+      country: ENGLISH_INDEX_TYPES[r.type]?.[0] ?? null,
+      genres: r.genres?.length ? r.genres.filter((g) => g.length <= 40).slice(0, 20) : null,
+    },
+    titles: buildTitleEntries({ romaji: display, synonyms: others }).slice(0, 40),
+  };
 }

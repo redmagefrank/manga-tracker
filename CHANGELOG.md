@@ -10,8 +10,11 @@ version line (☰ menu) shows once that change has reached your phone.
   licensed in English (manga, manhwa and manhua; no adult titles), reads each one's English
   publishers and keeps only those with a printed edition, then matches it to its AniList entry
   and queues it; the run adds those first, most popular first, 4 series a run (was 2), and
-  checks 30 cover links a run (was 15). Titles no AniList entry fits for sure are listed for
-  admins at the bottom of **Needs attention > Whole catalogue**, with a link to MangaUpdates.
+  checks 30 cover links a run (was 15). A title no AniList entry fits for sure is added
+  straight from MangaUpdates (its names and genres, one a run) and looked up by name like any
+  other, kept only if English books turn up, and not added again if the catalogue already has
+  it under one of its names. These are listed for admins at the bottom of **Needs attention >
+  Whole catalogue**, with a link to MangaUpdates, to check for duplicates.
   The list is walked again weekly for new licenses.
 
 - **"catalogue attention"**: Needs attention now covers every series in the catalogue, not

@@ -108,26 +108,36 @@ export default function Attention() {
       {showAll && unmatched.total ? (
         <>
           <T weight="600" style={{ marginTop: Spacing.three }}>
-            Printed in English, not added yet ({unmatched.total})
+            Printed in English, no AniList entry ({unmatched.total})
           </T>
           <T secondary>
-            MangaUpdates lists these as printed in English, but the catalog job couldn&apos;t tell for sure
-            which AniList entry is theirs, so it left them for you.
+            MangaUpdates lists these as printed in English, but no AniList entry fit for sure. The catalog job
+            adds each one from MangaUpdates and looks up its books by name; check it isn&apos;t a series already
+            listed under another name.
             {unmatched.total > unmatched.rows.length ? ` The first ${unmatched.rows.length} are shown.` : ''}
           </T>
-          {unmatched.rows.map((u) => (
-            <Card key={u.mu_id}>
-              <T weight="600">{u.title}</T>
-              <T size={13} secondary>
-                {[u.type, u.year, u.match_note].filter(Boolean).join(' · ')}
-              </T>
-              <ExternalLink href={`https://www.mangaupdates.com/series/${u.mu_id.toString(36)}`}>
-                <T size={13} color={theme.accent}>
-                  Open on MangaUpdates
+          {unmatched.rows.map((u) => {
+            const body = (
+              <Card>
+                <T weight="600">{u.title}</T>
+                <T size={13} secondary>
+                  {[u.type, u.year, u.add_note ?? 'not added yet'].filter(Boolean).join(' · ')}
                 </T>
-              </ExternalLink>
-            </Card>
-          ))}
+                <ExternalLink href={`https://www.mangaupdates.com/series/${u.mu_id.toString(36)}`}>
+                  <T size={13} color={theme.accent}>
+                    Open on MangaUpdates
+                  </T>
+                </ExternalLink>
+              </Card>
+            );
+            return u.series_id ? (
+              <Link key={u.mu_id} href={{ pathname: '/series/[id]', params: { id: u.series_id } }} asChild>
+                <Pressable>{body}</Pressable>
+              </Link>
+            ) : (
+              <View key={u.mu_id}>{body}</View>
+            );
+          })}
         </>
       ) : null}
     </Screen>
