@@ -1,10 +1,8 @@
--- DRAFT, not a migration: role-based access stage 4 (see docs/rbac/README.md).
--- Only regular users' direct writes are taken away; everyone keeps reading the catalog.
--- Do NOT move this into supabase/migrations until stages 2 and 3 are on every phone:
--- an older app that still writes the catalog itself would then fail to add series or sync volumes.
--- Admins keep direct access (from the app, if admin tools are ever added). The server job
--- (service role) and the SQL editor bypass these rules as before.
-
+-- Role-based access stage 4 (see docs/rbac/README.md): lock the shared catalog.
+-- Everyone keeps reading series, titles, volumes and chapters. Only admins may write them
+-- directly. Regular users change the catalog only through the checked functions from stage 3.
+-- The server jobs (service role) and the SQL editor bypass these rules as before.
+-- Older apps (before the stage 2-3 phone update) can no longer add series or sync volumes.
 do $$
 declare t text;
 begin
