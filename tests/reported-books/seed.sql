@@ -133,6 +133,8 @@ begin
   s := pg_temp.series('Fairy Tail: City Hero');
   update public.series set anilist_id = 104972 where id = s;
   perform pg_temp.vol(s, 1, '9780345501332');
+  s := pg_temp.series('Tail of the Moon: The Other Hanzo(u)');
+  update public.series set anilist_id = 31815 where id = s;
   s := pg_temp.series('Higurashi WHEN THEY CRY: Abducted by Demons Arc');
   perform pg_temp.vol(s, 1, '9780759529830');
   perform pg_temp.vol(s, 2, '9780759529847');

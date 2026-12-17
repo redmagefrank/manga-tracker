@@ -14,6 +14,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"other hanzo"**: Tail of the Moon Prequel: The Other Hanzo(u) has its one book again
+  (978-1-4215-3053-6, VIZ 2009), entered by hand; no catalogue search found it by name after
+  Tail of the Moon's books were taken off it.
+
 - **"higurashi arcs"**: Higurashi When They Cry: Abducted by Demons Arc and Cotton Drifting
   Arc each had the same six books (Abducted by Demons 1-2, Eye Opening Arc 3-4 and two later
   omnibuses) from the series-wide Wikipedia list. Each now has its own two books, entered by
