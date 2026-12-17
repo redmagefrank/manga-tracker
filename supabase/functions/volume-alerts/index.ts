@@ -631,6 +631,11 @@ async function resync(db: Client, batch: number, before: string, after: string, 
 }
 
 const HEALTH_BATCH = 4; // series looked over per hourly run (a retry is a full lookup)
+// Hard cases: a series the sweep already missed once (Open Library, Wikipedia and MangaUpdates
+// found nothing more) is looked up with Google Books too, one series every few hours. A lookup
+// with Google is at most about 50 requests, so this is at most about 300 a day, which with the
+// cover index's ~430 stays under Google's 1,000 a day.
+const HEALTH_GOOGLE_EVERY_HOURS = 4;
 
 /**
  * Catalog sweep (the health check): looks over a few followed series per run, as often as
@@ -656,7 +661,15 @@ async function health(db: Client, dry: boolean, summary: Summary) {
   if (all.length && !('health_problems' in all[0])) return void (summary.health = 'health migration not run yet');
   const swept = !all.length || 'health_misses' in all[0];
   const due = sweepDue(all, Date.now());
-  const picked = due.slice(0, HEALTH_BATCH);
+  // In a Google hour, the most overdue hard case gets Google Books as well, and a place in
+  // this run's batch.
+  const googleKey = env('GOOGLE_BOOKS_API_KEY');
+  const withGoogle =
+    googleKey && new Date().getUTCHours() % HEALTH_GOOGLE_EVERY_HOURS === 0
+      ? due.find((s) => s.health_problems?.length && (s.health_misses ?? 0) >= 1)
+      : undefined;
+  const picked = due.filter((s) => s !== withGoogle).slice(0, withGoogle ? HEALTH_BATCH - 1 : HEALTH_BATCH);
+  if (withGoogle) picked.push(withGoogle);
   const volumesOf = async (id: string) => {
     const { data } = await db
       .from('volumes')
@@ -678,7 +691,9 @@ async function health(db: Client, dry: boolean, summary: Summary) {
         db,
         s as never,
         (titles ?? []).map((t: { title: string }) => t.title),
-        { google: false, mangaUpdates: true },
+        s === withGoogle
+          ? { google: true, googleKey, googlePages: 1, mangaUpdates: true }
+          : { google: false, mangaUpdates: true },
       );
       // A catalogue was down or limiting requests: try again next hour rather than report
       // problems that are really an outage.
@@ -714,6 +729,7 @@ async function health(db: Client, dry: boolean, summary: Summary) {
     followed: all.length,
     complete: all.filter((s) => s.health_checked_at && !s.health_problems?.length).length,
     remaining: Math.max(0, due.length - picked.length),
+    withGoogle: withGoogle?.title_display ?? null,
   };
 }
 
