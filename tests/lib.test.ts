@@ -1844,3 +1844,23 @@ test('the catalog lane stores AniList entries the way the app does, and skips th
   assert.equal(laneSeries({ ...m, isAdult: true }), null);
   assert.equal(laneSeries({ ...m, title: {} }), null);
 });
+
+test('usage warnings email once per step and again after dropping back', async () => {
+  const { usageStep, usageWarnings, usageEmail } = await import('../supabase/functions/_shared/usage-warning.ts');
+  assert.equal(usageStep(100e6, 900e6), 0);
+  assert.equal(usageStep(700e6, 900e6), 75);
+  assert.equal(usageStep(820e6, 900e6), 90);
+  assert.equal(usageStep(900e6, 900e6), 100);
+  const covers = (used: number) => ({ key: 'covers', label: 'Cover storage', used, limit: 900e6 });
+  let r = usageWarnings([covers(700e6)], {});
+  assert.deepEqual(r.send.map((s) => s.step), [75]);
+  r = usageWarnings([covers(710e6)], r.steps);
+  assert.equal(r.send.length, 0); // already warned at 75%
+  r = usageWarnings([covers(600e6)], r.steps);
+  assert.equal(r.steps.covers, 0); // dropped back: will warn again
+  r = usageWarnings([covers(905e6)], r.steps);
+  assert.deepEqual(r.send.map((s) => s.step), [100]);
+  const mail = usageEmail(r.send);
+  assert.match(mail.subject, /limit is reached/);
+  assert.match(mail.text, /905 MB of 900 MB/);
+});

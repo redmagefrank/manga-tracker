@@ -48,7 +48,8 @@ import {
   unusedCoverFiles,
   type StoredFile,
 } from '../_shared/cover-sources.ts';
-import { emailPendingBugReports } from '../_shared/bug-report.ts';
+import { emailOwner, emailPendingBugReports } from '../_shared/bug-report.ts';
+import { usageEmail, usageWarnings, type UsageMeasure } from '../_shared/usage-warning.ts';
 import { GoogleBooksLimit } from '../_shared/catalog-search.ts';
 import { findFirstVolume } from '../_shared/first-volume.ts';
 import { LANE_MEDIA_QUERY, laneSeries, type LaneMedia } from '../_shared/catalog-lane.ts';
@@ -1435,6 +1436,48 @@ async function catalogLinks(db: Client, dry: boolean) {
   return { checked: vols.length, linked, replaced, noCover: none };
 }
 
+const DATABASE_LIMIT_BYTES = 500e6; // Supabase free plan
+
+/**
+ * Emails the owner when cover storage nears its cap or the database nears the free plan's
+ * 500 MB (see usageWarnings: once per step, 75%, 90% and 100%). Runs with the hourly covers.
+ */
+async function checkUsage(db: Client, dry: boolean, summary: Summary) {
+  let stored = 0;
+  for (let offset = 0; ; offset += 1000) {
+    const { data: files, error } = await db.storage.from('covers').list('', { limit: 1000, offset });
+    if (error) return void (summary.usage = `skipped: couldn't measure storage (${error.message})`);
+    stored += (files ?? []).reduce((n, f) => n + ((f.metadata?.size as number | undefined) ?? 0), 0);
+    if (!files || files.length < 1000) break;
+  }
+  const { data: dbBytes, error: sizeErr } = await db.rpc('database_size_bytes');
+  const measures: UsageMeasure[] = [
+    { key: 'covers', label: 'Cover storage', used: stored, limit: coverStorageLimit(env('COVERS_STORAGE_LIMIT_MB')) },
+  ];
+  if (!sizeErr && typeof dbBytes === 'number')
+    measures.push({ key: 'database', label: 'Database', used: dbBytes, limit: DATABASE_LIMIT_BYTES });
+  const { data: rows, error: rowsErr } = await db.from('usage_warnings').select('key, step');
+  // Before the migration: measure, but don't email (nowhere to remember what was sent).
+  if (rowsErr) return void (summary.usage = `skipped: ${rowsErr.message}`);
+  const warned = Object.fromEntries(((rows ?? []) as { key: string; step: number }[]).map((r) => [r.key, r.step]));
+  const { send, steps } = usageWarnings(measures, warned);
+  summary.usage = {
+    ...Object.fromEntries(measures.map((m) => [m.key, `${Math.round(m.used / 1e6)} of ${Math.round(m.limit / 1e6)} MB`])),
+    warned: send.map((s) => `${s.key} ${s.step}%`),
+  };
+  if (dry) return;
+  if (send.length) {
+    const mail = usageEmail(send);
+    const res = await emailOwner(db, mail.subject, mail.text);
+    // Not remembered when the email failed, so it's tried again next hour.
+    if (!res.sent) return void ((summary.usage as Record<string, unknown>).emailError = res.error);
+  }
+  const now = new Date().toISOString();
+  await db
+    .from('usage_warnings')
+    .upsert(Object.entries(steps).map(([key, step]) => ({ key, step, updated_at: now })), { onConflict: 'key' });
+}
+
 Deno.serve(async (req) => {
   if (!env('ALERTS_SECRET') || req.headers.get('x-alerts-secret') !== env('ALERTS_SECRET')) {
     return new Response('Forbidden', { status: 403 });
@@ -1479,6 +1522,7 @@ Deno.serve(async (req) => {
     // function's CPU limit, which stopped the run before covers, cleanup and the rest.
     if (mode === 'all') await cacheCovers(db, 80, dry, summary);
     if (mode === 'all' || mode === 'cleanup' || mode === 'covers') await cleanupCovers(db, dry, summary);
+    if (mode === 'covers' || mode === 'usage') await checkUsage(db, dry, summary);
     if (mode === 'inspect')
       await inspect(
         db,

@@ -5,6 +5,12 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **Storage warnings by email** (no app update needed): the hourly covers run now measures cover
+  storage against its cap (900 MB) and the database against the free plan's 500 MB, and emails
+  you when either passes 75%, 90% or 100%, once per step (again only if it drops back and
+  crosses it again). Sent to the same address as bug reports. The job's summary shows both sizes
+  every hour.
+
 - **Hourly job fixed** (no app update needed): the hourly server run had been stopped every hour
   by Supabase's CPU-time limit for edge functions, after the health check, so cover copies, the
   search-index refresh and storage cleanup weren't running (no cover copied since early on

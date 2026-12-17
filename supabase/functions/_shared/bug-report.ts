@@ -21,7 +21,7 @@ const escapeHtml = (s: string) =>
  * the owner's address), else the account that signed up first (the person who set the app up).
  * Only bug reports use these: new-volume alerts always go to each person's own email.
  */
-async function ownerEmail(db: Client): Promise<string> {
+export async function ownerEmail(db: Client): Promise<string> {
   const set = env('BUG_REPORTS_TO') || env('ALERTS_TO');
   if (set) return set;
   const { data } = await db.auth.admin.listUsers({ page: 1, perPage: 1000 });
@@ -119,4 +119,22 @@ export async function emailPendingBugReports(db: Client): Promise<number> {
   let sent = 0;
   for (const { id } of data ?? []) if ((await emailBugReport(db, id)).sent) sent++;
   return sent;
+}
+
+/** A plain email to the owner (usage warnings). Errors are returned, not thrown. */
+export async function emailOwner(db: Client, subject: string, text: string): Promise<{ sent: boolean; error?: string }> {
+  if (!env('RESEND_API_KEY')) return { sent: false, error: 'RESEND_API_KEY is not set' };
+  const to = await ownerEmail(db);
+  if (!to) return { sent: false, error: 'no owner address' };
+  const res = await fetch(env('RESEND_API_URL') || 'https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env('RESEND_API_KEY')}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: env('ALERTS_FROM') || 'Manga Tracker <onboarding@resend.dev>', to: [to], subject, text }),
+  }).catch(() => null);
+  if (!res?.ok) {
+    const reason = res ? (await res.text().catch(() => '')).slice(0, 300) : 'no answer';
+    console.error(`Usage warning: Resend refused the email (${res?.status ?? '-'}) ${reason}`);
+    return { sent: false, error: `email failed (${res?.status ?? '-'})` };
+  }
+  return { sent: true };
 }
