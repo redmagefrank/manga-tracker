@@ -5,6 +5,11 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"edition names"**: an edition line the publisher names its own way (Fullmetal Edition, VIZBIG
+  Edition…) is kept and shown under that name, instead of being dropped. Death Note's Library
+  Edition stays ignored. An omnibus or special edition whose volumes you've read shows as read
+  ("Read as vol. 1"), so it's never a second unread copy; reading counts are unchanged.
+
 - **"saved covers"**: when search finds a series' English cover itself (a series outside the
   10,000-title list), it saves it for everyone, so that series shows its English cover from the
   start in every later search. A saved cover is never changed by another phone.

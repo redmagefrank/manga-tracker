@@ -812,7 +812,12 @@ export const COLLECTED_EDITIONS = [
   'black',
   'allinone',
 ] as const;
-export type CollectedEdition = (typeof COLLECTED_EDITIONS)[number];
+/**
+ * A known line, or a line the publisher names in its own way ("Fullmetal Edition", "VIZBIG
+ * Edition"): stored as "named:" and the name, and shown under that name.
+ */
+export type CollectedEdition = (typeof COLLECTED_EDITIONS)[number] | `named:${string}`;
+export const NAMED_EDITION_PREFIX = 'named:';
 
 export type ParsedOmnibus = ParsedVolume & {
   /** Which line of collected editions it belongs to. */
@@ -841,7 +846,25 @@ function lineOf(text: string): CollectedEdition | null {
   if (/\bperfect edition\b/i.test(text)) return 'perfect';
   if (/\bcomplete edition\b|\bkanzenban\b/i.test(text)) return 'complete';
   if (/\bomnibus\b|\b[2-9][- ]in[- ]1\b/i.test(text)) return 'omnibus';
-  return null;
+  const named = namedEdition(text);
+  return named ? `${NAMED_EDITION_PREFIX}${named}` : null;
+}
+
+/** Words before "Edition" that don't name a line of books: formats, languages, printings. */
+const NOT_A_LINE =
+  /^(?:english|japanese|digital|kindle|ebook|e-book|paperback|hardcover|hardback|standard|regular|first|second|third|new|revised|reprint|library|international|us|uk|american|british|media|viz|yen|kodansha|tokyopop|vertical|seven|seas|dark|horse|press|comics|print|mass market|trade|value|school|reissue|anniversary)$/i;
+
+/**
+ * A line of books the publisher names its own way: "Fullmetal Alchemist (Fullmetal Edition),
+ * Vol. 1" gives "Fullmetal Edition". One or two capitalised words before "Edition".
+ */
+function namedEdition(text: string): string | null {
+  const m = text.match(/\b((?:[A-Z][A-Za-z']*\s+)?[A-Z][A-Za-z']*)\s+Edition\b/);
+  if (!m) return null;
+  const words = m[1].split(/\s+/).filter((w) => !NOT_A_LINE.test(w));
+  if (!words.length || NOT_A_LINE.test(m[1])) return null;
+  // "VIZBIG" keeps its capitals; other words are written as the publisher spells them.
+  return `${words.join(' ')} Edition`;
 }
 
 type OmnibusParts = {
@@ -882,6 +905,10 @@ export function omnibusParts(text: string): OmnibusParts | null {
         rangeAtVolume = true;
       }
     }
+  }
+  if (line.startsWith(NAMED_EDITION_PREFIX)) {
+    const name = line.slice(NAMED_EDITION_PREFIX.length).replace(/ Edition$/, '');
+    rest = rest.replace(new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+edition\\b`, 'i'), ' ');
   }
   rest = rest
     .replace(LINE_WORDS, ' ')
@@ -1005,7 +1032,8 @@ export function parseOmnibuses(listings: BookListing[], seriesTitles: string[]):
     if (!prev.number && parts.number) prev.number = parts.number;
   }
   const all = [...found.values()];
-  return COLLECTED_EDITIONS.flatMap((line) => {
+  const lines = [...COLLECTED_EDITIONS, ...new Set(all.map((o) => o.line).filter((l) => l.startsWith(NAMED_EDITION_PREFIX)))];
+  return lines.flatMap((line) => {
     const list = all.filter((o) => o.line === line);
     return list.length ? numberLine(line, list) : [];
   });

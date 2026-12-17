@@ -1,7 +1,7 @@
 // The collection as a spreadsheet (CSV): one row per volume, with what you own.
 // Pure functions with no imports beyond collection logic, so they can be unit tested.
 
-import { classifyVolumes, EDITION_LABEL, type VolumeInput, type VolumeState } from './collection.ts';
+import { classifyVolumes, editionLabel, type VolumeInput, type VolumeState } from './collection.ts';
 
 export type ExportSeries = {
   title: string;
@@ -41,7 +41,7 @@ export function libraryCsv(series: ExportSeries[], today: string): string {
       rows.push([
         s.title,
         s.status ? (SERIES_STATUS[s.status] ?? s.status) : '',
-        !v.edition || v.edition === 'standard' ? 'Standard' : (EDITION_LABEL[v.edition] ?? v.edition),
+        !v.edition || v.edition === 'standard' ? 'Standard' : (editionLabel(v.edition) ?? v.edition),
         v.number,
         v.coversFrom != null && v.coversTo != null ? `Vols. ${v.coversFrom}-${v.coversTo}` : '',
         v.releaseDate ?? '',

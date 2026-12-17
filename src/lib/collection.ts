@@ -35,6 +35,11 @@ export type VolumeView = VolumeInput & {
   omnibusLabel?: string;
   /** Read because the owned omnibus that collects it is marked read. */
   readViaOmnibus: boolean;
+  /**
+   * A collected or special edition whose volumes are all read already (as single volumes or in
+   * another edition): the same story, so it isn't a second unread book.
+   */
+  readViaVolumes: boolean;
 };
 
 export type SeriesTotals = {
@@ -100,7 +105,15 @@ export const EDITION_LABEL: Record<string, string> = {
   black: 'Black Edition',
   allinone: 'All-in-One',
 };
-export const isCollected = (edition: string | undefined | null) => Boolean(edition && COLLECTED.has(edition));
+/** A line the publisher names its own way, stored as "named:" and its name ("named:Fullmetal Edition"). */
+const NAMED = 'named:';
+export const isCollected = (edition: string | undefined | null) =>
+  Boolean(edition && (COLLECTED.has(edition) || edition.startsWith(NAMED)));
+/** The short name of an edition line: "Omnibus", "Black Edition", "Fullmetal Edition". */
+export function editionLabel(edition: string | undefined | null): string | undefined {
+  if (!edition) return undefined;
+  return EDITION_LABEL[edition] ?? (edition.startsWith(NAMED) ? edition.slice(NAMED.length) : undefined);
+}
 const isOmnibus = (v: VolumeInput) => isCollected(v.edition);
 /** Standard single volumes. Special editions and box sets are extras. */
 const isStandard = (v: VolumeInput) => !v.edition || v.edition === 'standard';
@@ -128,11 +141,19 @@ export function classifyVolumes(volumes: VolumeInput[], today: string): VolumeVi
   const covered = new Map<number, { label: string; read: boolean }>();
   for (const o of volumes) {
     if (isOmnibus(o) && o.owned && o.coversFrom != null && o.coversTo != null) {
-      const label = o.edition === 'special' ? 'Special edition' : `${EDITION_LABEL[o.edition!] ?? 'Omnibus'} ${o.number}`;
+      const label = o.edition === 'special' ? 'Special edition' : `${editionLabel(o.edition) ?? 'Omnibus'} ${o.number}`;
       for (let n = o.coversFrom; n <= o.coversTo; n++)
         if (!covered.get(n)?.read) covered.set(n, { label, read: o.read });
     }
   }
+  // Single volumes read, themselves or inside a read edition.
+  const readSingles = new Set(volumes.filter((v) => isStandard(v) && v.read).map((v) => v.number));
+  for (const [n, c] of covered) if (c.read) readSingles.add(n);
+  const contentsRead = (v: VolumeInput) => {
+    if (!isOmnibus(v) || v.read || v.coversFrom == null || v.coversTo == null) return false;
+    for (let n = v.coversFrom; n <= v.coversTo; n++) if (!readSingles.has(n)) return false;
+    return true;
+  };
   const ownedUnit = (v: VolumeInput) => v.owned || (isStandard(v) && covered.has(v.number));
   const highestOwned = volumes
     .filter(isUnit)
@@ -158,6 +179,7 @@ export function classifyVolumes(volumes: VolumeInput[], today: string): VolumeVi
         unit,
         viaOmnibus,
         readViaOmnibus,
+        readViaVolumes: contentsRead(v),
         ...(viaOmnibus ? { omnibusLabel: via!.label } : {}),
       };
     });
@@ -176,8 +198,8 @@ export function readingLine(t: SeriesTotals): string | null {
   return `Read ${t.ownedReadCount} of ${t.readingOwnedCount}`;
 }
 
-/** Read itself, or inside an owned omnibus that's marked read. */
-const isRead = (v: VolumeView) => v.read || v.readViaOmnibus;
+/** Read itself, inside an owned omnibus that's marked read, or (an edition) read as its volumes. */
+const isRead = (v: VolumeView) => v.read || v.readViaOmnibus || v.readViaVolumes;
 
 export function seriesTotals(volumes: VolumeInput[], today: string): SeriesTotals {
   const views = classifyVolumes(volumes, today).filter((v) => v.unit);

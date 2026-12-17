@@ -167,7 +167,7 @@ async function fetchOpenLibrary(
  * series' next open in the app and by the hourly job (oldest first), so a fix reaches every
  * series without opening each one.
  */
-export const LIST_RULES_UPDATED_AT = Date.parse('2026-12-16T22:30:00Z');
+export const LIST_RULES_UPDATED_AT = Date.parse('2026-12-17T01:00:00Z');
 
 export type EnglishEditions = {
   volumes: ParsedVolume[];

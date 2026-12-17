@@ -81,7 +81,7 @@ export function collectionStats(list: StatsSeries[], today: string, top = 5): Co
         owned++;
         // Volumes inside an owned omnibus count too, read once the omnibus is read.
         readable++;
-        if (!v.read && !v.readViaOmnibus) unread++;
+        if (!v.read && !v.readViaOmnibus && !v.readViaVolumes) unread++;
       }
       if (v.state === 'upcoming') {
         if (v.preordered) preordered++;

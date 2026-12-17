@@ -8,7 +8,7 @@ import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
   classifyVolumes,
-  EDITION_LABEL,
+  editionLabel,
   isCollected,
   todayIso,
   type VolumeView,
@@ -25,7 +25,7 @@ function listLabel(vols: VolumeView[]): string {
   const edition = vols[0]?.edition;
   if (!isCollected(edition) || edition === 'omnibus')
     return `vol. ${vols.map((v) => (!isCollected(v.edition) && v.coversFrom != null && v.coversTo != null && v.coversTo > v.coversFrom ? `${v.coversFrom}–${v.coversTo}` : v.number)).join(', ')}`;
-  return `${(EDITION_LABEL[vols[0].edition ?? ''] ?? 'edition').toLowerCase()} ${vols.map((v) => (v.coversFrom != null ? `${v.number} (vols. ${v.coversFrom}–${v.coversTo})` : v.number)).join(', ')}`;
+  return `${(editionLabel(vols[0].edition) ?? 'edition').toLowerCase()} ${vols.map((v) => (v.coversFrom != null ? `${v.number} (vols. ${v.coversFrom}–${v.coversTo})` : v.number)).join(', ')}`;
 }
 
 /** Every released volume not owned, across the whole collection: a shopping list. */

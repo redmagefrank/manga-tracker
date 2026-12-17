@@ -14,7 +14,7 @@ import { useTheme } from '@/hooks/use-theme';
 import {
   classifyVolumes,
   publicationStatus,
-  EDITION_LABEL,
+  editionLabel,
   formatDate,
   isCollected,
   seriesTotals,
@@ -179,7 +179,7 @@ export default function SeriesScreen() {
       const v = byKey.get(`${cv.number}|${cv.edition}`)!;
       const collected = isCollected(cv.edition);
       const name =
-        cv.edition === 'special' ? 'Special edition' : `${EDITION_LABEL[cv.edition ?? ''] ?? 'Edition'} ${cv.number}`;
+        cv.edition === 'special' ? 'Special edition' : `${editionLabel(cv.edition) ?? 'Edition'} ${cv.number}`;
       // A special printing reprints one volume: "Vol. 1", with "Special edition" under it.
       const single = cv.coversFrom != null && cv.coversFrom === cv.coversTo;
       const range =
@@ -204,6 +204,7 @@ export default function SeriesScreen() {
         omnibusLabel: cv.omnibusLabel,
         read: cv.read,
         readViaOmnibus: cv.readViaOmnibus,
+        readViaVolumes: cv.readViaVolumes ? (single ? `vol. ${cv.coversFrom}` : `vols. ${cv.coversFrom}–${cv.coversTo}`) : null,
         wishlist: Boolean(cv.wishlist),
         preordered: Boolean(cv.preordered),
         dateLabel: cv.state === 'upcoming' && v.release_date ? shortDate(v.release_date, v.date_approximate) : null,
@@ -476,7 +477,7 @@ export default function SeriesScreen() {
                   {editionGrids.map(({ edition, volumes }) => (
                     <View key={edition} style={{ gap: Spacing.two }}>
                       <T weight="600" style={{ marginTop: Spacing.two }}>
-                        {EDITION_TITLE[edition] ?? 'Other editions'}
+                        {EDITION_TITLE[edition] ?? editionLabel(edition) ?? 'Other editions'}
                       </T>
                       <T size={13} secondary>
                         {edition === 'special'

@@ -343,6 +343,53 @@ test("reported: named editions aren't dropped (Death Note Black Edition, All-in-
   ]);
 });
 
+test('reported: editions named the publisher\'s own way get their own line (Dec 17)', async () => {
+  const { parseOmnibuses, parseVolumes } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const book = (title: string, subtitle: string | null, isbn13: string) => ({
+    title, subtitle, isbn13, publishedDate: '2019', language: 'en', publisher: 'VIZ Media',
+  });
+  const fma = [
+    book('Fullmetal Alchemist: Fullmetal Edition, Vol. 1', null, '9781421599809'),
+    book('Fullmetal Alchemist: Fullmetal Edition, Vol. 2', null, '9781421599816'),
+    book('Fullmetal Alchemist, Vol. 1', null, '9781591169208'),
+  ];
+  const found = parseOmnibuses(fma, ['Fullmetal Alchemist']);
+  assert.deepEqual(found.map((o) => [o.line, o.number, o.isbn]), [
+    ['named:Fullmetal Edition', 1, '9781421599809'],
+    ['named:Fullmetal Edition', 2, '9781421599816'],
+  ]);
+  assert.deepEqual(parseVolumes(fma, ['Fullmetal Alchemist']).map((v) => [v.number, v.isbn]), [[1, '9781591169208']]);
+  const vagabond = parseOmnibuses([book('Vagabond (VIZBIG Edition), Vol. 1', null, '9781421522845')], ['Vagabond']);
+  assert.deepEqual(vagabond.map((o) => [o.line, o.number]), [['named:VIZBIG Edition', 1]]);
+  // Not lines of their own: Death Note's Library Edition (ignored, Dec 13), a publisher's name.
+  const other = parseOmnibuses(
+    [
+      book('Death Note Library Edition, Vol. 1', null, '9781421584256'),
+      book('Death Note, Vol. 3 (VIZ Media Edition)', null, '9781421501703'),
+    ],
+    ['Death Note'],
+  );
+  assert.deepEqual(other, []);
+});
+
+test('reported: a special edition of a volume already read is not a second unread book (Dec 17)', async () => {
+  const { classifyVolumes, seriesTotals } = await import('../src/lib/collection.ts');
+  const today = '2026-12-17';
+  const singles = [1, 2, 3].map((number) => ({ number, owned: true, read: number === 1 }));
+  const special = { number: 1, edition: 'special', owned: true, read: false, coversFrom: 1, coversTo: 1 };
+  const views = classifyVolumes([...singles, special], today);
+  assert.equal(views.find((v) => v.edition === 'special')!.readViaVolumes, true);
+  const t = seriesTotals([...singles, special], today);
+  assert.deepEqual([t.ownedReadCount, t.readingOwnedCount], [1, 3]);
+  // Reading the special edition reads volume 1 (as an omnibus reads its volumes).
+  const t2 = seriesTotals([...singles.map((v) => ({ ...v, read: false })), { ...special, read: true }], today);
+  assert.deepEqual([t2.ownedReadCount, t2.readingOwnedCount], [1, 3]);
+  // An omnibus whose volumes are all read shows as read too.
+  const omni = { number: 1, edition: 'omnibus', owned: true, read: false, coversFrom: 1, coversTo: 2 };
+  const v2 = classifyVolumes([...singles.map((v) => ({ ...v, read: v.number <= 2 })), omni], today);
+  assert.equal(v2.find((v) => v.edition === 'omnibus')!.readViaVolumes, true);
+});
+
 test("reported: a collector's edition isn't offered as its own series (Fruits Basket)", async () => {
   const { searchCatalog } = await import('../supabase/functions/_shared/catalog-search.ts');
   const realFetch = globalThis.fetch;
