@@ -13,8 +13,7 @@ the English-volume lookup, which runs on the phone each time a series page opens
 sign-in). Taking away the rules first would break adding series and volume refreshes.
 
 **Merging to `main` applies migrations to production** (`.github/workflows/ship.yml`). That's
-why stage 4 is a draft outside `supabase/migrations`. Stages 1 to 3 are safe to ship together:
-the old open rules stay until stage 4, so older apps keep working.
+why stage 4 shipped separately, after the stage 2 and 3 phone update was out.
 
 ## Stages, most urgent first
 
@@ -74,17 +73,17 @@ This closes most of the risk immediately, since an attacker first needs an accou
 - Known gap: a brand-new AniList series is created from what the phone sends. It can't change an
   existing series, but a made-up title for an AniList id nobody added would stand until fixed.
 
-### 4. Lock the catalog (`docs/rbac/stage-4-lock-catalog.sql`, draft)
-Replaces the open insert/update rules with admin-only ones. Tested in CI with `rbac-check.sh
---stage4`. Move it into `supabase/migrations` only once every phone runs the stage 2 and 3
-update. The file has the undo.
+### 4. Lock the catalog (`supabase/migrations/20261231900000_lock_catalog.sql`)
+Replaces the open insert/update rules with admin-only insert, update and delete rules. Tested in
+CI by `rbac-check.sh`. The file has the undo.
 
 ### 5. Suggested fixes (optional)
 Regular users' corrections (cover, date, ISBN) go into a queue; an admin approves them.
 
 ## Risks
 1. **Older apps break at stage 4.** A phone that never got the stage 2–3 update can't add series
-   or refresh volumes. Wait until everyone has updated; the undo is in the draft.
+   or refresh volumes. Closing and reopening the app twice picks up the update; the undo is in the
+   stage 4 migration.
 2. **Edge function limits.** Supabase gives a function about 2 seconds of CPU and 150 s (free) /
    400 s (paid) of wall time. Huge series could hit them; the phone then shows what's saved.
 3. **New functions are a new attack surface.** `security definer` functions need a fixed

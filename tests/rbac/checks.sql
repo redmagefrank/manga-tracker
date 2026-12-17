@@ -1,5 +1,5 @@
 -- Role-based access checks (scripts/ci/rbac-check.sh). Every check raises if it fails.
--- Two people: an admin and a regular user. With :stage4 = 'on', the stage 4 draft is in place.
+-- Two people: an admin and a regular user. The catalog is locked (stage 4).
 \set ON_ERROR_STOP on
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-00000000000a', 'admin@example.test'),
@@ -35,19 +35,20 @@ do $$ begin
   end;
 end $$;
 
--- Today's rules (stage 4 off): the edit goes through and is logged. Stage 4 on: refused.
+-- The catalog is locked (stage 4): a regular user's direct edits are refused.
 do $$
-declare n int; stage4 boolean := current_setting('rbac.stage4', true) = 'on';
+declare n int;
 begin
   update public.volumes set isbn = '9781421500001' where id = '22222222-2222-2222-2222-222222222222';
   get diagnostics n = row_count;
-  if stage4 and n <> 0 then raise exception 'stage 4: regular user could edit a volume'; end if;
-  if not stage4 and n <> 1 then raise exception 'regular user edit did not go through before stage 4'; end if;
+  if n <> 0 then raise exception 'regular user could edit a volume'; end if;
+  delete from public.volumes where id = '22222222-2222-2222-2222-222222222222';
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'regular user could delete a volume'; end if;
   begin
     insert into public.series (title_display) values ('Spam series');
-    if stage4 then raise exception 'stage 4: regular user could add a series'; end if;
-  exception when insufficient_privilege then
-    if not stage4 then raise exception 'regular user could not add a series before stage 4'; end if;
+    raise exception 'regular user could add a series';
+  exception when insufficient_privilege then null;
   end;
 end $$;
 
@@ -67,20 +68,14 @@ reset role;
 
 -- ---- History ----
 do $$
-declare stage4 boolean := current_setting('rbac.stage4', true) = 'on'; expected int;
 begin
-  expected := case when stage4 then 1 else 3 end;   -- admin edit (+ reader edit and series before stage 4)
-  if (select count(*) from admin.catalog_changes) <> expected then
-    raise exception 'expected % logged changes, found %', expected, (select count(*) from admin.catalog_changes);
+  if (select count(*) from admin.catalog_changes) <> 1 then   -- only the admin's edit
+    raise exception 'expected 1 logged change, found %', (select count(*) from admin.catalog_changes);
   end if;
   if not exists (select 1 from admin.catalog_changes
                  where changed_by = '00000000-0000-0000-0000-00000000000a'
                    and changes = '{"release_date": "2027-01-05"}' and old_row ->> 'release_date' is null) then
     raise exception 'admin change not logged with only the changed column';
-  end if;
-  if not stage4 and not exists (select 1 from admin.catalog_changes
-                 where changed_by = '00000000-0000-0000-0000-00000000000b' and changes ->> 'isbn' = '9781421500001') then
-    raise exception 'regular user change not logged';
   end if;
 end $$;
 \echo Role checks passed
