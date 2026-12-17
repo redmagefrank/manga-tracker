@@ -5,6 +5,11 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **Cover storage cap** (no app update needed): the hourly job stops saving cover copies once the
+  covers bucket holds 900 MB (set `COVERS_STORAGE_LIMIT_MB` to change it), leaving room under the
+  free plan's 1 GB. Past it, covers show from the publisher's link as before, and the job's summary
+  says the cap is reached.
+
 - **"omnibus ranges"**: an omnibus book whose volumes are only named in its subtitle ("One Piece
   (Omnibus Edition), Vol. 1: Includes vols. 1, 2 & 3") now gets its range, so the app learns the
   line's size and looks up each missing book on its own, also as "One Piece Omnibus 5". Tap

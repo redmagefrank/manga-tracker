@@ -1741,3 +1741,12 @@ test('new-password field: last letter shows briefly, typing and deleting work on
   // Typing into an empty field.
   assert.equal(nextPassword('', '', 's'), 's');
 });
+
+test('covers bucket cap: 900 MB by default, or COVERS_STORAGE_LIMIT_MB', async () => {
+  const { coverStorageLimit } = await import('../supabase/functions/_shared/cover-sources.ts');
+  assert.equal(coverStorageLimit(undefined), 900e6);
+  assert.equal(coverStorageLimit(''), 900e6);
+  assert.equal(coverStorageLimit('abc'), 900e6);
+  assert.equal(coverStorageLimit('0'), 900e6);
+  assert.equal(coverStorageLimit('500'), 500e6);
+});
