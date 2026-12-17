@@ -33,6 +33,7 @@ import {
   seriesWithEnglishVolumes,
   titleIndexMatches,
   indexedFirstIsbns,
+  coverIndexProgress,
   type CoverVolume,
   type LibraryEntry,
 } from '@/lib/data';
@@ -267,6 +268,14 @@ export default function Search() {
     };
   }, [query]);
 
+  // While the server is still fetching English covers for the title list, say so.
+  const [coverProgress, setCoverProgress] = useState<{ done: number; total: number } | null>(null);
+  useEffect(() => {
+    void coverIndexProgress()
+      .then(setCoverProgress)
+      .catch(() => {});
+  }, []);
+
   const active = query.trim().length >= 2;
   // Adult (18+) titles are left out when Account settings says to hide them.
   const [hideAdult, setHideAdult] = useState(false);
@@ -450,6 +459,17 @@ export default function Search() {
       <T size={13} secondary>
         Only series with English volumes are shown. Data from AniList and Open Library.
       </T>
+      {coverProgress && coverProgress.done < coverProgress.total ? (
+        <Card style={{ gap: 4, borderWidth: 1, borderColor: theme.accent }}>
+          <T size={14} weight="600">
+            English covers are still loading ({Math.floor((coverProgress.done / coverProgress.total) * 100)}% done)
+          </T>
+          <T size={13} secondary>
+            We’re fetching the English cover for every popular series. Until a series’ cover is ready, it
+            shows a plain tile. This should be finished by tomorrow.
+          </T>
+        </Card>
+      ) : null}
       {query.trim().length >= 2 && !waiting && suggestions.length === 0 ? (
         <Pressable onPress={addByName} disabled={addingByName} accessibilityRole="button">
           <T size={13} weight="600" color={theme.accent}>

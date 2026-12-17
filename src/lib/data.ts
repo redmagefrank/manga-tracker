@@ -410,6 +410,19 @@ export async function indexedFirstIsbns(anilistIds: number[]): Promise<Map<numbe
   );
 }
 
+/**
+ * How far the server's English-cover lookup for the title list has got (see the volume-alerts
+ * 'cover-index' mode). Null when it can't be read or there's no title list yet.
+ */
+export async function coverIndexProgress(): Promise<{ done: number; total: number } | null> {
+  const [all, left] = await Promise.all([
+    supabase.from('title_index').select('anilist_id', { count: 'exact', head: true }),
+    supabase.from('title_index').select('anilist_id', { count: 'exact', head: true }).is('cover_checked_at', null),
+  ]);
+  if (all.error || left.error || !all.count) return null;
+  return { done: all.count - (left.count ?? 0), total: all.count };
+}
+
 export function libraryMatches(library: LibraryEntry[], m: AniListManga): LibraryEntry | undefined {
   const keys = new Set(
     buildTitleEntries({
