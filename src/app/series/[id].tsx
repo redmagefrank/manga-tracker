@@ -230,7 +230,7 @@ export default function SeriesScreen() {
       grid: views.filter((v) => v.unit),
       editionGrids: editions.map((edition) => ({ edition, volumes: others.filter((v) => v.edition === edition) })),
     };
-  }, [detail, today]);
+  }, [detail, follow, today]);
 
   if (!detail) {
     return (
