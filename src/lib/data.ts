@@ -485,6 +485,7 @@ function withCurrentProblems(series: Series, volumes: Volume[]): Series {
       release_date: v.release_date,
       cover_path: v.cover_path ?? null,
       cover_checked_at: v.cover_checked_at ?? null,
+      cover_link: v.cover_link ?? null,
       covers_from: v.covers_from,
       covers_to: v.covers_to,
     })),
@@ -520,6 +521,30 @@ export async function loadSeries(seriesId: string): Promise<SeriesDetail> {
 // ---------------------------------------------------------------------------
 // Writes
 // ---------------------------------------------------------------------------
+
+export type AttentionSeries = Pick<
+  Series,
+  'id' | 'title_display' | 'health_problems' | 'completeness' | 'health_misses'
+>;
+
+/**
+ * Every series in the catalogue with something the catalog sweep couldn't fix, followed or
+ * not: the owner's review list (admins). Nobody is alerted about these.
+ */
+export async function loadCatalogAttention(): Promise<AttentionSeries[]> {
+  const out: AttentionSeries[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .from('series')
+      .select('id, title_display, health_problems, completeness, health_misses')
+      .neq('health_problems', '{}')
+      .order('id')
+      .range(from, from + 999);
+    if (error) throw new Error(error.message);
+    out.push(...((data ?? []) as AttentionSeries[]));
+    if ((data ?? []).length < 1000) return out;
+  }
+}
 
 /** Whether the signed-in person is an admin (public.user_roles), who may change any series. */
 export async function isAdmin(): Promise<boolean> {

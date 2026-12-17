@@ -136,10 +136,23 @@ powershell -ExecutionPolicy Bypass -File scripts\setup-auto-updates.ps1
 ```
 
 The hourly alert job also runs a health check: it looks over a couple of followed series per
-run, so each one about once a week, sooner after **Report a problem** on a series page. It looks
+run, so each one about once a week, sooner after **Report a problem** on a series page. Series nobody
+follows are checked the same way by the 10-minute catalog lane, one per run; they show only to
+admins, under **Needs attention > Whole catalogue**, and nobody is alerted about them. It looks
 each series up again (with MangaUpdates), and whatever still looks wrong (no volumes, numbering
 gaps, fewer volumes than MangaUpdates lists, missing covers) shows under **Needs attention** on
 the library screen.
+
+## On the computer (web)
+
+The same app runs in a web browser, so you can use it on the computer too (Needs attention
+included, signed in with the same account). Each change that ships the phone update also
+publishes the web version to Expo's hosting (EAS Hosting, free plan).
+
+One time, to pick its address: in the project folder run `npx eas-cli@latest deploy --prod`,
+sign in to Expo if asked, and accept or type the name it suggests (for example
+`manga-tracker`). It prints the address, like `https://manga-tracker.expo.app`; bookmark it.
+After that the "Web version" step of *Check and ship* keeps it up to date.
 
 ## Phone app (Android)
 

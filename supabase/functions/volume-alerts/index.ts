@@ -632,6 +632,43 @@ async function resync(db: Client, batch: number, before: string, after: string, 
   };
 }
 
+async function healthVolumes(db: Client, seriesId: string) {
+  const { data } = await db
+    .from('volumes')
+    .select('number, edition, isbn, source, release_date, cover_url, cover_path, cover_checked_at, cover_link, covers_from, covers_to')
+    .eq('series_id', seriesId);
+  return (data ?? []) as HealthVolume[];
+}
+
+/**
+ * After a series was looked up again: works out what still looks wrong and how complete it is,
+ * and saves that for Needs attention, counting checks in a row that found something wrong.
+ * Returns the lines for the job's summary. Saving sends nothing to anyone.
+ */
+async function saveHealth(
+  db: Client,
+  s: SweepSeries & { id: string },
+  mangaUpdates: unknown,
+  swept = true,
+): Promise<string[]> {
+  const volumes = await healthVolumes(db, s.id);
+  const problems = healthProblems({
+    volumes,
+    englishVolumes: typeof mangaUpdates === 'number' ? mangaUpdates : null,
+    today: today(),
+  });
+  const score = completeness(volumes, today()).score;
+  const patch: Record<string, unknown> = {
+    health_problems: problems,
+    health_checked_at: new Date().toISOString(),
+    health_requested_at: null,
+  };
+  // Before the sweep migration has run, only the health columns are written.
+  if (swept) Object.assign(patch, { completeness: score, health_misses: problems.length ? (s.health_misses ?? 0) + 1 : 0 });
+  await db.from('series').update(patch).eq('id', s.id);
+  return problems.length ? [`${score}% complete`, ...problems] : [];
+}
+
 const HEALTH_BATCH = 4; // series looked over per hourly run (a retry is a full lookup)
 // Hard cases: a series the sweep already missed once (Open Library, Wikipedia and MangaUpdates
 // found nothing more) is looked up with Google Books too, one series every few hours. A lookup
@@ -672,18 +709,11 @@ async function health(db: Client, dry: boolean, summary: Summary) {
       : undefined;
   const picked = due.filter((s) => s !== withGoogle).slice(0, withGoogle ? HEALTH_BATCH - 1 : HEALTH_BATCH);
   if (withGoogle) picked.push(withGoogle);
-  const volumesOf = async (id: string) => {
-    const { data } = await db
-      .from('volumes')
-      .select('number, edition, isbn, source, release_date, cover_url, cover_path, cover_checked_at, covers_from, covers_to')
-      .eq('series_id', id);
-    return (data ?? []) as HealthVolume[];
-  };
   const report: Record<string, string[]> = {};
   for (const s of picked) {
     try {
       if (dry) {
-        report[s.title_display] = healthProblems({ volumes: await volumesOf(s.id), today: today() });
+        report[s.title_display] = healthProblems({ volumes: await healthVolumes(db, s.id), today: today() });
         continue;
       }
       // Look the series up again (the retry), with MangaUpdates for its English volume count,
@@ -703,22 +733,7 @@ async function health(db: Client, dry: boolean, summary: Summary) {
         report[s.title_display] = [`retry later (${(res.problems ?? []).join('; ') || 'Wikipedia unreachable'})`];
         continue;
       }
-      const volumes = await volumesOf(s.id);
-      const problems = healthProblems({
-        volumes,
-        englishVolumes: typeof res.mangaUpdates === 'number' ? res.mangaUpdates : null,
-        today: today(),
-      });
-      const score = completeness(volumes, today()).score;
-      report[s.title_display] = problems.length ? [`${score}% complete`, ...problems] : [];
-      const patch: Record<string, unknown> = {
-        health_problems: problems,
-        health_checked_at: new Date().toISOString(),
-        health_requested_at: null,
-      };
-      // Before the sweep migration has run, only the health columns are written.
-      if (swept) Object.assign(patch, { completeness: score, health_misses: problems.length ? (s.health_misses ?? 0) + 1 : 0 });
-      await db.from('series').update(patch).eq('id', s.id);
+      report[s.title_display] = await saveHealth(db, s, res.mangaUpdates, swept);
     } catch (e) {
       report[s.title_display] = [`check failed: ${e instanceof Error ? e.message : e}`];
     }
@@ -1273,7 +1288,9 @@ const LANE_LINK_RECHECK_DAYS = 30; // and checked again this often, to catch lin
  *    and looks up their English volumes (no Google; a title with no English books found is
  *    removed again and retried in LANE_RECHECK_DAYS),
  * 2. looks up again one series that hasn't been for LANE_RESYNC_DAYS (series nobody follows;
- *    followed ones are refreshed every few days by the hourly job),
+ *    followed ones are refreshed every few days by the hourly job), or else the unfollowed
+ *    series the catalog sweep most needs to check, and saves what still looks wrong for the
+ *    owner's Needs attention list (new series from step 1 are scored as they're added),
  * 3. checks cover links for volumes of series nobody follows: a working cover is found for
  *    each from its ISBN and its link saved (volumes.cover_link, which the app shows), and looked at again every LANE_LINK_RECHECK_DAYS
  *    so links that broke are replaced. No cover files are copied for these.
@@ -1341,7 +1358,7 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
               entry.titles.map((t) => ({ series_id: row.id, ...t })),
               { onConflict: 'series_id,normalized', ignoreDuplicates: true },
             );
-          await syncEnglishVolumes(db, row as never, entry.titles.map((t) => t.title), {
+          const res = await syncEnglishVolumes(db, row as never, entry.titles.map((t) => t.title), {
             google: false,
             mangaUpdates: true,
           });
@@ -1352,6 +1369,8 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
             .not('isbn', 'is', null);
           if (count) {
             added.push(name);
+            // Scored right away for Needs attention, from the lookup just done.
+            if (!res.wikipediaFailed && !res.problems?.length) await saveHealth(db, row as never, res.mangaUpdates);
           } else {
             // No English books found (most often not published in English): not kept, so the
             // catalogue holds only series with English volumes. Unless someone followed it
@@ -1373,7 +1392,10 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
   Object.assign(out, { added, noEnglishBooks: noBooks });
   if (failed.length) out.failed = failed;
 
-  // 2. One series not looked up for a long while.
+  // 2. One series looked up again: one not looked up for a long while, else the series nobody
+  //    follows that the catalog sweep most needs to look at (same schedule as followed ones:
+  //    daily while something is missing, then weekly with "needs a person"). What still looks
+  //    wrong is saved for the owner's Needs attention list; nobody is alerted.
   if (timeLeft() && !dry) {
     const before = new Date(Date.now() - LANE_RESYNC_DAYS * 864e5).toISOString();
     const { data: stale } = await db
@@ -1382,15 +1404,25 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
       .lt('volumes_synced_at', before)
       .order('volumes_synced_at', { ascending: true })
       .limit(1);
-    const s = (stale ?? [])[0] as (Record<string, unknown> & { id: string; title_display: string }) | undefined;
+    type S = Record<string, unknown> & SweepSeries & { id: string; title_display: string };
+    let s = (stale ?? [])[0] as S | undefined;
+    if (!s) s = await unfollowedDue(db);
     if (s) {
       try {
         const { data: titles } = await db.from('series_titles').select('title').eq('series_id', s.id);
-        await syncEnglishVolumes(db, s as never, (titles ?? []).map((t: { title: string }) => t.title), {
+        const res = await syncEnglishVolumes(db, s as never, (titles ?? []).map((t: { title: string }) => t.title), {
           google: false,
           mangaUpdates: true,
         });
         out.resynced = s.title_display;
+        // A catalogue was down: no score this time (it would report an outage as gaps).
+        // Followed series are scored by the hourly sweep instead.
+        const { count: follows } = await db
+          .from('user_series')
+          .select('series_id', { count: 'exact', head: true })
+          .eq('series_id', s.id);
+        if (!res.wikipediaFailed && !res.problems?.length && !follows)
+          out.health = await saveHealth(db, s, res.mangaUpdates);
       } catch (e) {
         out.resyncFailed = `${s.title_display}: ${e instanceof Error ? e.message : e}`;
       }
@@ -1399,6 +1431,25 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
 
   // 3. Cover links for volumes of series nobody follows.
   if (timeLeft()) out.links = await catalogLinks(db, dry);
+}
+
+/**
+ * The series nobody follows that the catalog sweep most needs to look at (sweepDue), without
+ * reading the whole catalogue: the ones reported, never checked or with problems (few), plus
+ * the longest since a check.
+ */
+async function unfollowedDue(db: Client) {
+  type S = Record<string, unknown> & SweepSeries & { id: string; title_display: string };
+  const unfollowed = () => db.from('series').select('*, user_series(series_id)').is('user_series', null);
+  const results = await Promise.all([
+    unfollowed().not('health_requested_at', 'is', null).limit(20),
+    unfollowed().is('health_checked_at', null).limit(20),
+    unfollowed().neq('health_problems', '{}').order('health_checked_at', { ascending: true }).limit(50),
+    unfollowed().not('health_checked_at', 'is', null).order('health_checked_at', { ascending: true }).limit(50),
+  ]);
+  const rows = new Map<string, S>();
+  for (const { data } of results) for (const r of (data ?? []) as S[]) rows.set(r.id, r);
+  return sweepDue([...rows.values()], Date.now())[0];
 }
 
 async function catalogLinks(db: Client, dry: boolean) {

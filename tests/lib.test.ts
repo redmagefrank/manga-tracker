@@ -1079,6 +1079,11 @@ test('the health check names what is wrong in words', async () => {
       'No cover found for vol. 3',
     ],
   );
+  // A series nobody follows has no stored cover copies, only checked links: a link is a cover.
+  assert.deepEqual(
+    healthProblems({ volumes: [v(1, '9781', { cover_path: null, cover_link: 'https://x/1.jpg' })], today: '2026-12-12' }),
+    [],
+  );
   // Air Gear 15-17 were printed in English only as one 3-in-1: not a gap.
   assert.deepEqual(
     healthProblems({
@@ -1775,6 +1780,7 @@ test('the catalog sweep scores completeness and notices missing omnibus books', 
   );
   // A catalogue's cover link counts as a cover, as well as a stored copy.
   assert.equal(completeness([v(1, '1', { cover_path: null, cover_url: 'https://x/1.jpg' })], today).score, 100);
+  assert.equal(completeness([v(1, '1', { cover_path: null, cover_link: 'https://x/1.jpg' })], today).score, 100);
   // A 3-in-1 line with books 1 and 3 known: book 2 is missing (counted), book 4 (vol. 10, not
   // a full three yet) isn't.
   const omni = (number: number) => ({
