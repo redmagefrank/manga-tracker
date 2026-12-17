@@ -24,6 +24,7 @@ import {
   totalsLine,
 } from '@/lib/collection';
 import {
+  isAdmin,
   loadSeries,
   READING_STATUSES,
   removeFromLibrary,
@@ -116,13 +117,19 @@ export default function SeriesScreen() {
     [reload],
   );
 
+  // Lookup settings change a series for everyone who follows it: admins only.
+  const [admin, setAdmin] = useState(false);
+  useEffect(() => {
+    void isAdmin().then(setAdmin);
+  }, []);
+
   const sync = useCallback(
     async (auto: boolean) => {
       if (!detail) return;
       setBusy('sync');
       setSyncMessage(auto ? 'Looking up English volumes…' : null);
       try {
-        const r = await syncEnglishVolumes(detail.series, detail.titles);
+        const r = await syncEnglishVolumes(detail.series);
         const result =
           r.found === 0
             ? null
@@ -451,7 +458,7 @@ export default function SeriesScreen() {
                   Anything it can&apos;t fix shows up under Needs attention.
                 </T>
               ) : null}
-              {series.anilist_id === null ? (
+              {series.anilist_id === null && admin ? (
                 <LookupSettings
                   seriesId={series.id}
                   publisher={series.publisher_en}

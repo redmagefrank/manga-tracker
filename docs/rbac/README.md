@@ -13,16 +13,17 @@ the English-volume lookup, which runs on the phone each time a series page opens
 sign-in). Taking away the rules first would break adding series and volume refreshes.
 
 **Merging to `main` applies migrations to production** (`.github/workflows/ship.yml`). That's
-why stages 2 to 4 are drafts outside `supabase/migrations`.
+why stage 4 is a draft outside `supabase/migrations`. Stages 1 to 3 are safe to ship together:
+the old open rules stay until stage 4, so older apps keep working.
 
 ## Stages, most urgent first
 
 | # | What | Breaks anything? | Who |
 |---|------|------------------|-----|
 | 0 | Turn off public sign-ups in Supabase | New people can't sign themselves up | Frank, in the dashboard |
-| 1 | Admin role + history of catalog edits | No | This PR |
-| 2 | Run the volume lookup on the server | No, if shipped as an app update | Code + app update |
-| 3 | Checked functions for the other phone writes | No, if shipped as an app update | Code + app update |
+| 1 | Admin role + history of catalog edits | No | Built (draft PR) |
+| 2 | Run the volume lookup on the server | No | Built (draft PR) |
+| 3 | Checked functions for the other phone writes | No | Built (draft PR) |
 | 4 | Lock direct catalog writes to admins | Older apps that skipped 2 and 3 | Merge, after phones update |
 | 5 | Optional: "suggest a fix" queue for admins | No | Later |
 
@@ -42,25 +43,36 @@ This closes most of the risk immediately, since an attacker first needs an accou
   `insert into public.user_roles (user_id, role) select id, 'admin' from auth.users where email = 'YOUR EMAIL';`
 - Tested by `scripts/ci/rbac-check.sh` (runs in CI).
 
-### 2. Volume lookup on the server
-- New edge function `sync-series` (needs sign-in): checks the caller follows the series, runs
-  `syncEnglishVolumes` with the server's key, and skips a series synced in the last few minutes.
-- `src/app/series/[id].tsx` calls it in place of `syncEnglishVolumes` on the phone.
-- Bonus: the Google Books key leaves the app (finding 5).
-- The hourly alert job already runs this same code on the server, so it's proven there.
+### 2. Volume lookup on the server (built)
+- `supabase/functions/sync-series` (needs sign-in): checks the caller follows the series (or is
+  an admin), skips a series synced in the last minute, and runs `syncEnglishVolumes` with the
+  server's `GOOGLE_BOOKS_API_KEY` secret (already set by `scripts/setup-alerts.ps1`).
+- `src/lib/volumes.ts` calls it; the series page no longer runs the lookup on the phone.
+- The Google Books key is no longer used by the app, so it drops out of new app builds. Copies
+  of older builds still hold it: make a new key in Google Cloud once everyone has updated.
+- Deployed by the ship workflow with the other functions, before the phone update.
 
-### 3. Checked functions for the other phone writes
-| Today (`src/lib/data.ts`) | Becomes |
+### 3. Checked functions for the other phone writes (built, `20261231700000_checked_catalog_writes.sql`)
+| Today (`src/lib/data.ts`) | Now |
 |---|---|
-| `addSeriesFromAniList`: insert series + names, link AniList id | `add_series_from_anilist`: creates only new series, links an id only where empty, adds names only, cover only from AniList's image host |
-| `addSeriesByName`, `addKnownEdition` | `add_series_by_name`: length limits, cover host allow-list, a daily cap of new series per person |
-| `saveLookupSettings`, `setVolumeIsbns` (publisher, ISBN list) | `set_lookup_settings`, `set_volume_isbns`: only for a series the caller added (new `series.created_by`) that nobody else follows, or an admin; ISBN checksums checked |
-| `fillGenres` | `fill_series_genres`: only where genres are empty (or left to the server) |
-| `withCurrentProblems` (Needs attention list) | `set_health_problems`: known problem codes only |
-| `reportSeriesProblem` | `request_series_check`: only sets the timestamp, rate-limited |
-| `fixVolumeCover`, `updateVolume`, `addVolumes`, `markChaptersRead` | Unused today: deleted |
+| `addSeriesFromAniList` | `add_series_from_anilist`: creates only new series, links an AniList id only where empty, adds names only, cover only from AniList's image host |
+| `addSeriesByName` | `add_series_by_name`: length limits, cover host allow-list; on a reused series only tidies a lowercase name and fills a missing picture |
+| `saveLookupSettings`, `setVolumeIsbns` | `set_lookup_settings`, `set_volume_isbns`: admins, or the person who added the series while nobody else follows it; ISBN check digits checked |
+| `addKnownEdition` | `set_known_edition`: same rule; does nothing (no error) on a series someone else added |
+| `fillGenres` | `fill_series_genres`: only where tags are empty |
+| `withCurrentProblems` (Needs attention) | `set_health_problems`: may drop, reword (same words before " for ") or add "No English volumes found"; nothing else |
+| `reportSeriesProblem` | `request_series_check`: only sets the timestamp, at most every 10 minutes per series |
+| `fixVolumeCover`, `updateVolume`, `addVolumes`, `markChaptersRead` | Were unused: deleted |
 
-Also on the server: the cover job only fetches hand-set cover links from allowed hosts.
+- New series per account per day: `admin.settings` row `new_series_per_day` (25). Change it in
+  the SQL editor: `update admin.settings set value = '40' where key = 'new_series_per_day';`
+  Reusing a series already in the catalog never counts; admins have no limit.
+- `series.created_by`: who added each series. Older series: whoever has followed it longest.
+- The Lookup settings button shows to admins only.
+- Not done: an allow-list for hand-set volume cover links in the cover job. After stage 4 only
+  admins and the server can set them.
+- Known gap: a brand-new AniList series is created from what the phone sends. It can't change an
+  existing series, but a made-up title for an AniList id nobody added would stand until fixed.
 
 ### 4. Lock the catalog (`docs/rbac/stage-4-lock-catalog.sql`, draft)
 Replaces the open insert/update rules with admin-only ones. Tested in CI with `rbac-check.sh

@@ -1,6 +1,7 @@
 // Lookup settings for a series added by its name: the title printed on the books and the
 // English publisher. Setting a publisher makes the series one edition of a work printed more
-// than once (for example Kodansha's 12-volume Pretty Guardian Sailor Moon).
+// than once (for example Kodansha's 12-volume Pretty Guardian Sailor Moon). Shown to admins only:
+// it changes the series for everyone who follows it.
 
 import { useState } from 'react';
 import { View } from 'react-native';

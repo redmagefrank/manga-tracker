@@ -88,6 +88,9 @@ jobs:
       - name: Bug report emailer
         if: steps.changed.outputs.server == 'yes'
         run: npx --yes supabase@latest functions deploy bug-report --use-api --project-ref "$SUPABASE_REF" --yes
+      - name: Volume lookup for the app
+        if: steps.changed.outputs.server == 'yes'
+        run: npx --yes supabase@latest functions deploy sync-series --use-api --project-ref "$SUPABASE_REF" --yes
       - name: Phone update
         if: steps.changed.outputs.app == 'yes'
         env:

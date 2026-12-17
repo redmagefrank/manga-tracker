@@ -26,6 +26,7 @@
     "node_modules",
     "supabase/functions/volume-alerts",
     "supabase/functions/bug-report",
+    "supabase/functions/sync-series",
     "supabase/functions/_shared/bug-report.ts"
   ]
 }
