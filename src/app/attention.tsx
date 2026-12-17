@@ -7,7 +7,8 @@ import { ActivityIndicator, Pressable, View } from 'react-native';
 import { Card, Chip, ErrorText, Screen, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { isAdmin, loadCatalogAttention, type AttentionSeries } from '@/lib/data';
+import { ExternalLink } from '@/components/external-link';
+import { isAdmin, loadCatalogAttention, loadUnmatchedEnglish, type AttentionSeries, type UnmatchedEnglish } from '@/lib/data';
 import { useLibrary } from '@/lib/use-library';
 
 /**
@@ -23,6 +24,7 @@ export default function Attention() {
   const [catalog, setCatalog] = useState<AttentionSeries[] | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [scope, setScope] = useState<'all' | 'mine'>('all');
+  const [unmatched, setUnmatched] = useState<{ total: number; rows: UnmatchedEnglish[] }>({ total: 0, rows: [] });
   useEffect(() => {
     void isAdmin().then((yes) => {
       setAdmin(yes);
@@ -30,6 +32,7 @@ export default function Attention() {
         loadCatalogAttention()
           .then(setCatalog)
           .catch((e) => setCatalogError(e instanceof Error ? e.message : String(e)));
+      if (yes) void loadUnmatchedEnglish().then(setUnmatched);
     });
   }, []);
 
@@ -102,6 +105,31 @@ export default function Attention() {
           </Pressable>
         </Link>
       ))}
+      {showAll && unmatched.total ? (
+        <>
+          <T weight="600" style={{ marginTop: Spacing.three }}>
+            Printed in English, not added yet ({unmatched.total})
+          </T>
+          <T secondary>
+            MangaUpdates lists these as printed in English, but the catalog job couldn&apos;t tell for sure
+            which AniList entry is theirs, so it left them for you.
+            {unmatched.total > unmatched.rows.length ? ` The first ${unmatched.rows.length} are shown.` : ''}
+          </T>
+          {unmatched.rows.map((u) => (
+            <Card key={u.mu_id}>
+              <T weight="600">{u.title}</T>
+              <T size={13} secondary>
+                {[u.type, u.year, u.match_note].filter(Boolean).join(' · ')}
+              </T>
+              <ExternalLink href={`https://www.mangaupdates.com/series/${u.mu_id.toString(36)}`}>
+                <T size={13} color={theme.accent}>
+                  Open on MangaUpdates
+                </T>
+              </ExternalLink>
+            </Card>
+          ))}
+        </>
+      ) : null}
     </Screen>
   );
 }

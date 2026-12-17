@@ -138,7 +138,9 @@ powershell -ExecutionPolicy Bypass -File scripts\setup-auto-updates.ps1
 The hourly alert job also runs a health check: it looks over a couple of followed series per
 run, so each one about once a week, sooner after **Report a problem** on a series page. Series nobody
 follows are checked the same way by the 10-minute catalog lane, one per run; they show only to
-admins, under **Needs attention > Whole catalogue**, and nobody is alerted about them. It looks
+admins, under **Needs attention > Whole catalogue**, and nobody is alerted about them.
+The catalog lane also walks MangaUpdates' list of series licensed in English, keeps the ones
+with a printed English edition and adds them to the catalogue (see `_shared/english-index.ts`). It looks
 each series up again (with MangaUpdates), and whatever still looks wrong (no volumes, numbering
 gaps, fewer volumes than MangaUpdates lists, missing covers) shows under **Needs attention** on
 the library screen.

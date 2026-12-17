@@ -546,6 +546,26 @@ export async function loadCatalogAttention(): Promise<AttentionSeries[]> {
   }
 }
 
+export type UnmatchedEnglish = { mu_id: number; title: string; type: string; year: number | null; match_note: string | null };
+
+/**
+ * Series printed in English (MangaUpdates' English list) that the catalog job couldn't match
+ * to an AniList entry, so it couldn't add them: for an admin to look at. Empty before the
+ * English list's migration, and for everyone else.
+ */
+export async function loadUnmatchedEnglish(): Promise<{ total: number; rows: UnmatchedEnglish[] }> {
+  const { data, count, error } = await supabase
+    .from('english_index')
+    .select('mu_id, title, type, year, match_note', { count: 'exact' })
+    .eq('print', true)
+    .not('matched_at', 'is', null)
+    .is('anilist_id', null)
+    .order('title')
+    .limit(100);
+  if (error) return { total: 0, rows: [] };
+  return { total: count ?? 0, rows: (data ?? []) as UnmatchedEnglish[] };
+}
+
 /** Whether the signed-in person is an admin (public.user_roles), who may change any series. */
 export async function isAdmin(): Promise<boolean> {
   const { data } = await supabase.rpc('is_admin');

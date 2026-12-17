@@ -54,6 +54,17 @@ import { GoogleBooksLimit } from '../_shared/catalog-search.ts';
 import { findFirstVolume } from '../_shared/first-volume.ts';
 import { LANE_MEDIA_QUERY, laneSeries, type LaneMedia } from '../_shared/catalog-lane.ts';
 import {
+  ENGLISH_INDEX_EXCLUDED_GENRES,
+  ENGLISH_INDEX_FIRST_YEAR,
+  ENGLISH_INDEX_TYPES,
+  muYear,
+  pickAniListMatch,
+  printedInEnglish,
+  searchNames,
+  type AniListCandidate,
+  type MuPublisher,
+} from '../_shared/english-index.ts';
+import {
   completeness,
   healthProblems,
   needsPerson,
@@ -1275,10 +1286,10 @@ async function refreshTitleIndex(db: Client, dry: boolean, summary: Summary, pag
   summary.titles = { pages: fetched, saved, next_page: page };
 }
 
-const LANE_NEW_PER_RUN = 2; // new series per 10-minute run: the top 10,000 in a few weeks
+const LANE_NEW_PER_RUN = 4; // new series per 10-minute run: every English-printed series in a few weeks
 const LANE_RESYNC_DAYS = 60; // series nobody follows are looked up again this often
 const LANE_RECHECK_DAYS = 60; // titles with no English volumes found are tried again
-const LANE_LINKS_PER_RUN = 15; // volumes of unfollowed series given a checked cover link per run
+const LANE_LINKS_PER_RUN = 30; // volumes of unfollowed series given a checked cover link per run
 const LANE_LINK_RECHECK_DAYS = 30; // and checked again this often, to catch links that broke
 
 /**
@@ -1296,13 +1307,200 @@ const LANE_LINK_RECHECK_DAYS = 30; // and checked again this often, to catch lin
  *    so links that broke are replaced. No cover files are copied for these.
  * No alerts: nobody follows these series, and alerts only go to followers.
  */
+const MU_API = 'https://api.mangaupdates.com/v1';
+const ENGLISH_LIST_PAGES_PER_RUN = 3; // 100 titles a page: the whole list (~25,000) in about a day
+const ENGLISH_CHECKS_PER_RUN = 20; // series pages read per run (printed or digital only)
+const ENGLISH_MATCHES_PER_RUN = 10; // AniList searches per run
+const ENGLISH_PASS_DAYS = 7; // the list is walked again weekly, for new licenses
+const ENGLISH_MATCH_QUERY = `query ($s: String) { Page(perPage: 8) { media(search: $s, type: MANGA) {
+  id popularity isAdult format countryOfOrigin startDate { year } title { english romaji native } synonyms } } }`;
+
+async function muFetch(path: string, body?: unknown) {
+  const res = await fetch(`${MU_API}${path}`, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new Error(`MangaUpdates ${res.status}`);
+  }
+  return await res.json();
+}
+
+/**
+ * The English list (see _shared/english-index.ts), a few steps per catalog run:
+ * 1. lists MangaUpdates' English-licensed series, one type and year at a time,
+ * 2. reads each one's page for its English publishers (printed, or digital only) and names,
+ * 3. matches printed ones to their AniList entry and puts that in the search index marked
+ *    english_print, which the lane adds first. Titles no entry fits are left for a person.
+ * MangaUpdates or AniList being down just ends the step for this run.
+ */
+async function feedEnglishIndex(db: Client, dry: boolean) {
+  const out: Record<string, unknown> = {};
+  const { data: state, error: stateErr } = await db.from('english_index_state').select('*').eq('id', 1).single();
+  if (stateErr || !state) return `skipped: ${stateErr?.message ?? 'no state'}`;
+  const types = Object.keys(ENGLISH_INDEX_TYPES);
+  const thisYear = new Date().getUTCFullYear();
+
+  // 1. Listing.
+  let { type, year, page } = state as { type: string; year: number; page: number };
+  let passStarted = state.pass_started_at as string;
+  let listed = 0;
+  const finished = !types.includes(type);
+  if (finished && Date.now() - Date.parse(passStarted) >= ENGLISH_PASS_DAYS * 864e5) {
+    [type, year, page, passStarted] = [types[0], ENGLISH_INDEX_FIRST_YEAR, 1, new Date().toISOString()];
+  }
+  try {
+    for (let i = 0; i < ENGLISH_LIST_PAGES_PER_RUN && types.includes(type); i++) {
+      const json = await muFetch('/series/search', {
+        licensed: 'yes',
+        type: [type],
+        year: String(year),
+        exclude_genre: ENGLISH_INDEX_EXCLUDED_GENRES,
+        perpage: 100,
+        page,
+      });
+      const hits = (json.results ?? []) as { record?: { series_id?: number; title?: string; year?: string } }[];
+      const rows = hits
+        .map((h) => h.record)
+        .filter((r): r is { series_id: number; title: string; year?: string } => Boolean(r?.series_id && r.title))
+        .map((r) => ({ mu_id: r.series_id, title: r.title.slice(0, 300), type, year: muYear(r.year) }));
+      if (!dry && rows.length) {
+        const { error } = await db.from('english_index').upsert(rows, { onConflict: 'mu_id', ignoreDuplicates: true });
+        if (error) throw new Error(error.message);
+      }
+      listed += rows.length;
+      if (hits.length === 100) page++;
+      else if (year < thisYear) [year, page] = [year + 1, 1];
+      else [type, year, page] = [types[types.indexOf(type) + 1] ?? 'done', ENGLISH_INDEX_FIRST_YEAR, 1];
+    }
+  } catch (e) {
+    out.listError = e instanceof Error ? e.message : String(e);
+  }
+  if (!dry) await db.from('english_index_state').update({ type, year, page, pass_started_at: passStarted }).eq('id', 1);
+  out.listed = listed;
+  out.at = types.includes(type) ? `${type} ${year} p.${page}` : 'done';
+
+  // 2. Printed or digital only.
+  const { data: toCheck } = await db
+    .from('english_index')
+    .select('mu_id')
+    .is('print', null)
+    .order('listed_at')
+    .limit(ENGLISH_CHECKS_PER_RUN);
+  let printed = 0;
+  let digital = 0;
+  try {
+    for (const { mu_id } of (toCheck ?? []) as { mu_id: number }[]) {
+      const d = (await muFetch(`/series/${mu_id}`)) as {
+        title?: string;
+        associated?: { title?: string }[];
+        publishers?: MuPublisher[];
+      };
+      const print = printedInEnglish(d.publishers);
+      if (print) printed++;
+      else digital++;
+      const names = [d.title, ...(d.associated ?? []).map((a) => a.title)]
+        .filter((n): n is string => Boolean(n && n.length <= 300))
+        .slice(0, 40);
+      if (!dry)
+        await db.from('english_index').update({ print, names, checked_at: new Date().toISOString() }).eq('mu_id', mu_id);
+    }
+  } catch (e) {
+    out.checkError = e instanceof Error ? e.message : String(e);
+  }
+  Object.assign(out, { printed, digitalOnly: digital });
+
+  // 3. Matched to AniList.
+  const { data: toMatch } = await db
+    .from('english_index')
+    .select('mu_id, title, type, year, names')
+    .eq('print', true)
+    .is('matched_at', null)
+    .order('checked_at')
+    .limit(ENGLISH_MATCHES_PER_RUN);
+  const matched: string[] = [];
+  const unmatched: string[] = [];
+  for (const r of (toMatch ?? []) as { mu_id: number; title: string; type: string; year: number | null; names: string[] | null }[]) {
+    const names = [r.title, ...(r.names ?? [])];
+    const series = { names, year: r.year, countries: ENGLISH_INDEX_TYPES[r.type] };
+    // Searched by its own name, then by its other names until one entry fits.
+    const candidates: AniListCandidate[] = [];
+    let hit: AniListCandidate | null = null;
+    let down = false;
+    for (const name of searchNames(r.title, r.names ?? [])) {
+      const res = await fetch('https://graphql.anilist.co', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ query: ENGLISH_MATCH_QUERY, variables: { s: name } }),
+      }).catch(() => null);
+      if (!res?.ok) {
+        out.anilist = `unavailable (${res?.status ?? 'no answer'})`;
+        await res?.body?.cancel();
+        down = true;
+        break;
+      }
+      candidates.push(...(((await res.json()).data?.Page?.media ?? []) as AniListCandidate[]));
+      hit = pickAniListMatch(series, [...new Map(candidates.map((c) => [c.id, c])).values()]);
+      if (hit) break;
+      await new Promise((ok) => setTimeout(ok, 700)); // well under AniList's rate limit
+    }
+    if (down) break;
+    if (dry) {
+      (hit ? matched : unmatched).push(r.title);
+      continue;
+    }
+    const now = new Date().toISOString();
+    if (hit) {
+      // In the search index, marked: added if missing (with AniList's names and popularity).
+      const { error } = await db.from('title_index').upsert(
+        {
+          anilist_id: hit.id,
+          title_english: hit.title.english ?? null,
+          title_romaji: hit.title.romaji ?? null,
+          popularity: hit.popularity ?? 0,
+          is_adult: Boolean(hit.isAdult),
+          english_print: true,
+          updated_at: now,
+        },
+        { onConflict: 'anilist_id' },
+      );
+      if (error) {
+        out.indexError = error.message;
+        break;
+      }
+      matched.push(r.title);
+    } else unmatched.push(r.title);
+    await db
+      .from('english_index')
+      .update({
+        anilist_id: hit?.id ?? null,
+        matched_at: now,
+        match_note: hit ? null : candidates.length ? 'no AniList entry fits for sure' : 'not found on AniList',
+      })
+      .eq('mu_id', r.mu_id);
+    await new Promise((ok) => setTimeout(ok, 700)); // well under AniList's rate limit
+  }
+  Object.assign(out, { matched, unmatched });
+  return out;
+}
+
 async function catalogLane(db: Client, dry: boolean, summary: Summary) {
   const started = Date.now();
   const timeLeft = () => Date.now() - started < 100e3;
   const out: Record<string, unknown> = {};
   summary.catalog = out;
 
-  // 1. New series from the search index.
+  // 0. The English list (MangaUpdates): a little listing, checking and matching each run.
+  try {
+    out.english = await feedEnglishIndex(db, dry);
+  } catch (e) {
+    out.english = `failed: ${e instanceof Error ? e.message : e}`;
+  }
+
+  // 1. New series from the search index (English-printed ones first).
   const retryBefore = new Date(Date.now() - LANE_RECHECK_DAYS * 864e5).toISOString();
   const { data: index, error: indexErr } = await db
     .from('title_index')
@@ -1310,6 +1508,7 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
     .eq('is_adult', false)
     .or(`catalog_checked_at.is.null,catalog_checked_at.lt.${retryBefore}`)
     .order('catalog_checked_at', { ascending: true, nullsFirst: true })
+    .order('english_print', { ascending: false, nullsFirst: false })
     .order('popularity', { ascending: false })
     .limit(20);
   // Before the migration that adds catalog_checked_at: skip quietly.
