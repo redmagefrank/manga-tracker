@@ -444,6 +444,48 @@ test('reported: search shows a series whose main name AniList writes differently
   }
 });
 
+// Smoking Behind the Supermarket with You (Dec 17): typing "Smoking" offered AniList's "Smoking",
+// a Japanese-only manga, because Open Library has an English children's book called "Smoking"
+// (What Do You Know About...). Adding it brought in that book's cover. A series AniList knows
+// nothing English about now needs a numbered English book by its name.
+test('reported: search hides a Japanese-only series named like an unrelated book (Smoking, Dec 2026)', async () => {
+  const { hasEnglishVolumes, englishBookNames } = await import('../supabase/functions/_shared/catalog-search.ts');
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    Response.json({
+      docs: [
+        { title: 'Smoking', language: ['eng'], isbn: ['9780761305361'] },
+        { title: 'Smoking Behind the Supermarket with You, Vol. 1', isbn: ['9781646092864'] },
+        { title: 'Tobacco Road 2', isbn: ['9780000000002'] },
+        { title: 'Tobacco Road 3', isbn: ['9780000000003'] },
+      ],
+    })) as typeof fetch;
+  try {
+    const bookNames = await englishBookNames('smoking');
+    const show = (english: string | null, romaji: string, links: string[] = []) =>
+      hasEnglishVolumes(
+        {
+          id: 1,
+          format: 'MANGA',
+          status: 'RELEASING',
+          title: { english, romaji },
+          externalLinks: links.map((site) => ({ site, language: 'English' })),
+        },
+        { withVolumes: new Set(), bookNames },
+      );
+    // AniList's "Smoking": no English title, no English link, and the only "Smoking" book is unnumbered.
+    assert.ok(!show(null, 'Smoking'));
+    // The series that was wanted still shows.
+    assert.ok(show('Smoking Behind the Supermarket with You', 'Super no Ura de Yani Suu Futari', ['Manga UP!']));
+    // A series with only a romaji name still shows when Open Library has its numbered volumes.
+    assert.ok(show(null, 'Tobacco Road'));
+    // And a plain book title still counts when AniList shows an English release.
+    assert.ok(show('Smoking', 'Smoking'));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 // Added from search (Dec 17), My Fanatic Rabbit found no volumes: the volume lookup matched
 // books by AniList's "of the Heart" name only. Books with the same subtitle now count.
 test('reported: volume lookup takes the books\' spelling of the main name (My Fanatic Rabbit, Dec 2026)', async () => {
