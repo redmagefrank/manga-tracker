@@ -737,6 +737,7 @@ async function health(db: Client, dry: boolean, summary: Summary) {
 // Some cover services turn away requests that don't look like a browser.
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const COVERS_BATCH = 25; // volumes per covers run: picture checks are CPU-heavy (2 s limit a run)
 const SUSPECT_COVER_BYTES = 12000; // re-checked on a recheck run; real covers are usually 20 KB+
 const COVER_RETRY_DAYS = 3; // volumes with no cover anywhere yet (often upcoming ones) are retried
 // Covers saved before Dec 12 are named "<volume id>.jpg" (5 dash groups) and were saved without
@@ -1473,8 +1474,11 @@ Deno.serve(async (req) => {
     if (mode === 'catalog') await catalogLane(db, dry, summary);
     if (mode === 'cover-index')
       await indexCovers(db, Number(url.searchParams.get('batch') ?? body.batch ?? COVER_INDEX_BATCH), dry, summary);
-    if (mode === 'refresh' || mode === 'all') await cacheCovers(db, 80, dry, summary);
-    if (mode === 'refresh' || mode === 'all' || mode === 'cleanup') await cleanupCovers(db, dry, summary);
+    // Cover copies run on their own schedule (mode "covers", hourly at :38): decoding pictures
+    // uses a lot of CPU time, and inside the hourly refresh it pushed the run past the edge
+    // function's CPU limit, which stopped the run before covers, cleanup and the rest.
+    if (mode === 'all') await cacheCovers(db, 80, dry, summary);
+    if (mode === 'all' || mode === 'cleanup' || mode === 'covers') await cleanupCovers(db, dry, summary);
     if (mode === 'inspect')
       await inspect(
         db,
@@ -1485,7 +1489,7 @@ Deno.serve(async (req) => {
     if (mode === 'covers')
       await cacheCovers(
         db,
-        Number(url.searchParams.get('batch') ?? body.batch ?? 30),
+        Number(url.searchParams.get('batch') ?? body.batch ?? COVERS_BATCH),
         dry,
         summary,
         url.searchParams.has('recheck') || Boolean(body.recheck),
