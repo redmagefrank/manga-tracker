@@ -148,18 +148,24 @@ export default function SeriesScreen() {
   );
   // "Report a problem": look the series up again now, and have the server's health check
   // (with MangaUpdates and the cover search) go over it on its next hourly run.
+  // The thanks shows as soon as the request is saved, and works even while a refresh is already
+  // running (that refresh then counts as the look-up).
   const [reported, setReported] = useState(false);
+  const [reporting, setReporting] = useState(false);
   const report = useCallback(async () => {
     if (!detail) return;
+    setReporting(true);
     try {
       await reportSeriesProblem(detail.series.id);
       setReported(true);
     } catch (e) {
       setSyncMessage(e instanceof Error ? e.message : String(e));
       return;
+    } finally {
+      setReporting(false);
     }
-    await sync(false);
-  }, [detail, sync]);
+    if (busy !== 'sync') await sync(false);
+  }, [detail, sync, busy]);
   useEffect(() => {
     if (!syncAfterReload.current || !detail) return;
     syncAfterReload.current = false;
@@ -190,7 +196,11 @@ export default function SeriesScreen() {
       // A special printing reprints one volume: "Vol. 1", with "Special edition" under it.
       const single = cv.coversFrom != null && cv.coversFrom === cv.coversTo;
       const range =
-        collected && cv.coversFrom != null ? (single ? `Vol. ${cv.coversFrom}` : `Vols. ${cv.coversFrom}–${cv.coversTo}`) : null;
+        collected && cv.coversFrom != null
+          ? single
+            ? `Vol. ${cv.coversFrom}`
+            : `Vols. ${cv.coversFrom}–${cv.coversTo}`
+          : null;
       return {
         id: v.id,
         number: cv.number,
@@ -211,7 +221,11 @@ export default function SeriesScreen() {
         omnibusLabel: cv.omnibusLabel,
         read: cv.read,
         readViaOmnibus: cv.readViaOmnibus,
-        readViaVolumes: cv.readViaVolumes ? (single ? `vol. ${cv.coversFrom}` : `vols. ${cv.coversFrom}–${cv.coversTo}`) : null,
+        readViaVolumes: cv.readViaVolumes
+          ? single
+            ? `vol. ${cv.coversFrom}`
+            : `vols. ${cv.coversFrom}–${cv.coversTo}`
+          : null,
         wishlist: Boolean(cv.wishlist),
         preordered: Boolean(cv.preordered),
         dateLabel: cv.state === 'upcoming' && v.release_date ? shortDate(v.release_date, v.date_approximate) : null,
@@ -433,7 +447,14 @@ export default function SeriesScreen() {
                   onPress={() => sync(false)}
                   busy={busy === 'sync'}
                 />
-                <Button small kind="secondary" label="Report a problem" onPress={report} disabled={busy === 'sync'} />
+                <Button
+                  small
+                  kind="secondary"
+                  label={reported ? 'Reported' : 'Report a problem'}
+                  onPress={report}
+                  busy={reporting}
+                  disabled={reported}
+                />
               </View>
               {series.health_problems?.length ? (
                 <View style={{ gap: 2 }}>
@@ -452,9 +473,11 @@ export default function SeriesScreen() {
                   {syncMessage}
                 </T>
               ) : null}
-              {reported && busy !== 'sync' ? (
+              {reported ? (
                 <T size={12} secondary>
-                  Thanks. It was looked up again just now, and the server will check it more thoroughly within the hour.
+                  {busy === 'sync'
+                    ? 'Thanks, reported. Looking it up again now; the server will also check it more thoroughly within the hour.'
+                    : 'Thanks, reported. It was looked up again just now, and the server will check it more thoroughly within the hour.'}{' '}
                   Anything it can&apos;t fix shows up under Needs attention.
                 </T>
               ) : null}
