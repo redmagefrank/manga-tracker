@@ -29,7 +29,6 @@ import {
   READING_STATUSES,
   removeFromLibrary,
   startCollecting,
-  reportSeriesProblem,
   setVolumeFlags,
   updateFollow,
   userVolume,
@@ -146,26 +145,15 @@ export default function SeriesScreen() {
     },
     [detail, reload],
   );
-  // "Report a problem": look the series up again now, and have the server's health check
-  // (with MangaUpdates and the cover search) go over it on its next hourly run.
-  // The thanks shows as soon as the request is saved, and works even while a refresh is already
-  // running (that refresh then counts as the look-up).
-  const [reported, setReported] = useState(false);
-  const [reporting, setReporting] = useState(false);
-  const report = useCallback(async () => {
+  // "Report a problem": a short form that emails the app's owner which series and what's wrong
+  // (see report-bug.tsx); the server's health check also looks the series over again.
+  const report = useCallback(() => {
     if (!detail) return;
-    setReporting(true);
-    try {
-      await reportSeriesProblem(detail.series.id);
-      setReported(true);
-    } catch (e) {
-      setSyncMessage(e instanceof Error ? e.message : String(e));
-      return;
-    } finally {
-      setReporting(false);
-    }
-    if (busy !== 'sync') await sync(false);
-  }, [detail, sync, busy]);
+    router.push({
+      pathname: '/report-bug',
+      params: { seriesId: detail.series.id, title: detail.series.title_display },
+    });
+  }, [detail]);
   useEffect(() => {
     if (!syncAfterReload.current || !detail) return;
     syncAfterReload.current = false;
@@ -447,14 +435,7 @@ export default function SeriesScreen() {
                   onPress={() => sync(false)}
                   busy={busy === 'sync'}
                 />
-                <Button
-                  small
-                  kind="secondary"
-                  label={reported ? 'Reported' : 'Report a problem'}
-                  onPress={report}
-                  busy={reporting}
-                  disabled={reported}
-                />
+                <Button small kind="secondary" label="Report a problem" onPress={report} />
               </View>
               {series.health_problems?.length ? (
                 <View style={{ gap: 2 }}>
@@ -471,14 +452,6 @@ export default function SeriesScreen() {
               {syncMessage && busy !== 'sync' ? (
                 <T size={12} secondary>
                   {syncMessage}
-                </T>
-              ) : null}
-              {reported ? (
-                <T size={12} secondary>
-                  {busy === 'sync'
-                    ? 'Thanks, reported. Looking it up again now; the server will also check it more thoroughly within the hour.'
-                    : 'Thanks, reported. It was looked up again just now, and the server will check it more thoroughly within the hour.'}{' '}
-                  Anything it can&apos;t fix shows up under Needs attention.
                 </T>
               ) : null}
               {series.anilist_id === null && admin ? (
