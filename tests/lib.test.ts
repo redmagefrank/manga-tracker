@@ -1815,3 +1815,32 @@ test('the catalog sweep checks each series as often as it needs', async () => {
     ['reported', 'new', 'gap', 'releasing-fine'],
   );
 });
+
+test('the catalog lane stores AniList entries the way the app does, and skips the rest', async () => {
+  const { laneSeries } = await import('../supabase/functions/_shared/catalog-lane.ts');
+  const m = {
+    id: 30013,
+    title: { romaji: 'ONE PIECE', english: 'One Piece', native: 'ONE PIECE' },
+    synonyms: ['ワンピース'],
+    coverImage: { extraLarge: 'https://s4.anilist.co/file/x.jpg', color: '#e4a15d' },
+    status: 'RELEASING',
+    format: 'MANGA',
+    countryOfOrigin: 'JP',
+    genres: ['Action', 'Adventure'],
+    isAdult: false,
+  };
+  const entry = laneSeries(m)!;
+  assert.equal(entry.row.title_display, 'One Piece');
+  assert.equal(entry.row.anilist_id, 30013);
+  assert.equal(entry.row.cover_url, 'https://s4.anilist.co/file/x.jpg');
+  assert.equal(entry.row.status, 'RELEASING');
+  assert.ok(entry.titles.some((t) => t.lang === 'synonym'));
+  // A cover from anywhere but AniList, an odd colour or status, isn't stored.
+  const odd = laneSeries({ ...m, coverImage: { extraLarge: 'https://evil.example/x.jpg', color: 'red' }, status: 'X' })!;
+  assert.equal(odd.row.cover_url, null);
+  assert.equal(odd.row.cover_color, null);
+  assert.equal(odd.row.status, null);
+  assert.equal(laneSeries({ ...m, format: 'NOVEL' }), null);
+  assert.equal(laneSeries({ ...m, isAdult: true }), null);
+  assert.equal(laneSeries({ ...m, title: {} }), null);
+});

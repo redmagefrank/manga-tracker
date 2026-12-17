@@ -5,6 +5,16 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"catalog lane"**: the catalog sweep now fills in the catalogue ahead of anyone adding a
+  series. Every 10 minutes it adds two of the most popular manga nobody follows yet (from the
+  search index's top 10,000) with their English volumes, keeping only series that have English
+  books, so the whole list fills in over a few weeks. Those series are looked up again every 60
+  days. Their covers are saved as checked links, not copies: each volume's working cover link
+  is stored and looked at again monthly, so a link that breaks is replaced. Cover copies in
+  storage are now made only for followed series. Search shows English covers for these series
+  at once. No alerts: nobody follows them. Needs the database update in
+  `20261232100000_catalog_lane.sql`, which also schedules the lane.
+
 - **Sweep uses Google for hard cases** (no app update needed): every 4 hours, the catalog sweep
   looks up one series it already missed once with Google Books as well, for volumes and omnibus
   books Open Library and Wikipedia don't have. That's at most about 300 Google requests a day,
