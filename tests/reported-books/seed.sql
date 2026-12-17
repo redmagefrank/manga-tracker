@@ -126,4 +126,22 @@ begin
   perform pg_temp.vol(s, 12, '9781421513270');
   s := pg_temp.series('The Cain Saga');
   for n in 1..6 loop perform pg_temp.vol(s, n, null); end loop;
+  -- Fairy Tail: City Hero with Fairy Tail's volumes; both Higurashi arcs with the same six books
+  -- from the series-wide Wikipedia list (Dec 17).
+  s := pg_temp.series('Fairy Tail');
+  perform pg_temp.vol(s, 1, '9780345501332');
+  s := pg_temp.series('Fairy Tail: City Hero');
+  update public.series set anilist_id = 104972 where id = s;
+  perform pg_temp.vol(s, 1, '9780345501332');
+  s := pg_temp.series('Higurashi WHEN THEY CRY: Abducted by Demons Arc');
+  perform pg_temp.vol(s, 1, '9780759529830');
+  perform pg_temp.vol(s, 2, '9780759529847');
+  perform pg_temp.vol(s, 3, '9780316123792');
+  perform pg_temp.vol(s, 4, '9780316123839');
+  perform pg_temp.vol(s, 1, '9780316229449', 'omnibus');
+  s := pg_temp.series('Higurashi WHEN THEY CRY: Cotton Drifting Arc');
+  perform pg_temp.vol(s, 1, '9780759529830');
+  perform pg_temp.vol(s, 2, '9780759529847');
+  perform pg_temp.vol(s, 3, '9780316123792');
+  perform pg_temp.vol(s, 1, '9780316229449', 'omnibus');
 end $$;

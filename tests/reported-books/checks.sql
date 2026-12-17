@@ -166,6 +166,17 @@ begin
   end if;
 end $$;
 
+select pg_temp.expect_numbers('Fairy Tail: City Hero', 'standard', '{}');
+select pg_temp.expect_numbers('Fairy Tail', 'standard', '{1}');
+select pg_temp.expect('Higurashi WHEN THEY CRY: Abducted by Demons Arc', 1, '9780759529830');
+select pg_temp.expect('Higurashi WHEN THEY CRY: Abducted by Demons Arc', 2, '9780759529847');
+select pg_temp.expect_numbers('Higurashi WHEN THEY CRY: Abducted by Demons Arc', 'standard', '{1,2}');
+select pg_temp.expect_numbers('Higurashi WHEN THEY CRY: Abducted by Demons Arc', 'omnibus', '{}');
+select pg_temp.expect('Higurashi WHEN THEY CRY: Cotton Drifting Arc', 1, '9780759529854');
+select pg_temp.expect('Higurashi WHEN THEY CRY: Cotton Drifting Arc', 2, '9780759529861');
+select pg_temp.expect_numbers('Higurashi WHEN THEY CRY: Cotton Drifting Arc', 'standard', '{1,2}');
+select pg_temp.expect_numbers('Higurashi WHEN THEY CRY: Cotton Drifting Arc', 'omnibus', '{}');
+
 do $$
 declare n int; msg text;
 begin
