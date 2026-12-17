@@ -97,3 +97,12 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npx --yes eas-cli@latest update --channel phone --environment preview --platform android --non-interactive --message "$(echo "$MESSAGE" | head -n 1)"
+      # The same app as a web page for the computer (Expo's hosting, EAS Hosting). The first
+      # time, run `npx eas-cli@latest deploy --prod` once on your computer to pick its address;
+      # after that each change is published here. A failure here never holds up the phone.
+      - name: Web version
+        if: steps.changed.outputs.app == 'yes'
+        continue-on-error: true
+        run: |
+          npx expo export --platform web
+          npx --yes eas-cli@latest deploy --prod --non-interactive

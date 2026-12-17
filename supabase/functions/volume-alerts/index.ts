@@ -54,6 +54,18 @@ import { GoogleBooksLimit } from '../_shared/catalog-search.ts';
 import { findFirstVolume } from '../_shared/first-volume.ts';
 import { LANE_MEDIA_QUERY, laneSeries, type LaneMedia } from '../_shared/catalog-lane.ts';
 import {
+  ENGLISH_INDEX_EXCLUDED_GENRES,
+  ENGLISH_INDEX_FIRST_YEAR,
+  ENGLISH_INDEX_TYPES,
+  muYear,
+  muSeries,
+  pickAniListMatch,
+  printedInEnglish,
+  searchNames,
+  type AniListCandidate,
+  type MuPublisher,
+} from '../_shared/english-index.ts';
+import {
   completeness,
   healthProblems,
   needsPerson,
@@ -632,6 +644,43 @@ async function resync(db: Client, batch: number, before: string, after: string, 
   };
 }
 
+async function healthVolumes(db: Client, seriesId: string) {
+  const { data } = await db
+    .from('volumes')
+    .select('number, edition, isbn, source, release_date, cover_url, cover_path, cover_checked_at, cover_link, covers_from, covers_to')
+    .eq('series_id', seriesId);
+  return (data ?? []) as HealthVolume[];
+}
+
+/**
+ * After a series was looked up again: works out what still looks wrong and how complete it is,
+ * and saves that for Needs attention, counting checks in a row that found something wrong.
+ * Returns the lines for the job's summary. Saving sends nothing to anyone.
+ */
+async function saveHealth(
+  db: Client,
+  s: SweepSeries & { id: string },
+  mangaUpdates: unknown,
+  swept = true,
+): Promise<string[]> {
+  const volumes = await healthVolumes(db, s.id);
+  const problems = healthProblems({
+    volumes,
+    englishVolumes: typeof mangaUpdates === 'number' ? mangaUpdates : null,
+    today: today(),
+  });
+  const score = completeness(volumes, today()).score;
+  const patch: Record<string, unknown> = {
+    health_problems: problems,
+    health_checked_at: new Date().toISOString(),
+    health_requested_at: null,
+  };
+  // Before the sweep migration has run, only the health columns are written.
+  if (swept) Object.assign(patch, { completeness: score, health_misses: problems.length ? (s.health_misses ?? 0) + 1 : 0 });
+  await db.from('series').update(patch).eq('id', s.id);
+  return problems.length ? [`${score}% complete`, ...problems] : [];
+}
+
 const HEALTH_BATCH = 4; // series looked over per hourly run (a retry is a full lookup)
 // Hard cases: a series the sweep already missed once (Open Library, Wikipedia and MangaUpdates
 // found nothing more) is looked up with Google Books too, one series every few hours. A lookup
@@ -672,18 +721,11 @@ async function health(db: Client, dry: boolean, summary: Summary) {
       : undefined;
   const picked = due.filter((s) => s !== withGoogle).slice(0, withGoogle ? HEALTH_BATCH - 1 : HEALTH_BATCH);
   if (withGoogle) picked.push(withGoogle);
-  const volumesOf = async (id: string) => {
-    const { data } = await db
-      .from('volumes')
-      .select('number, edition, isbn, source, release_date, cover_url, cover_path, cover_checked_at, covers_from, covers_to')
-      .eq('series_id', id);
-    return (data ?? []) as HealthVolume[];
-  };
   const report: Record<string, string[]> = {};
   for (const s of picked) {
     try {
       if (dry) {
-        report[s.title_display] = healthProblems({ volumes: await volumesOf(s.id), today: today() });
+        report[s.title_display] = healthProblems({ volumes: await healthVolumes(db, s.id), today: today() });
         continue;
       }
       // Look the series up again (the retry), with MangaUpdates for its English volume count,
@@ -703,22 +745,7 @@ async function health(db: Client, dry: boolean, summary: Summary) {
         report[s.title_display] = [`retry later (${(res.problems ?? []).join('; ') || 'Wikipedia unreachable'})`];
         continue;
       }
-      const volumes = await volumesOf(s.id);
-      const problems = healthProblems({
-        volumes,
-        englishVolumes: typeof res.mangaUpdates === 'number' ? res.mangaUpdates : null,
-        today: today(),
-      });
-      const score = completeness(volumes, today()).score;
-      report[s.title_display] = problems.length ? [`${score}% complete`, ...problems] : [];
-      const patch: Record<string, unknown> = {
-        health_problems: problems,
-        health_checked_at: new Date().toISOString(),
-        health_requested_at: null,
-      };
-      // Before the sweep migration has run, only the health columns are written.
-      if (swept) Object.assign(patch, { completeness: score, health_misses: problems.length ? (s.health_misses ?? 0) + 1 : 0 });
-      await db.from('series').update(patch).eq('id', s.id);
+      report[s.title_display] = await saveHealth(db, s, res.mangaUpdates, swept);
     } catch (e) {
       report[s.title_display] = [`check failed: ${e instanceof Error ? e.message : e}`];
     }
@@ -1260,10 +1287,10 @@ async function refreshTitleIndex(db: Client, dry: boolean, summary: Summary, pag
   summary.titles = { pages: fetched, saved, next_page: page };
 }
 
-const LANE_NEW_PER_RUN = 2; // new series per 10-minute run: the top 10,000 in a few weeks
+const LANE_NEW_PER_RUN = 4; // new series per 10-minute run: every English-printed series in a few weeks
 const LANE_RESYNC_DAYS = 60; // series nobody follows are looked up again this often
 const LANE_RECHECK_DAYS = 60; // titles with no English volumes found are tried again
-const LANE_LINKS_PER_RUN = 15; // volumes of unfollowed series given a checked cover link per run
+const LANE_LINKS_PER_RUN = 30; // volumes of unfollowed series given a checked cover link per run
 const LANE_LINK_RECHECK_DAYS = 30; // and checked again this often, to catch links that broke
 
 /**
@@ -1273,19 +1300,289 @@ const LANE_LINK_RECHECK_DAYS = 30; // and checked again this often, to catch lin
  *    and looks up their English volumes (no Google; a title with no English books found is
  *    removed again and retried in LANE_RECHECK_DAYS),
  * 2. looks up again one series that hasn't been for LANE_RESYNC_DAYS (series nobody follows;
- *    followed ones are refreshed every few days by the hourly job),
+ *    followed ones are refreshed every few days by the hourly job), or else the unfollowed
+ *    series the catalog sweep most needs to check, and saves what still looks wrong for the
+ *    owner's Needs attention list (new series from step 1 are scored as they're added),
  * 3. checks cover links for volumes of series nobody follows: a working cover is found for
  *    each from its ISBN and its link saved (volumes.cover_link, which the app shows), and looked at again every LANE_LINK_RECHECK_DAYS
  *    so links that broke are replaced. No cover files are copied for these.
  * No alerts: nobody follows these series, and alerts only go to followers.
  */
+const MU_API = 'https://api.mangaupdates.com/v1';
+const ENGLISH_LIST_PAGES_PER_RUN = 3; // 100 titles a page: the whole list (~25,000) in about a day
+const ENGLISH_CHECKS_PER_RUN = 20; // series pages read per run (printed or digital only)
+const ENGLISH_MATCHES_PER_RUN = 10; // AniList searches per run
+const ENGLISH_PASS_DAYS = 7; // the list is walked again weekly, for new licenses
+const ENGLISH_MATCH_QUERY = `query ($s: String) { Page(perPage: 8) { media(search: $s, type: MANGA) {
+  id popularity isAdult format countryOfOrigin startDate { year } title { english romaji native } synonyms } } }`;
+
+async function muFetch(path: string, body?: unknown) {
+  const res = await fetch(`${MU_API}${path}`, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new Error(`MangaUpdates ${res.status}`);
+  }
+  return await res.json();
+}
+
+/**
+ * The English list (see _shared/english-index.ts), a few steps per catalog run:
+ * 1. lists MangaUpdates' English-licensed series, one type and year at a time,
+ * 2. reads each one's page for its English publishers (printed, or digital only) and names,
+ * 3. matches printed ones to their AniList entry and puts that in the search index marked
+ *    english_print, which the lane adds first. Titles no entry fits are left for a person.
+ * MangaUpdates or AniList being down just ends the step for this run.
+ */
+async function feedEnglishIndex(db: Client, dry: boolean) {
+  const out: Record<string, unknown> = {};
+  const { data: state, error: stateErr } = await db.from('english_index_state').select('*').eq('id', 1).single();
+  if (stateErr || !state) return `skipped: ${stateErr?.message ?? 'no state'}`;
+  const types = Object.keys(ENGLISH_INDEX_TYPES);
+  const thisYear = new Date().getUTCFullYear();
+
+  // 1. Listing.
+  let { type, year, page } = state as { type: string; year: number; page: number };
+  let passStarted = state.pass_started_at as string;
+  let listed = 0;
+  const finished = !types.includes(type);
+  if (finished && Date.now() - Date.parse(passStarted) >= ENGLISH_PASS_DAYS * 864e5) {
+    [type, year, page, passStarted] = [types[0], ENGLISH_INDEX_FIRST_YEAR, 1, new Date().toISOString()];
+  }
+  try {
+    for (let i = 0; i < ENGLISH_LIST_PAGES_PER_RUN && types.includes(type); i++) {
+      const json = await muFetch('/series/search', {
+        licensed: 'yes',
+        type: [type],
+        year: String(year),
+        exclude_genre: ENGLISH_INDEX_EXCLUDED_GENRES,
+        perpage: 100,
+        page,
+      });
+      const hits = (json.results ?? []) as { record?: { series_id?: number; title?: string; year?: string } }[];
+      const rows = hits
+        .map((h) => h.record)
+        .filter((r): r is { series_id: number; title: string; year?: string } => Boolean(r?.series_id && r.title))
+        .map((r) => ({ mu_id: r.series_id, title: r.title.slice(0, 300), type, year: muYear(r.year) }));
+      if (!dry && rows.length) {
+        const { error } = await db.from('english_index').upsert(rows, { onConflict: 'mu_id', ignoreDuplicates: true });
+        if (error) throw new Error(error.message);
+      }
+      listed += rows.length;
+      if (hits.length === 100) page++;
+      else if (year < thisYear) [year, page] = [year + 1, 1];
+      else [type, year, page] = [types[types.indexOf(type) + 1] ?? 'done', ENGLISH_INDEX_FIRST_YEAR, 1];
+    }
+  } catch (e) {
+    out.listError = e instanceof Error ? e.message : String(e);
+  }
+  if (!dry) await db.from('english_index_state').update({ type, year, page, pass_started_at: passStarted }).eq('id', 1);
+  out.listed = listed;
+  out.at = types.includes(type) ? `${type} ${year} p.${page}` : 'done';
+
+  // 2. Printed or digital only.
+  const { data: toCheck } = await db
+    .from('english_index')
+    .select('mu_id')
+    .is('print', null)
+    .order('listed_at')
+    .limit(ENGLISH_CHECKS_PER_RUN);
+  let printed = 0;
+  let digital = 0;
+  try {
+    for (const { mu_id } of (toCheck ?? []) as { mu_id: number }[]) {
+      const d = (await muFetch(`/series/${mu_id}`)) as {
+        title?: string;
+        associated?: { title?: string }[];
+        publishers?: MuPublisher[];
+      };
+      const print = printedInEnglish(d.publishers);
+      if (print) printed++;
+      else digital++;
+      const names = [d.title, ...(d.associated ?? []).map((a) => a.title)]
+        .filter((n): n is string => Boolean(n && n.length <= 300))
+        .slice(0, 40);
+      if (!dry)
+        await db.from('english_index').update({ print, names, checked_at: new Date().toISOString() }).eq('mu_id', mu_id);
+    }
+  } catch (e) {
+    out.checkError = e instanceof Error ? e.message : String(e);
+  }
+  Object.assign(out, { printed, digitalOnly: digital });
+
+  // 3. Matched to AniList.
+  const { data: toMatch } = await db
+    .from('english_index')
+    .select('mu_id, title, type, year, names')
+    .eq('print', true)
+    .is('matched_at', null)
+    .order('checked_at')
+    .limit(ENGLISH_MATCHES_PER_RUN);
+  const matched: string[] = [];
+  const unmatched: string[] = [];
+  for (const r of (toMatch ?? []) as { mu_id: number; title: string; type: string; year: number | null; names: string[] | null }[]) {
+    const names = [r.title, ...(r.names ?? [])];
+    const series = { names, year: r.year, countries: ENGLISH_INDEX_TYPES[r.type] };
+    // Searched by its own name, then by its other names until one entry fits.
+    const candidates: AniListCandidate[] = [];
+    let hit: AniListCandidate | null = null;
+    let down = false;
+    for (const name of searchNames(r.title, r.names ?? [])) {
+      const res = await fetch('https://graphql.anilist.co', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ query: ENGLISH_MATCH_QUERY, variables: { s: name } }),
+      }).catch(() => null);
+      if (!res?.ok) {
+        out.anilist = `unavailable (${res?.status ?? 'no answer'})`;
+        await res?.body?.cancel();
+        down = true;
+        break;
+      }
+      candidates.push(...(((await res.json()).data?.Page?.media ?? []) as AniListCandidate[]));
+      hit = pickAniListMatch(series, [...new Map(candidates.map((c) => [c.id, c])).values()]);
+      if (hit) break;
+      await new Promise((ok) => setTimeout(ok, 700)); // well under AniList's rate limit
+    }
+    if (down) break;
+    if (dry) {
+      (hit ? matched : unmatched).push(r.title);
+      continue;
+    }
+    const now = new Date().toISOString();
+    if (hit) {
+      // In the search index, marked: added if missing (with AniList's names and popularity).
+      const { error } = await db.from('title_index').upsert(
+        {
+          anilist_id: hit.id,
+          title_english: hit.title.english ?? null,
+          title_romaji: hit.title.romaji ?? null,
+          popularity: hit.popularity ?? 0,
+          is_adult: Boolean(hit.isAdult),
+          english_print: true,
+          updated_at: now,
+        },
+        { onConflict: 'anilist_id' },
+      );
+      if (error) {
+        out.indexError = error.message;
+        break;
+      }
+      matched.push(r.title);
+    } else unmatched.push(r.title);
+    await db
+      .from('english_index')
+      .update({
+        anilist_id: hit?.id ?? null,
+        matched_at: now,
+        match_note: hit ? null : candidates.length ? 'no AniList entry fits for sure' : 'not found on AniList',
+      })
+      .eq('mu_id', r.mu_id);
+    await new Promise((ok) => setTimeout(ok, 700)); // well under AniList's rate limit
+  }
+  Object.assign(out, { matched, unmatched });
+  return out;
+}
+
+/**
+ * The catalog lane's step 1b: one series printed in English (the English list) that no AniList
+ * entry fits is added from its MangaUpdates details and looked up by its names, like any other.
+ * Kept only when English books are found. A series already in the catalogue under one of its
+ * names (an AniList entry under another name) isn't added again: it's noted instead.
+ */
+async function addFromMangaUpdates(db: Client) {
+  const { data: next, error } = await db
+    .from('english_index')
+    .select('mu_id, title, type, names')
+    .eq('print', true)
+    .not('matched_at', 'is', null)
+    .is('anilist_id', null)
+    .is('added_at', null)
+    .order('matched_at')
+    .limit(1);
+  if (error) return `skipped: ${error.message}`;
+  const r = (next ?? [])[0] as { mu_id: number; title: string; type: string; names: string[] | null } | undefined;
+  if (!r) return null;
+  const done = (patch: Record<string, unknown>) =>
+    db.from('english_index').update({ added_at: new Date().toISOString(), ...patch }).eq('mu_id', r.mu_id);
+  const detail = (await muFetch(`/series/${r.mu_id}`).catch(() => null)) as { genres?: { genre?: string }[] } | null;
+  const entry = muSeries({
+    ...r,
+    genres: (detail?.genres ?? []).map((g) => g.genre ?? '').filter(Boolean),
+  });
+  if (!entry) return void (await done({ add_note: 'no usable name' }));
+  // Already in the catalogue: by MangaUpdates id, or under one of its names.
+  const { data: byMu } = await db.from('series').select('id, title_display').eq('mangaupdates_id', r.mu_id).limit(1);
+  const { data: byName } = await db
+    .from('series_titles')
+    .select('series_id, series(title_display)')
+    .in('normalized', entry.titles.map((t) => t.normalized))
+    .limit(1);
+  const have = (byMu ?? [])[0] as { id: string; title_display: string } | undefined;
+  const named = (byName ?? [])[0] as unknown as { series_id: string; series: { title_display: string } | null } | undefined;
+  if (have || named) {
+    await done({
+      series_id: have?.id ?? named!.series_id,
+      add_note: `already in the catalogue as ${have?.title_display ?? named?.series?.title_display ?? 'another series'}`,
+    });
+    return `${r.title}: already in the catalogue`;
+  }
+  const { data: row, error: insErr } = await db.from('series').insert(entry.row).select('*').single();
+  if (insErr || !row) throw new Error(`${r.title}: ${insErr?.message ?? 'not saved'}`);
+  await db
+    .from('series_titles')
+    .upsert(
+      entry.titles.map((t) => ({ series_id: row.id, ...t })),
+      { onConflict: 'series_id,normalized', ignoreDuplicates: true },
+    );
+  const res = await syncEnglishVolumes(db, row as never, entry.titles.map((t) => t.title), {
+    google: false,
+    mangaUpdates: true,
+  });
+  const { count } = await db
+    .from('volumes')
+    .select('id', { count: 'exact', head: true })
+    .eq('series_id', row.id)
+    .not('isbn', 'is', null);
+  if (!count) {
+    // A catalogue was down: tried again on a later run. Otherwise no English books: not kept.
+    const outage = Boolean(res.wikipediaFailed || res.problems?.length);
+    const { count: follows } = await db
+      .from('user_series')
+      .select('series_id', { count: 'exact', head: true })
+      .eq('series_id', row.id);
+    if (!follows) await db.from('series').delete().eq('id', row.id);
+    if (outage) {
+      // To the back of the queue, so one series can't hold up the rest.
+      await db.from('english_index').update({ matched_at: new Date().toISOString() }).eq('mu_id', r.mu_id);
+      return `${r.title}: retry later`;
+    }
+    await done({ add_note: 'no printed English books found' });
+    return `${r.title}: no English books found`;
+  }
+  if (!res.wikipediaFailed && !res.problems?.length) await saveHealth(db, row as never, res.mangaUpdates);
+  await done({ series_id: row.id, add_note: `added with ${count} books` });
+  return `${r.title}: added (${count} books)`;
+}
+
 async function catalogLane(db: Client, dry: boolean, summary: Summary) {
   const started = Date.now();
   const timeLeft = () => Date.now() - started < 100e3;
   const out: Record<string, unknown> = {};
   summary.catalog = out;
 
-  // 1. New series from the search index.
+  // 0. The English list (MangaUpdates): a little listing, checking and matching each run.
+  try {
+    out.english = await feedEnglishIndex(db, dry);
+  } catch (e) {
+    out.english = `failed: ${e instanceof Error ? e.message : e}`;
+  }
+
+  // 1. New series from the search index (English-printed ones first).
   const retryBefore = new Date(Date.now() - LANE_RECHECK_DAYS * 864e5).toISOString();
   const { data: index, error: indexErr } = await db
     .from('title_index')
@@ -1293,6 +1590,7 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
     .eq('is_adult', false)
     .or(`catalog_checked_at.is.null,catalog_checked_at.lt.${retryBefore}`)
     .order('catalog_checked_at', { ascending: true, nullsFirst: true })
+    .order('english_print', { ascending: false, nullsFirst: false })
     .order('popularity', { ascending: false })
     .limit(20);
   // Before the migration that adds catalog_checked_at: skip quietly.
@@ -1341,7 +1639,7 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
               entry.titles.map((t) => ({ series_id: row.id, ...t })),
               { onConflict: 'series_id,normalized', ignoreDuplicates: true },
             );
-          await syncEnglishVolumes(db, row as never, entry.titles.map((t) => t.title), {
+          const res = await syncEnglishVolumes(db, row as never, entry.titles.map((t) => t.title), {
             google: false,
             mangaUpdates: true,
           });
@@ -1352,6 +1650,8 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
             .not('isbn', 'is', null);
           if (count) {
             added.push(name);
+            // Scored right away for Needs attention, from the lookup just done.
+            if (!res.wikipediaFailed && !res.problems?.length) await saveHealth(db, row as never, res.mangaUpdates);
           } else {
             // No English books found (most often not published in English): not kept, so the
             // catalogue holds only series with English volumes. Unless someone followed it
@@ -1373,7 +1673,19 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
   Object.assign(out, { added, noEnglishBooks: noBooks });
   if (failed.length) out.failed = failed;
 
-  // 2. One series not looked up for a long while.
+  // 1b. One English-printed series no AniList entry fits, added straight from MangaUpdates.
+  if (timeLeft() && !dry) {
+    try {
+      out.fromMangaUpdates = await addFromMangaUpdates(db);
+    } catch (e) {
+      out.fromMangaUpdates = `failed: ${e instanceof Error ? e.message : e}`;
+    }
+  }
+
+  // 2. One series looked up again: one not looked up for a long while, else the series nobody
+  //    follows that the catalog sweep most needs to look at (same schedule as followed ones:
+  //    daily while something is missing, then weekly with "needs a person"). What still looks
+  //    wrong is saved for the owner's Needs attention list; nobody is alerted.
   if (timeLeft() && !dry) {
     const before = new Date(Date.now() - LANE_RESYNC_DAYS * 864e5).toISOString();
     const { data: stale } = await db
@@ -1382,15 +1694,25 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
       .lt('volumes_synced_at', before)
       .order('volumes_synced_at', { ascending: true })
       .limit(1);
-    const s = (stale ?? [])[0] as (Record<string, unknown> & { id: string; title_display: string }) | undefined;
+    type S = Record<string, unknown> & SweepSeries & { id: string; title_display: string };
+    let s = (stale ?? [])[0] as S | undefined;
+    if (!s) s = await unfollowedDue(db);
     if (s) {
       try {
         const { data: titles } = await db.from('series_titles').select('title').eq('series_id', s.id);
-        await syncEnglishVolumes(db, s as never, (titles ?? []).map((t: { title: string }) => t.title), {
+        const res = await syncEnglishVolumes(db, s as never, (titles ?? []).map((t: { title: string }) => t.title), {
           google: false,
           mangaUpdates: true,
         });
         out.resynced = s.title_display;
+        // A catalogue was down: no score this time (it would report an outage as gaps).
+        // Followed series are scored by the hourly sweep instead.
+        const { count: follows } = await db
+          .from('user_series')
+          .select('series_id', { count: 'exact', head: true })
+          .eq('series_id', s.id);
+        if (!res.wikipediaFailed && !res.problems?.length && !follows)
+          out.health = await saveHealth(db, s, res.mangaUpdates);
       } catch (e) {
         out.resyncFailed = `${s.title_display}: ${e instanceof Error ? e.message : e}`;
       }
@@ -1399,6 +1721,25 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
 
   // 3. Cover links for volumes of series nobody follows.
   if (timeLeft()) out.links = await catalogLinks(db, dry);
+}
+
+/**
+ * The series nobody follows that the catalog sweep most needs to look at (sweepDue), without
+ * reading the whole catalogue: the ones reported, never checked or with problems (few), plus
+ * the longest since a check.
+ */
+async function unfollowedDue(db: Client) {
+  type S = Record<string, unknown> & SweepSeries & { id: string; title_display: string };
+  const unfollowed = () => db.from('series').select('*, user_series(series_id)').is('user_series', null);
+  const results = await Promise.all([
+    unfollowed().not('health_requested_at', 'is', null).limit(20),
+    unfollowed().is('health_checked_at', null).limit(20),
+    unfollowed().neq('health_problems', '{}').order('health_checked_at', { ascending: true }).limit(50),
+    unfollowed().not('health_checked_at', 'is', null).order('health_checked_at', { ascending: true }).limit(50),
+  ]);
+  const rows = new Map<string, S>();
+  for (const { data } of results) for (const r of (data ?? []) as S[]) rows.set(r.id, r);
+  return sweepDue([...rows.values()], Date.now())[0];
 }
 
 async function catalogLinks(db: Client, dry: boolean) {

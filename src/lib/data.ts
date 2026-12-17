@@ -485,6 +485,7 @@ function withCurrentProblems(series: Series, volumes: Volume[]): Series {
       release_date: v.release_date,
       cover_path: v.cover_path ?? null,
       cover_checked_at: v.cover_checked_at ?? null,
+      cover_link: v.cover_link ?? null,
       covers_from: v.covers_from,
       covers_to: v.covers_to,
     })),
@@ -520,6 +521,68 @@ export async function loadSeries(seriesId: string): Promise<SeriesDetail> {
 // ---------------------------------------------------------------------------
 // Writes
 // ---------------------------------------------------------------------------
+
+export type AttentionSeries = Pick<
+  Series,
+  'id' | 'title_display' | 'health_problems' | 'completeness' | 'health_misses'
+>;
+
+/**
+ * Every series in the catalogue with something the catalog sweep couldn't fix, followed or
+ * not: the owner's review list (admins). Nobody is alerted about these.
+ */
+export async function loadCatalogAttention(): Promise<AttentionSeries[]> {
+  const out: AttentionSeries[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .from('series')
+      .select('id, title_display, health_problems, completeness, health_misses')
+      .neq('health_problems', '{}')
+      .order('id')
+      .range(from, from + 999);
+    if (error) throw new Error(error.message);
+    out.push(...((data ?? []) as AttentionSeries[]));
+    if ((data ?? []).length < 1000) return out;
+  }
+}
+
+export type UnmatchedEnglish = {
+  mu_id: number;
+  title: string;
+  type: string;
+  year: number | null;
+  match_note: string | null;
+  /** Added from MangaUpdates instead (or already in the catalogue under another name). */
+  series_id: string | null;
+  add_note: string | null;
+};
+
+/**
+ * Series printed in English (MangaUpdates' English list) that the catalog job couldn't match
+ * to an AniList entry: added from MangaUpdates instead, or not (no English books found), for
+ * an admin to look over (a duplicate under another name, a wrong book). Empty before the
+ * English list's migration, and for everyone else.
+ */
+export async function loadUnmatchedEnglish(): Promise<{ total: number; rows: UnmatchedEnglish[] }> {
+  const { data, count, error } = await supabase
+    .from('english_index')
+    .select('mu_id, title, type, year, match_note, series_id, add_note', { count: 'exact' })
+    .eq('print', true)
+    .not('matched_at', 'is', null)
+    .is('anilist_id', null)
+    .order('title')
+    .limit(100);
+  if (error) return { total: 0, rows: [] };
+  return { total: count ?? 0, rows: (data ?? []) as UnmatchedEnglish[] };
+}
+
+export type PossibleDuplicate = { series_a: string; title_a: string; series_b: string; title_b: string; shared: number };
+
+/** Pairs of series that list the same book (ISBN): a duplicate, or books in the wrong series. Admins only. */
+export async function loadPossibleDuplicates(): Promise<PossibleDuplicate[]> {
+  const { data, error } = await supabase.rpc('possible_duplicates');
+  return error ? [] : ((data ?? []) as PossibleDuplicate[]);
+}
 
 /** Whether the signed-in person is an admin (public.user_roles), who may change any series. */
 export async function isAdmin(): Promise<boolean> {

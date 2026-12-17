@@ -14,6 +14,30 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"english list"**: the catalogue now aims at every series printed in English, not only
+  AniList's 10,000 most popular. The 10-minute catalog run walks MangaUpdates' list of series
+  licensed in English (manga, manhwa and manhua; no adult titles), reads each one's English
+  publishers and keeps only those with a printed edition, then matches it to its AniList entry
+  and queues it; the run adds those first, most popular first, 4 series a run (was 2), and
+  checks 30 cover links a run (was 15). A title no AniList entry fits for sure is added
+  straight from MangaUpdates (its names and genres, one a run) and looked up by name like any
+  other, kept only if English books turn up, and not added again if the catalogue already has
+  it under one of its names. These are listed for admins at the bottom of **Needs attention >
+  Whole catalogue**, with a link to MangaUpdates, to check for duplicates.
+  New for admins there too: **Possible duplicates**, every pair of series that lists the same
+  book (ISBN), which finds a series added twice under different names, or a spin-off that took
+  its parent's books (Fairy Tail: City Hero lists 63 of Fairy Tail's).
+  The list is walked again weekly for new licenses.
+
+- **"catalogue attention"**: Needs attention now covers every series in the catalogue, not
+  only followed ones. The 10-minute catalog lane scores each series it adds, and when nothing is
+  overdue for a fresh lookup it checks the unfollowed series that most needs it, on the same
+  schedule as followed ones (daily while something is missing, weekly once it "needs a
+  person"). Admins see a **Whole catalogue / My series** switch at the top of Needs attention;
+  series nobody in your library follows say "not in your library". Nobody is alerted or emailed
+  about these. A checked cover link now counts as a cover, so unfollowed series (which keep
+  links, not copies) aren't flagged "No cover found" for books that do show a cover.
+
 - **"isbn neighbours"**: books the catalogues file under a plain name are now found by the
   ISBNs of the books around them. Publishers number a run of books in order, so when One Piece
   3-in-1 no. 9 is missing between no. 8 (978-1-4215-5501-0) and no. 10 (978-1-4215-5504-1), the

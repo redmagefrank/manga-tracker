@@ -15,6 +15,8 @@ export type HealthVolume = {
   cover_checked_at: string | null;
   /** A cover link from a catalogue, when one was found (cover_path is the stored copy). */
   cover_url?: string | null;
+  /** A cover link the server checked works (series nobody follows have no stored copy). */
+  cover_link?: string | null;
   /** Collected editions: the single volumes inside. */
   covers_from?: number | null;
   covers_to?: number | null;
@@ -102,7 +104,7 @@ export function healthProblems({ volumes, englishVolumes, today }: HealthInput):
     out.push(`ISBN from a different publisher than the volumes around it, for ${volumeList(oddPublisher)}`);
   // Released books the cover search has looked at and found nothing for.
   const noCover = volumes
-    .filter((v) => v.isbn && !v.cover_path && v.cover_checked_at && (!v.release_date || v.release_date <= today))
+    .filter((v) => v.isbn && !v.cover_path && !v.cover_link && v.cover_checked_at && (!v.release_date || v.release_date <= today))
     .map((v) => v.number)
     .sort((a, b) => a - b);
   if (noCover.length) out.push(`No cover found for ${volumeList(noCover)}`);
@@ -186,7 +188,7 @@ export function completeness(volumes: HealthVolume[], today: string): Completene
   const expected = wanted.length + missingOmnibus;
   if (!expected) return { score: 0, expected: 0, books: 0, covers: 0 };
   const books = wanted.filter(isBook).length;
-  const covers = wanted.filter((v) => isBook(v) && (v.cover_path || v.cover_url)).length;
+  const covers = wanted.filter((v) => isBook(v) && (v.cover_path || v.cover_link || v.cover_url)).length;
   return { score: Math.floor((50 * (books + covers)) / expected), expected, books, covers };
 }
 
