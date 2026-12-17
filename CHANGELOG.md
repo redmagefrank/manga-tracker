@@ -9,6 +9,8 @@ version line (☰ menu) shows once that change has reached your phone.
   when the subtitle is the same, so Alice in the Country of Hearts: My Fanatic Rabbit (AniList:
   "...of the Heart") finds its Yen Press volumes and English covers. Tap Refresh volumes on a
   series that showed none.
+  When a volume is listed under two ISBNs (often the print book and its ebook), the one
+  Penguin Random House has a cover for is kept. Google Books' ebook editions are skipped.
 
 - **"subtitle names"**: search finds a series whose main name AniList writes differently from
   the English books when the subtitle is the same. Alice in the Country of Hearts: My Fanatic

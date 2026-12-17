@@ -468,3 +468,50 @@ test('reported: volume lookup takes the books\' spelling of the main name (My Fa
   // No subtitle: nothing to compare.
   assert.deepEqual(subtitleTwins(listings, ['Alice in the Country of Hearts']), []);
 });
+
+// Ebook ISBNs (Dec 17): Open Library listed My Fanatic Rabbit 1 under its ebook ISBN too
+// (9780316244336, "Orbit"), which Penguin Random House has no cover for. When a volume has
+// another ISBN to choose from and only that one has a PRH cover, the other one is taken.
+test('reported: the lookup prefers the ISBN with a print cover over a likely ebook (Dec 2026)', async () => {
+  const { findEnglishVolumes } = await import('../supabase/functions/_shared/volume-lookup.ts');
+  const realFetch = globalThis.fetch;
+  // A 400x600 "cover" and PRH's 297x449 stand-in, as JPEG headers.
+  const jpeg = (w: number, h: number) =>
+    new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3, ...new Array(40).fill(0)]);
+  const printCovers = new Set(['9780316229203', '9780316234924']);
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'images.penguinrandomhouse.com') {
+      const isbn = url.pathname.split('/').pop()!;
+      return new Response(printCovers.has(isbn) ? jpeg(400, 600) : jpeg(297, 449));
+    }
+    if (url.hostname === 'openlibrary.org')
+      return Response.json({
+        docs: [
+          { title: 'Fanatic Rabbit, Vol. 1', isbn: ['9780316244336'], language: ['eng'] },
+          { title: 'Fanatic Rabbit, Vol. 1', isbn: ['9780316229203'], language: ['eng'] },
+          { title: 'Fanatic Rabbit, Vol. 2', isbn: ['9780316234924'], language: ['eng'] },
+          // A new book with one ISBN and no PRH picture yet keeps it.
+          { title: 'Fanatic Rabbit, Vol. 3', isbn: ['9780316999999'], language: ['eng'] },
+        ],
+      });
+    return Response.json({});
+  }) as typeof fetch;
+  try {
+    const series = { title_english: 'Fanatic Rabbit', title_display: 'Fanatic Rabbit', title_romaji: null, publisher_en: 'Yen Press' };
+    const isbns = async (printCheck?: boolean) =>
+      (await findEnglishVolumes(series as never, [], { google: false, printCheck })).volumes.map((v) => [v.number, v.isbn]);
+    assert.deepEqual(await isbns(false), [
+      [1, '9780316244336'],
+      [2, '9780316234924'],
+      [3, '9780316999999'],
+    ]);
+    assert.deepEqual(await isbns(), [
+      [1, '9780316229203'],
+      [2, '9780316234924'],
+      [3, '9780316999999'],
+    ]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
