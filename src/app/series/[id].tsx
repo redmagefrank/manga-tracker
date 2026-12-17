@@ -204,7 +204,8 @@ export default function SeriesScreen() {
               : (range ?? name),
         sublabel: collected && !(cv.unit && cv.edition === 'omnibus') && range ? name : null,
         coverKind: cv.unit && cv.edition === 'omnibus' ? 'Vol.' : undefined,
-        state: cv.state,
+        // Not in your library: nothing is missing, every volume is just listed.
+        state: !follow && (cv.state === 'missing' || cv.state === 'missing-gap') ? 'optional' : cv.state,
         viaOmnibus: cv.viaOmnibus,
         omnibusLabel: cv.omnibusLabel,
         read: cv.read,
@@ -229,7 +230,7 @@ export default function SeriesScreen() {
       grid: views.filter((v) => v.unit),
       editionGrids: editions.map((edition) => ({ edition, volumes: others.filter((v) => v.edition === edition) })),
     };
-  }, [detail, today]);
+  }, [detail, follow, today]);
 
   if (!detail) {
     return (
@@ -412,98 +413,105 @@ export default function SeriesScreen() {
               onReadUpTo={readUpTo}
             />
           ) : null}
+        </>
+      )}
 
-          {/* Physical collection */}
-          <Card>
-            <Label>Physical collection</Label>
+      {/* Physical collection */}
+      <Card>
+        <Label>Physical collection</Label>
+        <>
+          {follow ? (
+            <T weight="600">{totalsLine(totals)}</T>
+          ) : (
+            <T size={13} secondary>
+              Every English volume found for this series. Add it to your library to mark what you own.
+            </T>
+          )}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flexWrap: 'wrap' }}>
+            <T size={12} secondary style={{ flexShrink: 1 }}>
+              {busy === 'sync'
+                ? 'Refreshing…'
+                : series.volumes_sync_note
+                  ? series.volumes_sync_note
+                  : series.volumes_synced_at
+                    ? `Last refreshed ${formatDate(series.volumes_synced_at.slice(0, 10))}`
+                    : 'Not refreshed yet'}
+            </T>
+            <Button small kind="secondary" label="Refresh volumes" onPress={() => sync(false)} busy={busy === 'sync'} />
+            <Button small kind="secondary" label="Report a problem" onPress={report} />
+          </View>
+          {series.health_problems?.length ? (
+            <View style={{ gap: 2 }}>
+              <T size={12} weight="600" color={theme.gap}>
+                Needs attention (the weekly check retried and couldn&apos;t fix this):
+              </T>
+              {series.health_problems.map((p) => (
+                <T key={p} size={12} color={theme.gap}>
+                  • {p}
+                </T>
+              ))}
+            </View>
+          ) : null}
+          {syncMessage && busy !== 'sync' ? (
+            <T size={12} secondary>
+              {syncMessage}
+            </T>
+          ) : null}
+          {series.anilist_id === null && admin ? (
+            <LookupSettings
+              seriesId={series.id}
+              publisher={series.publisher_en}
+              onSaved={async () => {
+                syncAfterReload.current = true;
+                await reload();
+              }}
+            />
+          ) : null}
+          <GridLegend />
+          {grid.length ? (
             <>
-              <T weight="600">{totalsLine(totals)}</T>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flexWrap: 'wrap' }}>
-                <T size={12} secondary style={{ flexShrink: 1 }}>
-                  {busy === 'sync'
-                    ? 'Refreshing…'
-                    : series.volumes_sync_note
-                      ? series.volumes_sync_note
-                      : series.volumes_synced_at
-                        ? `Last refreshed ${formatDate(series.volumes_synced_at.slice(0, 10))}`
-                        : 'Not refreshed yet'}
-                </T>
-                <Button
-                  small
-                  kind="secondary"
-                  label="Refresh volumes"
-                  onPress={() => sync(false)}
-                  busy={busy === 'sync'}
-                />
-                <Button small kind="secondary" label="Report a problem" onPress={report} />
-              </View>
-              {series.health_problems?.length ? (
-                <View style={{ gap: 2 }}>
-                  <T size={12} weight="600" color={theme.gap}>
-                    Needs attention (the weekly check retried and couldn&apos;t fix this):
+              <T size={13} secondary>
+                {follow
+                  ? 'Tap a cover to add it to or remove it from your collection (upcoming ones toggle Preordered). Press and hold to see it larger, or to report a wrong cover.'
+                  : 'Press and hold a cover to see it larger, or to report a wrong cover.'}
+              </T>
+              <VolumeGrid
+                volumes={grid}
+                onPressCover={(v) => (follow ? flip(v.id, v.state === 'upcoming' ? 'preordered' : 'owned') : undefined)}
+                onToggleRead={(v) => (follow ? flip(v.id, 'read') : undefined)}
+                onFixCover={(v, reasons) => setFixing(fixTarget(v, reasons))}
+              />
+              {editionGrids.map(({ edition, volumes }) => (
+                <View key={edition} style={{ gap: Spacing.two }}>
+                  <T weight="600" style={{ marginTop: Spacing.two }}>
+                    {EDITION_TITLE[edition] ?? editionLabel(edition) ?? 'Other editions'}
                   </T>
-                  {series.health_problems.map((p) => (
-                    <T key={p} size={12} color={theme.gap}>
-                      • {p}
-                    </T>
-                  ))}
-                </View>
-              ) : null}
-              {syncMessage && busy !== 'sync' ? (
-                <T size={12} secondary>
-                  {syncMessage}
-                </T>
-              ) : null}
-              {series.anilist_id === null && admin ? (
-                <LookupSettings
-                  seriesId={series.id}
-                  publisher={series.publisher_en}
-                  onSaved={async () => {
-                    syncAfterReload.current = true;
-                    await reload();
-                  }}
-                />
-              ) : null}
-              <GridLegend />
-              {grid.length ? (
-                <>
                   <T size={13} secondary>
-                    Tap a cover to add it to or remove it from your collection (upcoming ones toggle Preordered). Press
-                    and hold to see it larger, or to report a wrong cover.
+                    {edition === 'special'
+                      ? 'One-off printings, like anniversary editions. Owning one counts that volume as owned.'
+                      : 'Owning one counts the volumes inside it as owned.'}
                   </T>
                   <VolumeGrid
-                    volumes={grid}
-                    onPressCover={(v) => flip(v.id, v.state === 'upcoming' ? 'preordered' : 'owned')}
-                    onToggleRead={(v) => flip(v.id, 'read')}
+                    volumes={volumes}
+                    onPressCover={(v) =>
+                      follow ? flip(v.id, v.state === 'upcoming' ? 'preordered' : 'owned') : undefined
+                    }
+                    onToggleRead={(v) => (follow ? flip(v.id, 'read') : undefined)}
                     onFixCover={(v, reasons) => setFixing(fixTarget(v, reasons))}
                   />
-                  {editionGrids.map(({ edition, volumes }) => (
-                    <View key={edition} style={{ gap: Spacing.two }}>
-                      <T weight="600" style={{ marginTop: Spacing.two }}>
-                        {EDITION_TITLE[edition] ?? editionLabel(edition) ?? 'Other editions'}
-                      </T>
-                      <T size={13} secondary>
-                        {edition === 'special'
-                          ? 'One-off printings, like anniversary editions. Owning one counts that volume as owned.'
-                          : 'Owning one counts the volumes inside it as owned.'}
-                      </T>
-                      <VolumeGrid
-                        volumes={volumes}
-                        onPressCover={(v) => flip(v.id, v.state === 'upcoming' ? 'preordered' : 'owned')}
-                        onToggleRead={(v) => flip(v.id, 'read')}
-                        onFixCover={(v, reasons) => setFixing(fixTarget(v, reasons))}
-                      />
-                    </View>
-                  ))}
-                </>
-              ) : (
-                <T secondary>
-                  {busy === 'sync' ? 'Loading volumes…' : 'No English volumes found yet. Try Refresh volumes.'}
-                </T>
-              )}
+                </View>
+              ))}
             </>
-          </Card>
+          ) : (
+            <T secondary>
+              {busy === 'sync' ? 'Loading volumes…' : 'No English volumes found yet. Try Refresh volumes.'}
+            </T>
+          )}
+        </>
+      </Card>
 
+      {follow ? (
+        <>
           <Button
             kind="danger"
             label={follow.wishlist ? 'Remove from my wishlist' : 'Remove from my library'}
@@ -516,7 +524,7 @@ export default function SeriesScreen() {
             }
           />
         </>
-      )}
+      ) : null}
       <CoverFix key={fixing?.volumeId ?? 'closed'} target={fixing} onClose={() => setFixing(null)} />
     </Screen>
   );
