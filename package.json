@@ -50,7 +50,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test": "node --experimental-strip-types --no-warnings --test tests/lib.test.ts tests/series-cases.test.ts tests/reported-books.test.ts",
+    "test": "node --experimental-strip-types --no-warnings --test tests/lib.test.ts tests/series-cases.test.ts tests/reported-books.test.ts tests/first-volume.test.ts",
     "typecheck": "tsc --noEmit",
     "phone": "expo start"
   },

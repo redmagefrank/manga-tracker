@@ -14,6 +14,8 @@ export type MangaUpdatesInfo = {
   englishVolumes: number | null;
   /** An English edition is marked complete ("12 Volumes (Complete)"). */
   englishComplete?: boolean;
+  /** Publishers of its printed English editions ("VIZ Media", "Yen Press"). */
+  englishPublishers?: string[];
   failed?: boolean;
 };
 
@@ -49,6 +51,13 @@ export function englishComplete(detail: Detail): boolean {
   );
 }
 
+export function englishPublishers(detail: Detail): string[] {
+  return (detail.publishers ?? [])
+    .filter((p) => /english/i.test(p.type ?? '') && p.publisher_name)
+    .filter((p) => !DIGITAL_ONLY.test(`${p.publisher_name ?? ''} ${p.notes ?? ''}`))
+    .map((p) => p.publisher_name!.trim());
+}
+
 export async function mangaUpdatesInfo(names: string[]): Promise<MangaUpdatesInfo> {
   const wanted = wantedKeys(names);
   try {
@@ -79,6 +88,7 @@ export async function mangaUpdatesInfo(names: string[]): Promise<MangaUpdatesInf
         names: [...new Set(other)].slice(0, 6),
         englishVolumes: englishVolumes(detail),
         englishComplete: englishComplete(detail),
+        englishPublishers: englishPublishers(detail),
       };
     }
     return { names: [], englishVolumes: null };

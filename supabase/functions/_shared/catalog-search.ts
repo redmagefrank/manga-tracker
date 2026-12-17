@@ -275,7 +275,10 @@ async function openLibraryFirstVolume(query: string, names: string[]): Promise<s
 /** Thrown when Google Books says its daily limit is used up, so the caller can stop asking. */
 export class GoogleBooksLimit extends Error {}
 
-async function googleFirstVolume(name: string, key: string): Promise<string | null> {
+/** "VIZ Media LLC" and "Viz Media" are one publisher: the first word of the name decides. */
+const publisherWord = (p: string) => p.toLowerCase().match(/[a-z0-9]+/)?.[0] ?? '';
+
+async function googleFirstVolume(name: string, key: string, publishers: string[] = []): Promise<string | null> {
   const params = new URLSearchParams({
     q: `intitle:"${name.replace(/"/g, '')}" vol 1`,
     printType: 'books',
@@ -288,10 +291,18 @@ async function googleFirstVolume(name: string, key: string): Promise<string | nu
   if (!res?.ok) return null;
   const json = await res.json().catch(() => null);
   type Item = {
-    volumeInfo?: { title?: string; subtitle?: string; industryIdentifiers?: { type: string; identifier: string }[] };
+    volumeInfo?: {
+      title?: string;
+      subtitle?: string;
+      publisher?: string;
+      industryIdentifiers?: { type: string; identifier: string }[];
+    };
   };
+  const known = new Set(publishers.map(publisherWord).filter(Boolean));
   const listings = ((json?.items ?? []) as Item[]).flatMap((it) => {
     const v = it.volumeInfo;
+    // The English publisher is known (MangaUpdates): a book from another one is another edition.
+    if (known.size && v?.publisher && !known.has(publisherWord(v.publisher))) return [];
     const isbn13 = v?.industryIdentifiers?.find((x) => x.type === 'ISBN_13')?.identifier;
     if (!v?.title || !isbn13) return [];
     // "Naruto" + "Vol. 1" come apart in Google's answer: put them back together.
@@ -307,8 +318,11 @@ async function googleFirstVolume(name: string, key: string): Promise<string | nu
  */
 export async function firstVolumeIsbn(
   titles: string | (string | null | undefined)[],
-  /** `onGoogle` is called once when Google Books is asked (Open Library found nothing). */
-  opts: { googleKey?: string; onGoogle?: () => void } = {},
+  /**
+   * `onGoogle` is called once when Google Books is asked (Open Library found nothing).
+   * `publishers`: the English publishers, when known; Google Books answers from others are skipped.
+   */
+  opts: { googleKey?: string; onGoogle?: () => void; publishers?: string[]; googleOnly?: boolean } = {},
 ): Promise<string | null> {
   const names = [
     ...new Map(
@@ -317,7 +331,7 @@ export async function firstVolumeIsbn(
         .map((t) => [matchKey(t), t.trim()] as const),
     ).values(),
   ].slice(0, 3);
-  for (const name of names) {
+  for (const name of opts.googleOnly ? [] : names) {
     const isbn =
       (await openLibraryFirstVolume(`${name} vol 1`, names)) ??
       (await openLibraryFirstVolume(`${name} volume 1`, names));
@@ -326,7 +340,7 @@ export async function firstVolumeIsbn(
   if (opts.googleKey && names.length) {
     opts.onGoogle?.();
     for (const name of names) {
-      const isbn = await googleFirstVolume(name, opts.googleKey);
+      const isbn = await googleFirstVolume(name, opts.googleKey, opts.publishers);
       if (isbn) return isbn;
     }
   }
