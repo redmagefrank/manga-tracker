@@ -17,8 +17,9 @@ const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /**
- * Who gets bug reports: BUG_REPORTS_TO if set, else ALERTS_TO, else the account that signed
- * up first (the person who set the app up).
+ * Who gets bug reports: BUG_REPORTS_TO if set, else ALERTS_TO (the older setting that held
+ * the owner's address), else the account that signed up first (the person who set the app up).
+ * Only bug reports use these: new-volume alerts always go to each person's own email.
  */
 async function ownerEmail(db: Client): Promise<string> {
   const set = env('BUG_REPORTS_TO') || env('ALERTS_TO');

@@ -75,7 +75,8 @@ if ($secret) {
   Ok 'made a new alert secret (you never need to type it)'
 }
 
-$email = (Read-Host '   Email address for alerts (your Resend sign-up address)').Trim()
+# Bug reports come to this address. Alerts always go to each person's own sign-in email.
+$email = (Read-Host '   Your email address, for bug reports from the app').Trim()
 if ($email -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') { Fail "'$email' doesn't look like an email address." }
 
 $keyBox = Read-Host '   Resend API key, starts with re_ (paste it; it stays hidden; Enter keeps the saved one)' -AsSecureString
@@ -83,7 +84,7 @@ $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($keyBox)
 $resendKey = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr).Trim()
 [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
 
-$secrets = @("ALERTS_SECRET=$secret", "ALERTS_TO=$email")
+$secrets = @("ALERTS_SECRET=$secret", "BUG_REPORTS_TO=$email")
 if ($resendKey) {
   if (-not $resendKey.StartsWith('re_')) { Fail "that Resend key doesn't start with re_." }
   $secrets += "RESEND_API_KEY=$resendKey"
