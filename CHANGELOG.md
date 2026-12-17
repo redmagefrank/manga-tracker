@@ -15,6 +15,9 @@ version line (☰ menu) shows once that change has reached your phone.
   other, kept only if English books turn up, and not added again if the catalogue already has
   it under one of its names. These are listed for admins at the bottom of **Needs attention >
   Whole catalogue**, with a link to MangaUpdates, to check for duplicates.
+  New for admins there too: **Possible duplicates**, every pair of series that lists the same
+  book (ISBN), which finds a series added twice under different names, or a spin-off that took
+  its parent's books (Fairy Tail: City Hero lists 63 of Fairy Tail's).
   The list is walked again weekly for new licenses.
 
 - **"catalogue attention"**: Needs attention now covers every series in the catalogue, not

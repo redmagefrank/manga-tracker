@@ -54,3 +54,24 @@ insert into public.english_index_state (id) values (1) on conflict do nothing;
 alter table public.title_index add column if not exists english_print boolean;
 create index if not exists title_index_english_due
   on public.title_index (catalog_checked_at nulls first, english_print desc nulls last, popularity desc);
+
+-- Possible duplicates, for admins (Needs attention > Whole catalogue): two series that list the
+-- same book (ISBN). One book belongs to one series, so this finds a series added twice under
+-- different names, and a spin-off that took its parent's books, whatever the names say.
+create index if not exists volumes_isbn on public.volumes (isbn) where isbn is not null;
+
+create or replace function public.possible_duplicates()
+returns table (series_a uuid, title_a text, series_b uuid, title_b text, shared integer)
+language sql stable security definer set search_path = public as $$
+  select a.series_id, sa.title_display, b.series_id, sb.title_display, count(distinct a.isbn)::integer
+  from volumes a
+  join volumes b on b.isbn = a.isbn and a.series_id < b.series_id
+  join series sa on sa.id = a.series_id
+  join series sb on sb.id = b.series_id
+  where a.isbn is not null and public.is_admin()
+  group by 1, 2, 3, 4
+  order by 5 desc, 2
+  limit 200
+$$;
+revoke all on function public.possible_duplicates() from public, anon;
+grant execute on function public.possible_duplicates() to authenticated;

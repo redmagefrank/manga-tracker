@@ -576,6 +576,14 @@ export async function loadUnmatchedEnglish(): Promise<{ total: number; rows: Unm
   return { total: count ?? 0, rows: (data ?? []) as UnmatchedEnglish[] };
 }
 
+export type PossibleDuplicate = { series_a: string; title_a: string; series_b: string; title_b: string; shared: number };
+
+/** Pairs of series that list the same book (ISBN): a duplicate, or books in the wrong series. Admins only. */
+export async function loadPossibleDuplicates(): Promise<PossibleDuplicate[]> {
+  const { data, error } = await supabase.rpc('possible_duplicates');
+  return error ? [] : ((data ?? []) as PossibleDuplicate[]);
+}
+
 /** Whether the signed-in person is an admin (public.user_roles), who may change any series. */
 export async function isAdmin(): Promise<boolean> {
   const { data } = await supabase.rpc('is_admin');

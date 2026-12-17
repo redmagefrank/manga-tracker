@@ -8,7 +8,15 @@ import { Card, Chip, ErrorText, Screen, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ExternalLink } from '@/components/external-link';
-import { isAdmin, loadCatalogAttention, loadUnmatchedEnglish, type AttentionSeries, type UnmatchedEnglish } from '@/lib/data';
+import {
+  isAdmin,
+  loadCatalogAttention,
+  loadPossibleDuplicates,
+  loadUnmatchedEnglish,
+  type AttentionSeries,
+  type PossibleDuplicate,
+  type UnmatchedEnglish,
+} from '@/lib/data';
 import { useLibrary } from '@/lib/use-library';
 
 /**
@@ -24,6 +32,7 @@ export default function Attention() {
   const [catalog, setCatalog] = useState<AttentionSeries[] | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [scope, setScope] = useState<'all' | 'mine'>('all');
+  const [duplicates, setDuplicates] = useState<PossibleDuplicate[]>([]);
   const [unmatched, setUnmatched] = useState<{ total: number; rows: UnmatchedEnglish[] }>({ total: 0, rows: [] });
   useEffect(() => {
     void isAdmin().then((yes) => {
@@ -33,6 +42,7 @@ export default function Attention() {
           .then(setCatalog)
           .catch((e) => setCatalogError(e instanceof Error ? e.message : String(e)));
       if (yes) void loadUnmatchedEnglish().then(setUnmatched);
+      if (yes) void loadPossibleDuplicates().then(setDuplicates);
     });
   }, []);
 
@@ -105,6 +115,36 @@ export default function Attention() {
           </Pressable>
         </Link>
       ))}
+      {showAll && duplicates.length ? (
+        <>
+          <T weight="600" style={{ marginTop: Spacing.three }}>
+            Possible duplicates ({duplicates.length})
+          </T>
+          <T secondary>
+            These pairs of series list the same books (ISBNs). One book belongs to one series, so either a series
+            is in the catalogue twice under different names, or one took the other&apos;s books.
+          </T>
+          {duplicates.map((d) => (
+            <Card key={`${d.series_a}-${d.series_b}`}>
+              <T size={13} secondary>
+                {d.shared} {d.shared === 1 ? 'book' : 'books'} in both
+              </T>
+              {[
+                [d.series_a, d.title_a],
+                [d.series_b, d.title_b],
+              ].map(([id, title]) => (
+                <Link key={id} href={{ pathname: '/series/[id]', params: { id } }} asChild>
+                  <Pressable>
+                    <T weight="600" color={theme.accent}>
+                      {title}
+                    </T>
+                  </Pressable>
+                </Link>
+              ))}
+            </Card>
+          ))}
+        </>
+      ) : null}
       {showAll && unmatched.total ? (
         <>
           <T weight="600" style={{ marginTop: Spacing.three }}>
