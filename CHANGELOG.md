@@ -14,6 +14,14 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"city hero"**: a spin-off whose English name is its parent's name plus a subtitle no longer
+  takes the parent's volumes. Fairy Tail: City Hero had all 63 Fairy Tail volumes (and Tail of
+  the Moon: The Other Hanzo(u) all of Tail of the Moon's) because the Wikipedia lookup took
+  "List of Fairy Tail chapters" as its list. A shorter list name now stands for a series only
+  when the subtitle was added for the English edition (Frieren: Beyond Journey's End is still
+  "List of Frieren chapters"), not when it's part of the series' own name ("FAIRY TAIL CITY
+  HERO"). Their wrong books are removed and both are looked up again: City Hero gets its 4.
+
 - **"volumes for all"**: a series page shows every English volume and edition found, even for a
   series that isn't in your library, so you can look a series over (or check two possible
   duplicates) before adding it. Covers can't be marked owned until it's added; press and hold
