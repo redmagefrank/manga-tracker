@@ -82,12 +82,16 @@ function today(): string {
 }
 
 async function refresh(db: Client, batch: number, dry: boolean, summary: Summary) {
-  const { data: follows, error } = await db
-    .from('user_series')
-    .select('user_id, series_id, alerts_enabled, alerts_baselined_at, series(*)');
-  if (error) throw new Error(error.message);
   type Row = AlertFollow & { series: Record<string, unknown> & { id: string; volumes_synced_at: string | null } };
-  const allRows = (follows ?? []) as unknown as Row[];
+  // Every follow, a page at a time: past 1,000 a single query would quietly drop the rest.
+  const allRows = await everyRow<Row>((from, to) =>
+    db
+      .from('user_series')
+      .select('user_id, series_id, alerts_enabled, alerts_baselined_at, series(*)')
+      .order('user_id')
+      .order('series_id')
+      .range(from, to),
+  );
   // Every followed series is kept up to date (ISBNs and covers too); alerts only where they're on.
   const rows = allRows.filter((r) => r.alerts_enabled);
   summary.followed = allRows.length;
@@ -190,14 +194,19 @@ async function seriesWithSingles(db: Client, seriesIds: string[]): Promise<Set<s
 }
 
 async function send(db: Client, dry: boolean, summary: Summary) {
-  const { data: pending, error } = await db
-    .from('volume_alerts')
-    .select(
-      'user_id, volume_id, kind, volumes(number, edition, release_date, date_approximate, covers_from, covers_to, series_id, series(title_display))',
-    )
-    .eq('notify', true)
-    .is('sent_at', null);
-  if (error) throw new Error(error.message);
+  const pending = await everyRow<unknown>((from, to) =>
+    db
+      .from('volume_alerts')
+      .select(
+        'user_id, volume_id, kind, volumes(number, edition, release_date, date_approximate, covers_from, covers_to, series_id, series(title_display))',
+      )
+      .eq('notify', true)
+      .is('sent_at', null)
+      .order('user_id')
+      .order('volume_id')
+      .order('kind')
+      .range(from, to),
+  );
   type Pending = {
     user_id: string;
     volume_id: string;
@@ -447,7 +456,9 @@ const maskEmail = (e: string | undefined) => (e ? e.replace(/^(.).*@/, '$1…@')
 async function accounts(db: Client, summary: Summary) {
   const users = await allUsers(db);
   const { data: tokens } = await db.from('push_tokens').select('user_id');
-  const { data: follows } = await db.from('user_series').select('user_id').eq('alerts_enabled', true);
+  const follows = await everyRow<{ user_id: string }>((from, to) =>
+    db.from('user_series').select('user_id').eq('alerts_enabled', true).order('user_id').order('series_id').range(from, to),
+  );
   const count = (rows: { user_id: string }[] | null, id: string) => (rows ?? []).filter((r) => r.user_id === id).length;
   summary.accounts = users.map((u) => ({
     email: maskEmail(u.email),
@@ -562,8 +573,9 @@ async function test(db: Client, email: string, summary: Summary) {
  * (and so stays due) isn't picked again in the same run; the caller passes back `next`.
  */
 async function resync(db: Client, batch: number, before: string, after: string, summary: Summary) {
-  const { data: follows, error } = await db.from('user_series').select('series_id, series(*)');
-  if (error) throw new Error(error.message);
+  const follows = await everyRow<unknown>((from, to) =>
+    db.from('user_series').select('series_id, series(*)').order('user_id').order('series_id').range(from, to),
+  );
   type S = Record<string, unknown> & { id: string; title_display: string; volumes_synced_at: string | null };
   const all = [
     ...new Map(((follows ?? []) as unknown as { series: S }[]).map((f) => [f.series.id, f.series])).values(),
@@ -619,8 +631,9 @@ const HEALTH_BATCH = 2; // series looked over per hourly run (a retry is a full 
  * Missing covers are retried by the cover search every few days on their own.
  */
 async function health(db: Client, dry: boolean, summary: Summary) {
-  const { data: follows, error } = await db.from('user_series').select('series(*)');
-  if (error) throw new Error(error.message);
+  const follows = await everyRow<unknown>((from, to) =>
+    db.from('user_series').select('series(*)').order('user_id').order('series_id').range(from, to),
+  );
   type S = Record<string, unknown> & {
     id: string;
     title_display: string;
