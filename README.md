@@ -72,7 +72,7 @@ You need: the app already working with your Supabase project (your `.env.local` 
 
 **1. Get a Resend key (the service that sends the email).**
 
-1. Go to [resend.com](https://resend.com) and sign up, free. Use the email address you want alerts at, because Resend's test sender only delivers to the address you signed up with.
+1. Go to [resend.com](https://resend.com) and sign up, free. Until you add your own domain (see *Sending from your own address* below), Resend's test sender only delivers to the address you signed up with, so use the email you sign in to the app with.
 2. In Resend, click **API Keys** on the left, then **Create API Key**. Any name works (for example `manga tracker`); leave the permission as **Full access**. Click **Add**.
 3. Click the copy button next to the key (it starts with `re_`). Keep the page open; Resend shows the full key only once.
 
@@ -87,7 +87,7 @@ You need: the app already working with your Supabase project (your `.env.local` 
 3. Answer what it asks. It works through six numbered steps and prints a green `OK:` line after each:
    - **Signing in to Supabase:** the first time, it downloads the Supabase tool (up to a minute). When it says `Press Enter to open browser`, press Enter, sign in to Supabase there and click to approve. Back in PowerShell you see `You are now logged in` and `OK: signed in`.
    - **Linking:** if it asks for a database password, just press Enter.
-   - **Email address:** type your Resend sign-up address, press Enter.
+   - **Email address:** type your own address, press Enter. Bug reports from the app come here. New-volume alerts always go to each person's own sign-in email.
    - **Resend API key:** paste the key (right-click pastes in PowerShell). Nothing appears while you paste; that's on purpose. Press Enter.
    - **Uploading the alert job:** this takes up to a minute and ends with `Deployed Functions` and `OK: volume-alerts is live`.
 4. At step 6 the script copies some SQL to your clipboard and opens the Supabase **SQL editor** in your browser. There, click in the editor, press **Ctrl+V**, then click **Run** (bottom right). Success is a small results table, or `Success. No rows returned`. If Supabase warns about a "destructive operation", click **Run this query**: it only replaces the rule that lets you read your own alerts.
@@ -116,8 +116,8 @@ It emails you a sample digest marked `[Test]`, listing the newest volume of a fe
 **Changing things later:**
 
 - *Email time:* in the SQL editor, run `select cron.alter_job((select jobid from cron.job where jobname = 'volume-alerts-send'), schedule := '0 12 * * *');` (hours are in UTC).
-- *Email address or Resend key:* run the script again.
-- *Sending from your own address:* verify a domain in Resend, then in Supabase go to **Edge Functions > Secrets** and add `ALERTS_FROM` (for example `Manga Tracker <alerts@yourdomain.com>`).
+- *Bug report address or Resend key:* run the script again.
+- *Sending from your own address (needed before anyone else gets emails):* run `powershell -ExecutionPolicy Bypass -File scripts\setup-email-domain.ps1 -Domain yourdomain.com`. It verifies the domain in Resend, sends sign-in emails and alerts from it, sets where bug reports go, and removes the old `ALERTS_TO` setting.
 - *Turn alerts off for one series:* use the **New volume alerts** switch on its page.
 
 The script's SQL is also saved as `alerts-setup.local.sql` in the project folder. It contains your alert secret, so it's kept out of git.
