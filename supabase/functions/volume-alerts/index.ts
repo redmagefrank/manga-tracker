@@ -737,7 +737,7 @@ async function health(db: Client, dry: boolean, summary: Summary) {
 // Some cover services turn away requests that don't look like a browser.
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-const COVERS_BATCH = 25; // volumes per covers run: picture checks are CPU-heavy (2 s limit a run)
+const COVERS_BATCH = 6; // volumes per covers run (every 10 minutes): picture checks are CPU-heavy (2 s limit a run)
 const SUSPECT_COVER_BYTES = 12000; // re-checked on a recheck run; real covers are usually 20 KB+
 const COVER_RETRY_DAYS = 3; // volumes with no cover anywhere yet (often upcoming ones) are retried
 // Covers saved before Dec 12 are named "<volume id>.jpg" (5 dash groups) and were saved without
@@ -858,22 +858,32 @@ async function findCover(v: { cover_url: string | null; isbn: string | null; sou
         const size = imageSize(bytes);
         if (!size) return null;
         const checks = { width: size.width, height: size.height, bytes: bytes.length };
-        // The cheap checks first; the pixel checks only for pictures that pass them.
+        // The cheap checks here; the pixel checks (CPU-heavy) below, only for the pick.
         if (rejectCover(url, checks)) return null;
-        const pixels = {
-          printedPage: isGoogleCover(url) && printedPage(bytes, size.type),
-          cutOff: await amazonCutOff(url),
-        };
-        if (rejectCover(url, { ...checks, ...pixels })) return null;
-        return { url, data: bytes, bytes: bytes.length, ...size };
+        return { url, data: bytes, bytes: bytes.length, checks, ...size };
       } catch {
         unreachable = true; // timeout or network error
         return null;
       }
     }),
   );
-  const options = found.filter((o) => o !== null);
-  const best = pickBestCover(options, v.source === 'manual' ? v.cover_url : null);
+  // Decoding pictures for the pixel checks costs most of the 2 s of CPU an edge function run
+  // gets, so only the best picture is decoded; if it fails, the next best, and so on. Same
+  // result as checking every picture first (the flat-cover yardstick, Penguin Random House,
+  // never gets pixel checks).
+  let options = found.filter((o) => o !== null);
+  const manual = v.source === 'manual' ? v.cover_url : null;
+  let best = pickBestCover(options, manual);
+  while (best) {
+    const pixels = {
+      printedPage: isGoogleCover(best.url) && printedPage(best.data, best.type),
+      cutOff: await amazonCutOff(best.url),
+    };
+    if (!rejectCover(best.url, { ...best.checks, ...pixels })) break;
+    const rejected = best;
+    options = options.filter((o) => o !== rejected);
+    best = pickBestCover(options, manual);
+  }
   if (!best) return unreachable ? 'retry' : null;
   return { url: best.url, bytes: best.data, type: best.type, width: best.width, height: best.height };
 }
@@ -1474,11 +1484,13 @@ Deno.serve(async (req) => {
     if (mode === 'catalog') await catalogLane(db, dry, summary);
     if (mode === 'cover-index')
       await indexCovers(db, Number(url.searchParams.get('batch') ?? body.batch ?? COVER_INDEX_BATCH), dry, summary);
-    // Cover copies run on their own schedule (mode "covers", hourly at :38): decoding pictures
+    // Cover copies run on their own schedule (mode "covers", every 10 minutes at :08): decoding pictures
     // uses a lot of CPU time, and inside the hourly refresh it pushed the run past the edge
     // function's CPU limit, which stopped the run before covers, cleanup and the rest.
     if (mode === 'all') await cacheCovers(db, 80, dry, summary);
-    if (mode === 'all' || mode === 'cleanup' || mode === 'covers') await cleanupCovers(db, dry, summary);
+    // Cleanup once an hour (the covers run at :08), not on every 10-minute covers run.
+    if (mode === 'all' || mode === 'cleanup' || (mode === 'covers' && new Date().getUTCMinutes() < 10))
+      await cleanupCovers(db, dry, summary);
     if (mode === 'inspect')
       await inspect(
         db,
