@@ -1030,12 +1030,13 @@ export function parseOmnibuses(listings: BookListing[], seriesTitles: string[]):
     const candidates = [l.title, [l.title, l.subtitle].filter(Boolean).join(', ')];
     if (candidates.some(notOmnibus)) continue;
     let parts: OmnibusParts | null = null;
+    // The volumes a book holds are often only in the subtitle ("One Piece (Omnibus Edition),
+    // Vol. 1" / "Includes vols. 1, 2 & 3"), so a reading with a range wins over the title alone.
     for (const c of candidates) {
       const p = omnibusParts(c);
-      if (p && wanted.has(matchKey(p.base))) {
-        parts = p;
-        break;
-      }
+      if (!p || !wanted.has(matchKey(p.base))) continue;
+      if (!parts || (parts.from === null && p.from !== null)) parts = p;
+      if (parts.from !== null) break;
     }
     if (!parts) continue;
     const key = `${parts.line}|${parts.from !== null ? `r${parts.from}-${parts.to}` : `n${parts.number}`}`;

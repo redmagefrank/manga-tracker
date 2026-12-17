@@ -10,6 +10,11 @@ version line (☰ menu) shows once that change has reached your phone.
   free plan's 1 GB. Past it, covers show from the publisher's link as before, and the job's summary
   says the cap is reached.
 
+- **"omnibus ranges"**: an omnibus book whose volumes are only named in its subtitle ("One Piece
+  (Omnibus Edition), Vol. 1: Includes vols. 1, 2 & 3") now gets its range, so the app learns the
+  line's size and looks up each missing book on its own, also as "One Piece Omnibus 5". Tap
+  Refresh volumes on a series with blank omnibus covers.
+
 - **"book names"**: the volume lookup also takes the books' own spelling of a series' main name
   when the subtitle is the same, so Alice in the Country of Hearts: My Fanatic Rabbit (AniList:
   "...of the Heart") finds its Yen Press volumes and English covers. Tap Refresh volumes on a
