@@ -19,6 +19,7 @@ export function volumeCoverSources(v: {
   isbn: string | null;
   cover_path?: string | null;
   cover_checked_at?: string | null;
+  cover_link?: string | null;
 }): string[] {
   // A copy saved under older rules is skipped until the server checks it again.
   const fresh = v.cover_path ? isCurrentSavedCover(v.cover_path) : false;
@@ -30,7 +31,9 @@ export function volumeCoverSources(v: {
   // cover, which only the server can spot. So the app uses Google's picture only until the
   // server has checked the volume: after that, a good one is the saved copy above.
   const checked = Boolean(v.cover_checked_at);
-  return [...saved, ...coverCandidates(v).filter((u) => !(checked && isGoogleCover(u)))];
+  // Then the cover link the server checked (series nobody follows have no saved copy).
+  const link = v.cover_link ? [v.cover_link] : [];
+  return [...new Set([...saved, ...link, ...coverCandidates(v).filter((u) => !(checked && isGoogleCover(u)))])];
 }
 
 /**
@@ -47,6 +50,7 @@ export function seriesCoverSources(
     isbn: string | null;
     cover_path?: string | null;
     cover_checked_at?: string | null;
+    cover_link?: string | null;
     source?: string;
   }[],
 ): string[] {

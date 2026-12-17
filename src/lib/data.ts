@@ -86,15 +86,17 @@ export type Volume = {
   /** The cover copied into Supabase Storage by the alert job (null until it has run). */
   cover_path?: string | null;
   cover_checked_at?: string | null;
+  /** A cover link the server checked works (for volumes whose cover isn't copied). */
+  cover_link?: string | null;
   user_volumes: UserVolume[];
 };
 
 export type LibraryEntry = UserSeries & { series: Series; volumes: Volume[] };
 
 const VOLUME_COLUMNS =
-  'id, series_id, number, edition, isbn, release_date, date_approximate, cover_url, source, first_chapter, last_chapter, covers_from, covers_to, cover_path, cover_checked_at, user_volumes(owned, read, wishlist, preordered)';
+  'id, series_id, number, edition, isbn, release_date, date_approximate, cover_url, source, first_chapter, last_chapter, covers_from, covers_to, cover_path, cover_checked_at, cover_link, user_volumes(owned, read, wishlist, preordered)';
 // Before the cover and omnibus migrations have been run, those columns don't exist yet.
-const VOLUME_COLUMNS_V2 = VOLUME_COLUMNS.replace(', cover_path, cover_checked_at', '');
+const VOLUME_COLUMNS_V2 = VOLUME_COLUMNS.replace(', cover_path, cover_checked_at, cover_link', '');
 const VOLUME_COLUMNS_V1 = VOLUME_COLUMNS_V2.replace(', covers_from, covers_to', '');
 
 /** Loads volumes, still working on a database without the newer columns. */
@@ -292,7 +294,7 @@ export async function addKnownEdition(e: {
 
 /** Finds library series whose names match a typed query, so search can say "already in your library". */
 /** A volume's cover details, enough for its cover sources (see seriesCoverSources). */
-export type CoverVolume = Pick<Volume, 'number' | 'edition' | 'isbn' | 'cover_url' | 'cover_path' | 'cover_checked_at' | 'source'>;
+export type CoverVolume = Pick<Volume, 'number' | 'edition' | 'isbn' | 'cover_url' | 'cover_path' | 'cover_checked_at' | 'cover_link' | 'source'>;
 
 /**
  * Of these AniList ids, the series the app already holds English volumes (with an ISBN) for,
@@ -302,7 +304,7 @@ export async function seriesWithEnglishVolumes(anilistIds: number[]): Promise<Ma
   if (!anilistIds.length) return new Map();
   const { data } = await supabase
     .from('series')
-    .select('anilist_id, volumes!inner(number, edition, isbn, cover_url, cover_path, cover_checked_at, source)')
+    .select('anilist_id, volumes!inner(number, edition, isbn, cover_url, cover_path, cover_checked_at, cover_link, source)')
     .in('anilist_id', anilistIds.slice(0, 200))
     .not('volumes.isbn', 'is', null)
     .order('number', { referencedTable: 'volumes' })

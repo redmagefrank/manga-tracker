@@ -51,6 +51,7 @@ import {
 import { emailPendingBugReports } from '../_shared/bug-report.ts';
 import { GoogleBooksLimit } from '../_shared/catalog-search.ts';
 import { findFirstVolume } from '../_shared/first-volume.ts';
+import { LANE_MEDIA_QUERY, laneSeries, type LaneMedia } from '../_shared/catalog-lane.ts';
 import {
   completeness,
   healthProblems,
@@ -957,14 +958,18 @@ async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Sum
   const retryBefore = new Date(Date.now() - COVER_RETRY_DAYS * 864e5).toISOString();
   const { data, error } = await db
     .from('volumes')
-    .select('id, isbn, cover_url, source, number, edition, release_date, cover_path, series(title_display)')
+    // Only followed series get copies (series nobody follows keep cover links: catalogLinks).
+    .select(
+      'id, isbn, cover_url, source, number, edition, release_date, cover_path, series!inner(title_display, user_series!inner(user_id))',
+    )
     .or(`cover_checked_at.is.null,and(cover_path.is.null,cover_checked_at.lt.${retryBefore}),${OLD_NAME}`)
     .order('cover_checked_at', { ascending: true, nullsFirst: true })
     .limit(limit);
   if (error) {
     // The cover migration hasn't been run yet: skip quietly so refreshes keep working.
     if (/cover_(path|checked_at)/.test(error.message)) return void (summary.covers = 'cover migration not run yet');
-    throw new Error(error.message);
+    // Skipped, not thrown, so the alerts sent after this step still go out.
+    return void (summary.covers = `skipped: ${error.message}`);
   }
   type Vol = {
     id: string;
@@ -1024,7 +1029,11 @@ async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Sum
           continue; // not marked checked: tried again next run
         }
         saved++;
-      } else none++;
+      } else {
+        // The old link stopped working and nothing else was found: drop it.
+        if (v.cover_link) patch.cover_link = null;
+        none++;
+      }
       if (v.cover_path && v.cover_path !== path) await db.storage.from('covers').remove([v.cover_path]);
       await db.from('volumes').update({ cover_path: path, cover_checked_at: new Date().toISOString() }).eq('id', v.id);
     }
@@ -1239,6 +1248,192 @@ async function refreshTitleIndex(db: Client, dry: boolean, summary: Summary, pag
   summary.titles = { pages: fetched, saved, next_page: page };
 }
 
+const LANE_NEW_PER_RUN = 2; // new series per 10-minute run: the top 10,000 in a few weeks
+const LANE_RESYNC_DAYS = 60; // series nobody follows are looked up again this often
+const LANE_RECHECK_DAYS = 60; // titles with no English volumes found are tried again
+const LANE_LINKS_PER_RUN = 15; // volumes of unfollowed series given a checked cover link per run
+const LANE_LINK_RECHECK_DAYS = 30; // and checked again this often, to catch links that broke
+
+/**
+ * Catalog sweep, slow lane (mode "catalog", every 10 minutes): fills the catalogue ahead of
+ * anyone adding a series. Each run:
+ * 1. adds a couple of the most popular titles from the search index that have no series yet,
+ *    and looks up their English volumes (no Google; a title with no English books found is
+ *    removed again and retried in LANE_RECHECK_DAYS),
+ * 2. looks up again one series that hasn't been for LANE_RESYNC_DAYS (series nobody follows;
+ *    followed ones are refreshed every few days by the hourly job),
+ * 3. checks cover links for volumes of series nobody follows: a working cover is found for
+ *    each from its ISBN and its link saved (volumes.cover_link, which the app shows), and looked at again every LANE_LINK_RECHECK_DAYS
+ *    so links that broke are replaced. No cover files are copied for these.
+ * No alerts: nobody follows these series, and alerts only go to followers.
+ */
+async function catalogLane(db: Client, dry: boolean, summary: Summary) {
+  const started = Date.now();
+  const timeLeft = () => Date.now() - started < 100e3;
+  const out: Record<string, unknown> = {};
+  summary.catalog = out;
+
+  // 1. New series from the search index.
+  const retryBefore = new Date(Date.now() - LANE_RECHECK_DAYS * 864e5).toISOString();
+  const { data: index, error: indexErr } = await db
+    .from('title_index')
+    .select('anilist_id')
+    .eq('is_adult', false)
+    .or(`catalog_checked_at.is.null,catalog_checked_at.lt.${retryBefore}`)
+    .order('catalog_checked_at', { ascending: true, nullsFirst: true })
+    .order('popularity', { ascending: false })
+    .limit(20);
+  // Before the migration that adds catalog_checked_at: skip quietly.
+  if (indexErr) return void (summary.catalog = `skipped: ${indexErr.message}`);
+  const ids = ((index ?? []) as { anilist_id: number }[]).map((r) => r.anilist_id);
+  const { data: existing } = ids.length
+    ? await db.from('series').select('anilist_id').in('anilist_id', ids)
+    : { data: [] };
+  const have = new Set(((existing ?? []) as { anilist_id: number }[]).map((r) => r.anilist_id));
+  const markChecked = async (anilistIds: number[]) => {
+    if (!dry && anilistIds.length)
+      await db.from('title_index').update({ catalog_checked_at: new Date().toISOString() }).in('anilist_id', anilistIds);
+  };
+  // Titles already in the catalogue need nothing from the lane.
+  await markChecked(ids.filter((id) => have.has(id)));
+  const wanted = ids.filter((id) => !have.has(id)).slice(0, LANE_NEW_PER_RUN);
+  const added: string[] = [];
+  const noBooks: string[] = [];
+  const failed: string[] = [];
+  if (wanted.length) {
+    const res = await fetch('https://graphql.anilist.co', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ query: LANE_MEDIA_QUERY, variables: { ids: wanted } }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      out.anilist = `unavailable (${res?.status ?? 'no answer'})`;
+    } else {
+      const media = ((await res.json()).data?.Page?.media ?? []) as LaneMedia[];
+      const byId = new Map(media.map((m) => [m.id, m]));
+      for (const id of wanted) {
+        const m = byId.get(id);
+        const entry = m ? laneSeries(m) : null;
+        if (!entry || dry || !timeLeft()) {
+          if (!entry) await markChecked([id]);
+          if (dry && entry) added.push(String(entry.row.title_display));
+          continue;
+        }
+        const name = String(entry.row.title_display);
+        try {
+          const { data: row, error } = await db.from('series').insert(entry.row).select('*').single();
+          if (error || !row) throw new Error(error?.message ?? 'not saved');
+          await db
+            .from('series_titles')
+            .upsert(
+              entry.titles.map((t) => ({ series_id: row.id, ...t })),
+              { onConflict: 'series_id,normalized', ignoreDuplicates: true },
+            );
+          await syncEnglishVolumes(db, row as never, entry.titles.map((t) => t.title), {
+            google: false,
+            mangaUpdates: true,
+          });
+          const { count } = await db
+            .from('volumes')
+            .select('id', { count: 'exact', head: true })
+            .eq('series_id', row.id)
+            .not('isbn', 'is', null);
+          if (count) {
+            added.push(name);
+          } else {
+            // No English books found (most often not published in English): not kept, so the
+            // catalogue holds only series with English volumes. Unless someone followed it
+            // meanwhile.
+            const { count: follows } = await db
+              .from('user_series')
+              .select('series_id', { count: 'exact', head: true })
+              .eq('series_id', row.id);
+            if (!follows) await db.from('series').delete().eq('id', row.id);
+            noBooks.push(name);
+          }
+          await markChecked([id]);
+        } catch (e) {
+          failed.push(`${name}: ${e instanceof Error ? e.message : e}`);
+        }
+      }
+    }
+  }
+  Object.assign(out, { added, noEnglishBooks: noBooks });
+  if (failed.length) out.failed = failed;
+
+  // 2. One series not looked up for a long while.
+  if (timeLeft() && !dry) {
+    const before = new Date(Date.now() - LANE_RESYNC_DAYS * 864e5).toISOString();
+    const { data: stale } = await db
+      .from('series')
+      .select('*')
+      .lt('volumes_synced_at', before)
+      .order('volumes_synced_at', { ascending: true })
+      .limit(1);
+    const s = (stale ?? [])[0] as (Record<string, unknown> & { id: string; title_display: string }) | undefined;
+    if (s) {
+      try {
+        const { data: titles } = await db.from('series_titles').select('title').eq('series_id', s.id);
+        await syncEnglishVolumes(db, s as never, (titles ?? []).map((t: { title: string }) => t.title), {
+          google: false,
+          mangaUpdates: true,
+        });
+        out.resynced = s.title_display;
+      } catch (e) {
+        out.resyncFailed = `${s.title_display}: ${e instanceof Error ? e.message : e}`;
+      }
+    }
+  }
+
+  // 3. Cover links for volumes of series nobody follows.
+  if (timeLeft()) out.links = await catalogLinks(db, dry);
+}
+
+async function catalogLinks(db: Client, dry: boolean) {
+  const recheckBefore = new Date(Date.now() - LANE_LINK_RECHECK_DAYS * 864e5).toISOString();
+  const { data, error } = await db
+    .from('volumes')
+    .select('id, isbn, cover_url, cover_link, source, series(user_series(user_id))')
+    .not('isbn', 'is', null)
+    .is('cover_path', null)
+    .neq('source', 'manual')
+    .or(`cover_checked_at.is.null,cover_checked_at.lt.${recheckBefore}`)
+    .order('cover_checked_at', { ascending: true, nullsFirst: true })
+    .limit(LANE_LINKS_PER_RUN * 4);
+  if (error) return `skipped: ${error.message}`;
+  type Vol = {
+    id: string;
+    isbn: string;
+    cover_url: string | null;
+    cover_link: string | null;
+    source: string;
+    series: { user_series: { user_id: string }[] } | null;
+  };
+  // Followed series' volumes are the hourly cover copy's job.
+  const vols = ((data ?? []) as unknown as Vol[]).filter((v) => !v.series?.user_series?.length).slice(0, LANE_LINKS_PER_RUN);
+  let linked = 0;
+  let replaced = 0;
+  let none = 0;
+  const queue = [...vols];
+  const worker = async () => {
+    for (let v = queue.shift(); v; v = queue.shift()) {
+      const found = await findCover(v);
+      if (found === 'retry' || dry) continue;
+      const patch: Record<string, unknown> = { cover_checked_at: new Date().toISOString() };
+      if (found) {
+        if (found.url !== v.cover_link) {
+          patch.cover_link = found.url;
+          if (v.cover_link) replaced++;
+        }
+        linked++;
+      } else none++;
+      await db.from('volumes').update(patch).eq('id', v.id);
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  return { checked: vols.length, linked, replaced, noCover: none };
+}
+
 Deno.serve(async (req) => {
   if (!env('ALERTS_SECRET') || req.headers.get('x-alerts-secret') !== env('ALERTS_SECRET')) {
     return new Response('Forbidden', { status: 403 });
@@ -1275,6 +1470,7 @@ Deno.serve(async (req) => {
         summary,
         Number(url.searchParams.get('batch') ?? body.batch ?? TITLE_PAGES_PER_RUN),
       );
+    if (mode === 'catalog') await catalogLane(db, dry, summary);
     if (mode === 'cover-index')
       await indexCovers(db, Number(url.searchParams.get('batch') ?? body.batch ?? COVER_INDEX_BATCH), dry, summary);
     if (mode === 'refresh' || mode === 'all') await cacheCovers(db, 80, dry, summary);
