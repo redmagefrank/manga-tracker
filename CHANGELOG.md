@@ -5,6 +5,11 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **Sweep uses Google for hard cases** (no app update needed): every 4 hours, the catalog sweep
+  looks up one series it already missed once with Google Books as well, for volumes and omnibus
+  books Open Library and Wikipedia don't have. That's at most about 300 Google requests a day,
+  leaving room under Google's daily limit for the cover index and searches in the app.
+
 - **"catalog sweep"**: the health check is now a catalog sweep that works toward every followed
   series having all its volumes, omnibus books and covers. It looks at 4 series an hour instead of
   2, as often as each needs: daily while something is missing, weekly while a series is still
