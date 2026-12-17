@@ -33,6 +33,11 @@ jobs:
         run: |
           sudo systemctl start postgresql.service
           PSQL="sudo -u postgres psql" scripts/ci/reported-books.sh
+      # Role rules: regular users and admins, with today's catalog rules and with the stage 4 draft.
+      - name: Role rules
+        run: |
+          PSQL="sudo -u postgres psql" scripts/ci/rbac-check.sh
+          PSQL="sudo -u postgres psql" scripts/ci/rbac-check.sh --stage4
 
   ship:
     needs: check
