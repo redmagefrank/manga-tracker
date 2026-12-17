@@ -5,6 +5,13 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **Hourly job fixed** (no app update needed): the hourly server run had been stopped every hour
+  by Supabase's CPU-time limit for edge functions, after the health check, so cover copies, the
+  search-index refresh and storage cleanup weren't running (no cover copied since early on
+  December 17). Cover copies now run on their own, hourly at :38, 25 volumes at a time, and the
+  search-index cover lookup moved off the top of the hour, where it shared the hourly run's
+  worker and was stopped with it.
+
 - **"catalog lane"**: the catalog sweep now fills in the catalogue ahead of anyone adding a
   series. Every 10 minutes it adds two of the most popular manga nobody follows yet (from the
   search index's top 10,000) with their English volumes, keeping only series that have English
