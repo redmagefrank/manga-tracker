@@ -412,3 +412,34 @@ test("reported: a collector's edition isn't offered as its own series (Fruits Ba
     globalThis.fetch = realFetch;
   }
 });
+
+// Alice in the Country of Hearts: My Fanatic Rabbit (Dec 17): AniList calls it "Alice in the
+// Country of the Heart: My Fanatic Rabbit" and links no English publisher, while Yen Press's
+// books (as Open Library lists them) say "of Hearts". The names never matched, so search hid it.
+test('reported: search shows a series whose main name AniList writes differently (My Fanatic Rabbit, Dec 2026)', async () => {
+  const { hasEnglishVolumes, englishBookNames } = await import('../supabase/functions/_shared/catalog-search.ts');
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    Response.json({
+      docs: [
+        { title: 'Alice in the Country of Hearts: My Fanatic Rabbit, Vol. 2', isbn: ['9780316234924'] },
+        { title: 'Alice in the Country of Hearts - My Fanatic Rabbit', isbn: ['9780316244336'] },
+        { title: 'Alice in the Country of Hearts, Vol. 1', isbn: ['9780316228916'] },
+      ],
+    })) as typeof fetch;
+  try {
+    const bookNames = await englishBookNames('my fanatic rabbit');
+    const show = (english: string | null, romaji: string) =>
+      hasEnglishVolumes(
+        { id: 53816, format: 'MANGA', volumes: 2, status: 'FINISHED', title: { english, romaji }, externalLinks: [] },
+        { withVolumes: new Set(), bookNames },
+      );
+    assert.ok(show('Alice in the Country of the Heart: My Fanatic Rabbit', 'Heart no Kuni no Alice: My Fanatic Rabbit'));
+    // Same subtitle, but nothing of the main name in the book: a different series.
+    assert.ok(!show('Peter in Neverland: My Fanatic Rabbit', 'Neverland no Peter: My Fanatic Rabbit'));
+    // Short subtitles don't count on their own.
+    assert.ok(!show('Alice in Heartland: Side Story', 'Alice Gaiden: Side Story'));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

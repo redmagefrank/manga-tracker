@@ -5,6 +5,11 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"subtitle names"**: search finds a series whose main name AniList writes differently from
+  the English books when the subtitle is the same. Alice in the Country of Hearts: My Fanatic
+  Rabbit is "Alice in the Country of the Heart" on AniList, so typing Yen Press's title found
+  nothing, and even "My Fanatic Rabbit" was hidden as a series with no English books.
+
 - **"edition names"**: an edition line the publisher names its own way (Fullmetal Edition, VIZBIG
   Edition…) is kept and shown under that name, instead of being dropped. Death Note's Library
   Edition stays ignored. An omnibus or special edition whose volumes you've read shows as read

@@ -72,7 +72,15 @@ export async function searchManga(search: string): Promise<AniListManga[]> {
   if (media.length || search.trim().length < 4) return media;
   // Nothing at all: perhaps a misspelling ("Rosen Maiden"). Search the name Wikipedia suggests.
   const fixed = await suggestSpelling(search);
-  return fixed ? searchAniList(fixed) : media;
+  if (fixed) {
+    const found = await searchAniList(fixed);
+    if (found.length) return found;
+  }
+  // Still nothing: AniList may write the main name differently from the book ("Alice in the
+  // Country of Hearts: My Fanatic Rabbit" is "...of the Heart: My Fanatic Rabbit" there), so
+  // search the subtitle alone.
+  const subtitle = search.split(/\s*:\s*|\s+[-–—]\s+/).slice(1).join(' ').trim();
+  return subtitle.length >= 6 ? searchAniList(subtitle) : media;
 }
 
 async function searchAniList(search: string): Promise<AniListManga[]> {
