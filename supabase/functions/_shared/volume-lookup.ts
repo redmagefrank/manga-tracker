@@ -652,10 +652,16 @@ export async function fillCollectedBooks(
       parseOmnibuses(listings, names).find(
         (o) => o.line === 'omnibus' && o.number === g.number && o.isbn && !used.has(o.isbn),
       );
-    const query = `${name} ${size}-in-1 Edition ${g.number}`;
-    let hit = pick(await fetchOpenLibrary('q', query, publisher).catch(() => [] as BookListing[]));
+    // Publishers name the line either way: "Bleach 3-in-1 Edition 23", "One Piece Omnibus 34".
+    let hit = pick(
+      await fetchOpenLibrary('q', `${name} ${size}-in-1 Edition ${g.number}`, publisher).catch(() => [] as BookListing[]),
+    );
+    if (!hit)
+      hit = pick(await fetchOpenLibrary('q', `${name} Omnibus ${g.number}`, publisher).catch(() => [] as BookListing[]));
     if (!hit && useGoogle)
       hit = pick(await fetchListings(googleKey, `${name} ${size}-in-1`, 1, `intitle:${g.number}`, 20).catch(() => [] as BookListing[]));
+    if (!hit && useGoogle)
+      hit = pick(await fetchListings(googleKey, name, 1, `intitle:omnibus intitle:${g.number}`, 20).catch(() => [] as BookListing[]));
     if (!hit?.isbn) continue;
     used.add(hit.isbn);
     const patch: Record<string, unknown> = { isbn: hit.isbn, covers_from: g.from, covers_to: g.to };
