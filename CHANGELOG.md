@@ -3,6 +3,15 @@
 What changed in Manga Tracker, newest first. The label in quotes is what the app's
 version line (☰ menu) shows once that change has reached your phone.
 
+## December 17, 2026
+
+- **"smoking fix"**: search no longer offers a Japanese-only series just because some unrelated
+  English book has the same name. Typing "Smoking" offered AniList's "Smoking" (a different
+  manga, never printed in English) because Open Library has a children's book called "Smoking",
+  and adding it brought in that book's cover. When AniList shows nothing English about a series,
+  search now needs a numbered English book by its name ("..., Vol. 1"). Smoking Behind the
+  Supermarket with You still shows once a little more of its name is typed.
+
 ## December 13, 2026
 
 - **"isbn neighbours"**: books the catalogues file under a plain name are now found by the
