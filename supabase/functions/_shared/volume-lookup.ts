@@ -61,6 +61,7 @@ const COLLECTED_QUERIES = ['omnibus', 'deluxe', '"in-1"', 'edition'];
 const VARIANT_PAGES = 2; // other spellings of the name: enough to catch volumes listed only under that spelling
 
 type GoogleItem = {
+  saleInfo?: { isEbook?: boolean };
   volumeInfo?: {
     title?: string;
     subtitle?: string;
@@ -92,7 +93,7 @@ async function fetchListings(
       maxResults: String(pageSize),
       startIndex: String(page * pageSize),
       fields:
-        'totalItems,items(volumeInfo(title,subtitle,language,publisher,publishedDate,industryIdentifiers,imageLinks))',
+        'totalItems,items(saleInfo(isEbook),volumeInfo(title,subtitle,language,publisher,publishedDate,industryIdentifiers,imageLinks))',
     });
     if (key) params.set('key', key); // without a key Google still answers, with a lower daily limit
     const res = await fetch(`${API}?${params}`);
@@ -113,6 +114,8 @@ async function fetchListings(
     for (const it of items) {
       const v = it.volumeInfo;
       if (!v?.title) continue;
+      // An ebook edition has its own ISBN, which no shelf copy carries (and cover sites rarely have).
+      if (it.saleInfo?.isEbook) continue;
       out.push({
         title: v.title,
         subtitle: v.subtitle,
@@ -695,13 +698,20 @@ export async function syncEnglishVolumes(
   // ISBNs saved earlier that belong to another book with the same name: cleared, so the
   // volume is looked up again below (and its wrong cover fetched afresh).
   await dropStrayIsbns(db, series.id);
-  // The books' own spelling of the name finds them when each volume is looked up on its own.
-  if (bookNames?.length) otherNames = [...otherNames, ...bookNames];
+  // Each volume is looked up by the first name given: the books' own spelling, when it differs
+  // from AniList's, finds them (a search for "...of the Heart: My Fanatic Rabbit 1" doesn't).
+  const lookupNames = [
+    ...(bookNames ?? []),
+    series.title_english,
+    series.title_display,
+    series.title_romaji,
+    ...otherNames,
+  ].filter(Boolean) as string[];
   // Volumes the series-wide search didn't turn up: look each one up on its own.
   const isbnsFound = await fillMissingIsbns(
     db,
     series.id,
-    [series.title_english, series.title_display, series.title_romaji, ...otherNames].filter(Boolean) as string[],
+    lookupNames,
     options.googleKey,
     options.google !== false,
     series.publisher_en?.trim() ?? '',
@@ -711,7 +721,7 @@ export async function syncEnglishVolumes(
   const collectedFound = await fillCollectedBooks(
     db,
     series.id,
-    [series.title_english, series.title_display, series.title_romaji, ...otherNames].filter(Boolean) as string[],
+    lookupNames,
     options.googleKey,
     options.google !== false,
     series.publisher_en?.trim() ?? '',
