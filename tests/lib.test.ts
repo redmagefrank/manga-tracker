@@ -1720,3 +1720,24 @@ test('health: a single with another publisher\'s ISBN between two that agree is 
     [],
   );
 });
+
+import { maskPassword, nextPassword } from '../src/lib/password-mask.ts';
+
+test('new-password field: last letter shows briefly, typing and deleting work on the dots', () => {
+  assert.equal(maskPassword('', true), '');
+  assert.equal(maskPassword('abc', true), '••c');
+  assert.equal(maskPassword('abc', false), '•••');
+  // Typing at the end, with the last letter still showing or already a dot.
+  assert.equal(nextPassword('abc', '••c', '••cd'), 'abcd');
+  assert.equal(nextPassword('abc', '•••', '•••d'), 'abcd');
+  // Pasting several letters at once.
+  assert.equal(nextPassword('ab', '••', '••xyz'), 'abxyz');
+  // Deleting from the end.
+  assert.equal(nextPassword('abcd', '•••d', '•••'), 'abc');
+  assert.equal(nextPassword('abcd', '••••', '••'), 'ab');
+  // Selecting everything and typing (or pasting) starts over.
+  assert.equal(nextPassword('abcd', '••••', 'x'), 'x');
+  assert.equal(nextPassword('abcd', '••••', 'hunter2'), 'hunter2');
+  // Typing into an empty field.
+  assert.equal(nextPassword('', '', 's'), 's');
+});

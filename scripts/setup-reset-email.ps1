@@ -2,7 +2,9 @@
 # the dashboard:
 # - "Forgot password?" sends a 6-digit code, typed into the app with the new password.
 # - Sign-up sends a confirmation link that opens the app's "Account confirmed" page on the
-#   phone (instead of Supabase's standard web address, which doesn't exist for this app). Run it from the project folder:
+#   phone (instead of Supabase's standard web address, which doesn't exist for this app).
+# - An invite (Supabase > Authentication > Users > Invite user) sends a 6-digit code, typed into
+#   the app under "Got an invite?" with the new person's password. Run it from the project folder:
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\setup-reset-email.ps1
 #
@@ -69,13 +71,16 @@ $body = @{
   mailer_templates_confirmation_content = '<h2>Welcome to Manga Tracker</h2><p>Tap the link below on your phone to confirm your account. It opens the app and signs you in.</p><p><a href="{{ .ConfirmationURL }}">Confirm my account</a></p><p>If you didn''t sign up, ignore this email.</p>'
   mailer_subjects_recovery          = 'Your Manga Tracker reset code'
   mailer_templates_recovery_content = '<h2>Reset your Manga Tracker password</h2><p>Your code is <strong>{{ .Token }}</strong></p><p>Enter it in the app with your new password. It expires in an hour. If you didn''t ask for this, ignore this email.</p>'
+  mailer_subjects_invite            = 'You''re invited to Manga Tracker'
+  mailer_templates_invite_content   = '<h2>You''re invited to Manga Tracker</h2><p>Your invite code is <strong>{{ .Token }}</strong></p><p>Open the Manga Tracker app, tap <strong>Got an invite? Set up your account</strong>, and enter this email address, the code and a password. The code expires in an hour; if it runs out, ask for a new invite.</p>'
 }
 Call 'Patch' $body | Out-Null
 
 $check = Call 'Get' $null
 if ($check.mailer_templates_recovery_content -notmatch '\.Token') { Fail 'Supabase kept the old email. Send Claude a screenshot of this window.' }
 if ($check.mailer_templates_confirmation_content -notmatch 'ConfirmationURL') { Fail 'Supabase kept the old sign-up email. Send Claude a screenshot of this window.' }
-Ok 'sign-up sends a confirmation link that opens the app; Forgot password sends a code'
+if ($check.mailer_templates_invite_content -notmatch '\.Token') { Fail 'Supabase kept the old invite email. Send Claude a screenshot of this window.' }
+Ok 'sign-up sends a confirmation link that opens the app; Forgot password and invites send a code'
 
 Write-Host ''
 Write-Host 'Done. New accounts get a link that opens the app on the phone, confirmed and signed in.' -ForegroundColor Green

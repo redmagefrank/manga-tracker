@@ -1,21 +1,22 @@
-import * as Linking from 'expo-linking';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
+import { PasswordField } from '@/components/password-field';
 import { Button, ErrorText, Field, Screen, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useAuthHold } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 
-type Mode = 'sign-in' | 'forgot' | 'code';
+// The app is invite-only (sign-ups are off in Supabase): a new person is invited from the
+// Supabase dashboard, gets an email with a code, and sets their password here ("invite").
+type Mode = 'sign-in' | 'forgot' | 'code' | 'invite';
 
-// Where the confirmation link in the sign-up email leads: this app's "Account confirmed" page.
-const confirmedUrl = () => Linking.createURL('confirmed');
+const MIN_PASSWORD = 6;
 
 function Link({ label, onPress }: { label: string; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" style={{ alignSelf: 'center', padding: Spacing.two }}>
-      <T secondary style={{ textDecorationLine: 'underline' }}>
+      <T secondary style={{ textDecorationLine: 'underline', textAlign: 'center' }}>
         {label}
       </T>
     </Pressable>
@@ -27,6 +28,7 @@ export default function SignIn() {
   const [mode, setMode] = useState<Mode>('sign-in');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [again, setAgain] = useState('');
   const [code, setCode] = useState('');
   const [verified, setVerified] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -38,47 +40,23 @@ export default function SignIn() {
     setError(null);
     setNotice(null);
     setPassword('');
+    setAgain('');
     setCode('');
+    setVerified(false);
   }
 
-  async function submit(action: 'in' | 'up') {
-    setBusy(action);
+  async function signIn() {
+    setBusy('in');
     setError(null);
     setNotice(null);
-    const creds = { email: email.trim(), password };
-    const { data, error } =
-      action === 'in'
-        ? await supabase.auth.signInWithPassword(creds)
-        : await supabase.auth.signUp({ ...creds, options: { emailRedirectTo: confirmedUrl() } });
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
     setBusy(null);
-    if (error) {
-      // Signed up but never confirmed: send a fresh confirmation link.
-      if (action === 'in' && /not confirmed/i.test(error.message)) return void confirmAgain();
-      return setError(error.message);
-    }
-    if (action === 'up' && !data.session) {
-      // Supabase answers a sign-up for an email that already has an account without saying
-      // so (and sends nothing); such an answer has no sign-in methods.
-      if (data.user && !data.user.identities?.length)
-        return setError('That email already has an account. Sign in, or tap "Forgot password?" below.');
-      linkSent();
-    }
-  }
-
-  function linkSent() {
-    setNotice(
-      `We emailed a link to ${email.trim()}. Open it on this phone to confirm your account (check spam if it hasn't arrived in a minute).`,
-    );
-  }
-
-  async function confirmAgain() {
-    const { error } = await supabase.auth.resend({
-      type: 'signup',
-      email: email.trim(),
-      options: { emailRedirectTo: confirmedUrl() },
-    });
-    if (error) return setError(error.message);
-    linkSent();
+    if (error)
+      setError(
+        /invalid login/i.test(error.message)
+          ? 'That email and password don\'t match. Check them, or tap "Forgot password?".'
+          : error.message,
+      );
   }
 
   async function sendCode() {
@@ -91,19 +69,27 @@ export default function SignIn() {
     setNotice(`If ${email.trim()} has an account, a code is on its way. It can take a minute; check spam too.`);
   }
 
+  /** Forgot password ("code") or a new account from an invite ("invite"): code, then password. */
   async function setNewPassword() {
+    if (password !== again) return setError("The two passwords don't match. Type them again.");
     setBusy('reset');
     setError(null);
     // The code signs you in; keep this screen up until the new password is saved.
     setHolding(true);
     if (!verified) {
-      const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'recovery' });
+      const { error } = await supabase.auth.verifyOtp({
+        email: email.trim(),
+        token: code.trim(),
+        type: mode === 'invite' ? 'invite' : 'recovery',
+      });
       if (error) {
         setHolding(false);
         setBusy(null);
         return setError(
           /expired|invalid/i.test(error.message)
-            ? 'That code is wrong or has expired. Check it, or send a new one.'
+            ? mode === 'invite'
+              ? 'That code is wrong or has expired. Check it, or ask for a new invite.'
+              : 'That code is wrong or has expired. Check it, or send a new one.'
             : error.message,
         );
       }
@@ -126,9 +112,11 @@ export default function SignIn() {
             ? 'Track what you read and what is on your shelf.'
             : mode === 'forgot'
               ? "Forgot your password? We'll email you a code to set a new one."
-              : 'Enter the code from the email and choose a new password.'}
+              : mode === 'invite'
+                ? 'Invited to Manga Tracker? Enter your email, the code from the invite, and choose a password.'
+                : 'Enter the code from the email and choose a new password.'}
         </T>
-        {mode === 'sign-in' || mode === 'forgot' ? (
+        {mode === 'sign-in' || mode === 'forgot' || (mode === 'invite' && !verified) ? (
           <Field
             label="Email"
             value={email}
@@ -138,9 +126,9 @@ export default function SignIn() {
             autoComplete="email"
           />
         ) : null}
-        {mode === 'code' && !verified ? (
+        {(mode === 'code' || mode === 'invite') && !verified ? (
           <Field
-            label="Code from the email"
+            label={mode === 'invite' ? 'Code from the invite email' : 'Code from the email'}
             value={code}
             onChangeText={(t) => setCode(t.replace(/\D/g, ''))}
             keyboardType="number-pad"
@@ -148,29 +136,38 @@ export default function SignIn() {
             maxLength={10}
           />
         ) : null}
-        {mode === 'sign-in' || mode === 'code' ? (
+        {mode === 'sign-in' ? (
           <Field
-            label={mode === 'code' ? 'New password (at least 6 characters)' : 'Password'}
+            label="Password"
             value={password}
             onChangeText={setPassword}
             secureTextEntry
-            autoComplete={mode === 'code' ? 'new-password' : 'password'}
+            autoComplete="password"
           />
+        ) : null}
+        {mode === 'code' || mode === 'invite' ? (
+          <>
+            <PasswordField
+              label={`${mode === 'invite' ? 'Choose a password' : 'New password'} (at least ${MIN_PASSWORD} characters)`}
+              value={password}
+              onChangeText={setPassword}
+            />
+            <PasswordField label="Type it again" value={again} onChangeText={setAgain} />
+            {again && password !== again && again.length >= password.length ? (
+              <T size={13} secondary>
+                The two passwords don&apos;t match yet.
+              </T>
+            ) : null}
+          </>
         ) : null}
         <ErrorText error={error} />
         {notice ? <T secondary>{notice}</T> : null}
 
         {mode === 'sign-in' ? (
           <>
-            <Button label="Sign in" onPress={() => submit('in')} busy={busy === 'in'} disabled={!email || !password} />
-            <Button
-              label="Create account"
-              kind="secondary"
-              onPress={() => submit('up')}
-              busy={busy === 'up'}
-              disabled={!email || password.length < 6}
-            />
+            <Button label="Sign in" onPress={signIn} busy={busy === 'in'} disabled={!email || !password} />
             <Link label="Forgot password?" onPress={() => go('forgot')} />
+            <Link label="Got an invite? Set up your account" onPress={() => go('invite')} />
           </>
         ) : null}
         {mode === 'forgot' ? (
@@ -179,15 +176,19 @@ export default function SignIn() {
             <Link label="Back to sign in" onPress={() => go('sign-in')} />
           </>
         ) : null}
-        {mode === 'code' ? (
+        {mode === 'code' || mode === 'invite' ? (
           <>
             <Button
-              label="Set new password"
+              label={mode === 'invite' ? 'Create my account' : 'Set new password'}
               onPress={setNewPassword}
               busy={busy === 'reset'}
-              disabled={(!verified && code.length < 6) || password.length < 6}
+              disabled={
+                (!verified && (code.length < 6 || (mode === 'invite' && !email.includes('@')))) ||
+                password.length < MIN_PASSWORD ||
+                password !== again
+              }
             />
-            {!verified ? <Link label="Send a new code" onPress={() => go('forgot')} /> : null}
+            {!verified && mode === 'code' ? <Link label="Send a new code" onPress={() => go('forgot')} /> : null}
             {!verified ? <Link label="Back to sign in" onPress={() => go('sign-in')} /> : null}
           </>
         ) : null}
