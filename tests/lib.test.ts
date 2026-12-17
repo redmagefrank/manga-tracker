@@ -1864,3 +1864,40 @@ test('usage warnings email once per step and again after dropping back', async (
   assert.match(mail.subject, /limit is reached/);
   assert.match(mail.text, /905 MB of 900 MB/);
 });
+
+test('a missing book is found by the ISBNs of the books around it', async () => {
+  const { isbn13CheckDigit, isbnsBetween, neighbourIsbns, listingFitsSlot } =
+    await import('../supabase/functions/_shared/isbn-neighbours.ts');
+  assert.equal(isbn13CheckDigit('978142155500'), '3');
+  // One Piece 3-in-1s 8 and 10: no. 9 is one of the two ISBNs in between.
+  assert.deepEqual(isbnsBetween('9781421555010', '9781421555041'), ['9781421555027', '9781421555034']);
+  assert.deepEqual(isbnsBetween('9781421555010', '9781421599991'), []); // too far apart
+  assert.deepEqual(isbnsBetween('9781421555010', '9781974555041'), []); // another publisher block
+  const line = [
+    { number: 7, isbn: '9781421555003' },
+    { number: 8, isbn: '9781421555010' },
+    { number: 9, isbn: null },
+    { number: 10, isbn: '9781421555041' },
+  ];
+  assert.deepEqual(neighbourIsbns(line, 9, new Set(['9781421555027'])), ['9781421555034']);
+  assert.deepEqual(neighbourIsbns(line, 11, new Set()), []); // no book above it
+  // Open Library files it as a plain volume: it still fits slot 9, and only slot 9.
+  const listing = {
+    title: "One Piece, Vol. 9 (The 100 Million Berry Man / Adventure on Kami's Island / Overture)",
+    subtitle: 'Skypiea',
+    language: 'en',
+    publishedDate: '2014',
+    isbn13: '9781421555034',
+  };
+  assert.equal(listingFitsSlot(listing, ['One Piece'], 9, { from: 25, to: 27 })?.isbn, '9781421555034');
+  assert.equal(listingFitsSlot(listing, ['One Piece'], 10, { from: 28, to: 30 }), null);
+  assert.equal(listingFitsSlot({ ...listing, title: 'Naruto, Vol. 9' }, ['One Piece'], 9, null), null);
+  // A collected book named with its range fits by the range.
+  const range = {
+    title: 'One Piece (Omnibus Edition), Vol. 9',
+    subtitle: 'Includes vols. 25, 26 & 27',
+    language: 'en',
+    isbn13: '9781421555034',
+  };
+  assert.equal(listingFitsSlot(range, ['One Piece'], 9, { from: 25, to: 27 })?.isbn, '9781421555034');
+});

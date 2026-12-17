@@ -5,6 +5,16 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"isbn neighbours"**: books the catalogues file under a plain name are now found by the
+  ISBNs of the books around them. Publishers number a run of books in order, so when One Piece
+  3-in-1 no. 9 is missing between no. 8 (978-1-4215-5501-0) and no. 10 (978-1-4215-5504-1), the
+  ISBNs in between are looked up and the one titled "One Piece, Vol. 9" is taken (Open Library
+  doesn't call it an omnibus, so the search for "One Piece Omnibus 9" never matched). Works for
+  single volumes and collected books, during the catalog sweep, the hourly refresh and Refresh
+  volumes in the app. A book is taken only when exactly one ISBN in the gap fits. Every series'
+  list is read again with the new rule. Books whose cover search found nothing now show on
+  Needs attention even when their release date isn't known.
+
 - **Storage warnings by email** (no app update needed): the covers run at :08 each hour now measures cover
   storage against its cap (900 MB) and the database against the free plan's 500 MB, and emails
   you when either passes 75%, 90% or 100%, once per step (again only if it drops back and
