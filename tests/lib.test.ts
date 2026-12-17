@@ -1750,3 +1750,68 @@ test('covers bucket cap: 900 MB by default, or COVERS_STORAGE_LIMIT_MB', async (
   assert.equal(coverStorageLimit('0'), 900e6);
   assert.equal(coverStorageLimit('500'), 500e6);
 });
+
+test('the catalog sweep scores completeness and notices missing omnibus books', async () => {
+  const { completeness, healthProblems } = await import('../supabase/functions/_shared/health.ts');
+  const v = (number: number, isbn: string | null, extra: Record<string, unknown> = {}) => ({
+    number,
+    edition: 'standard',
+    isbn,
+    source: isbn ? 'openlibrary' : 'inferred',
+    release_date: '2020-01-01',
+    cover_path: isbn ? 'x.jpg' : null,
+    cover_checked_at: '2026-01-01',
+    ...extra,
+  });
+  const today = '2026-12-12';
+  assert.deepEqual(completeness([v(1, '1'), v(2, '2')], today), { score: 100, expected: 2, books: 2, covers: 2 });
+  // Vol. 2 has no book, vol. 3 no cover; vol. 5 isn't out yet and isn't counted.
+  assert.deepEqual(
+    completeness(
+      [v(1, '1'), v(2, null), v(3, '3', { cover_path: null }), v(4, '4'), v(5, null, { release_date: '2027-03-01' })],
+      today,
+    ),
+    { score: 62, expected: 4, books: 3, covers: 2 },
+  );
+  // A catalogue's cover link counts as a cover, as well as a stored copy.
+  assert.equal(completeness([v(1, '1', { cover_path: null, cover_url: 'https://x/1.jpg' })], today).score, 100);
+  // A 3-in-1 line with books 1 and 3 known: book 2 is missing (counted), book 4 (vol. 10, not
+  // a full three yet) isn't.
+  const omni = (number: number) => ({
+    ...v(number, `97813${number}`),
+    edition: 'omnibus',
+    covers_from: (number - 1) * 3 + 1,
+    covers_to: number * 3,
+  });
+  const singles = Array.from({ length: 10 }, (_, i) => v(i + 1, `9784${i + 1}`));
+  const line = [...singles, omni(1), omni(3)];
+  assert.deepEqual(completeness(line, today), { score: 92, expected: 13, books: 12, covers: 12 });
+  assert.deepEqual(healthProblems({ volumes: line, today }), ['Missing omnibus books for vol. 2']);
+});
+
+test('the catalog sweep checks each series as often as it needs', async () => {
+  const { sweepEveryDays, sweepDue, needsPerson } = await import('../supabase/functions/_shared/health.ts');
+  const now = Date.parse('2026-12-17T12:00:00Z');
+  const ago = (days: number) => new Date(now - days * 864e5).toISOString();
+  assert.equal(sweepEveryDays({ health_checked_at: null }), 0);
+  assert.equal(sweepEveryDays({ health_checked_at: ago(1), health_requested_at: ago(0) }), 0);
+  assert.equal(sweepEveryDays({ health_checked_at: ago(1), health_problems: ['x'], health_misses: 1 }), 1);
+  assert.equal(sweepEveryDays({ health_checked_at: ago(1), health_problems: ['x'], health_misses: 3 }), 7);
+  assert.equal(sweepEveryDays({ health_checked_at: ago(1), health_problems: [], status: 'RELEASING' }), 7);
+  assert.equal(sweepEveryDays({ health_checked_at: ago(1), health_problems: [], status: 'FINISHED' }), 30);
+  assert.equal(needsPerson({ health_problems: ['x'], health_misses: 3 }), true);
+  assert.equal(needsPerson({ health_problems: [], health_misses: 3 }), false);
+  const series = [
+    { id: 'finished-fine', status: 'FINISHED', health_problems: [], health_checked_at: ago(10) },
+    { id: 'gap', health_problems: ['x'], health_misses: 1, health_checked_at: ago(1.5) },
+    { id: 'releasing-fine', status: 'RELEASING', health_problems: [], health_checked_at: ago(8) },
+    { id: 'new', health_checked_at: null },
+    { id: 'reported', health_problems: [], health_checked_at: ago(0.1), health_requested_at: ago(0) },
+    { id: 'gap-recent', health_problems: ['x'], health_misses: 0, health_checked_at: ago(0.5) },
+    { id: 'given-up', health_problems: ['x'], health_misses: 4, health_checked_at: ago(3) },
+  ];
+  assert.deepEqual(
+    sweepDue(series, now).map((s) => s.id),
+    ['reported', 'new', 'gap', 'releasing-fine'],
+  );
+});

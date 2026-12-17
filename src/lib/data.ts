@@ -34,6 +34,10 @@ export type Series = {
   /** What the weekly health check couldn't fix ("No book found for vol. 3"); [] when fine. */
   health_problems?: string[] | null;
   health_requested_at?: string | null;
+  /** Books and covers found, 0-100, from the catalog sweep; null before its first check. */
+  completeness?: number | null;
+  /** Checks in a row that still found something wrong (3+: left for a person). */
+  health_misses?: number | null;
 };
 
 export const READING_STATUSES = ['reading', 'caught_up', 'planning', 'paused', 'completed', 'dropped'] as const;

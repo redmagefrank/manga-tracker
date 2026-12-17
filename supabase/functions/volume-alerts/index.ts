@@ -51,7 +51,14 @@ import {
 import { emailPendingBugReports } from '../_shared/bug-report.ts';
 import { GoogleBooksLimit } from '../_shared/catalog-search.ts';
 import { findFirstVolume } from '../_shared/first-volume.ts';
-import { healthProblems, type HealthVolume } from '../_shared/health.ts';
+import {
+  completeness,
+  healthProblems,
+  needsPerson,
+  sweepDue,
+  type HealthVolume,
+  type SweepSeries,
+} from '../_shared/health.ts';
 import { LIST_RULES_UPDATED_AT, syncEnglishVolumes } from '../_shared/volume-lookup.ts';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
@@ -623,48 +630,42 @@ async function resync(db: Client, batch: number, before: string, after: string, 
   };
 }
 
-const HEALTH_EVERY_DAYS = 7;
-const HEALTH_BATCH = 2; // series looked over per hourly run (a retry is a full lookup)
+const HEALTH_BATCH = 4; // series looked over per hourly run (a retry is a full lookup)
 
 /**
- * Weekly health check: looks over a couple of followed series per run (series where someone
- * pressed "Report a problem" first). Each is looked up again, with MangaUpdates, and whatever
- * still looks wrong is saved for the app's "Needs attention" list.
- * Missing covers are retried by the cover search every few days on their own.
+ * Catalog sweep (the health check): looks over a few followed series per run, as often as
+ * each needs (sweepDue: reported ones first, then daily while something is missing, weekly
+ * while coming out, monthly once finished and complete). Each is looked up again, with
+ * MangaUpdates, and whatever still looks wrong is saved for the app's "Needs attention"
+ * list, with how complete the series is. Missing covers are retried by the cover search
+ * every few days on their own.
  */
 async function health(db: Client, dry: boolean, summary: Summary) {
   const follows = await everyRow<unknown>((from, to) =>
     db.from('user_series').select('series(*)').order('user_id').order('series_id').range(from, to),
   );
-  type S = Record<string, unknown> & {
-    id: string;
-    title_display: string;
-    health_checked_at?: string | null;
-    health_requested_at?: string | null;
-  };
+  type S = Record<string, unknown> &
+    SweepSeries & {
+      id: string;
+      title_display: string;
+    };
   const all = [
     ...new Map(((follows ?? []) as unknown as { series: S }[]).map((f) => [f.series.id, f.series])).values(),
   ];
   // The health-check migration hasn't been run yet: skip quietly.
   if (all.length && !('health_problems' in all[0])) return void (summary.health = 'health migration not run yet');
-  const stale = Date.now() - HEALTH_EVERY_DAYS * 864e5;
-  const due = all
-    .filter((s) => s.health_requested_at || !s.health_checked_at || Date.parse(s.health_checked_at) < stale)
-    .sort(
-      (a, b) =>
-        Number(Boolean(b.health_requested_at)) - Number(Boolean(a.health_requested_at)) ||
-        String(a.health_checked_at ?? '').localeCompare(String(b.health_checked_at ?? '')),
-    )
-    .slice(0, HEALTH_BATCH);
+  const swept = !all.length || 'health_misses' in all[0];
+  const due = sweepDue(all, Date.now());
+  const picked = due.slice(0, HEALTH_BATCH);
   const volumesOf = async (id: string) => {
     const { data } = await db
       .from('volumes')
-      .select('number, edition, isbn, source, release_date, cover_path, cover_checked_at, covers_from, covers_to')
+      .select('number, edition, isbn, source, release_date, cover_url, cover_path, cover_checked_at, covers_from, covers_to')
       .eq('series_id', id);
     return (data ?? []) as HealthVolume[];
   };
   const report: Record<string, string[]> = {};
-  for (const s of due) {
+  for (const s of picked) {
     try {
       if (dry) {
         report[s.title_display] = healthProblems({ volumes: await volumesOf(s.id), today: today() });
@@ -685,22 +686,35 @@ async function health(db: Client, dry: boolean, summary: Summary) {
         report[s.title_display] = [`retry later (${(res.problems ?? []).join('; ') || 'Wikipedia unreachable'})`];
         continue;
       }
+      const volumes = await volumesOf(s.id);
       const problems = healthProblems({
-        volumes: await volumesOf(s.id),
+        volumes,
         englishVolumes: typeof res.mangaUpdates === 'number' ? res.mangaUpdates : null,
         today: today(),
       });
-      report[s.title_display] = problems;
-      await db
-        .from('series')
-        .update({ health_problems: problems, health_checked_at: new Date().toISOString(), health_requested_at: null })
-        .eq('id', s.id);
+      const score = completeness(volumes, today()).score;
+      report[s.title_display] = problems.length ? [`${score}% complete`, ...problems] : [];
+      const patch: Record<string, unknown> = {
+        health_problems: problems,
+        health_checked_at: new Date().toISOString(),
+        health_requested_at: null,
+      };
+      // Before the sweep migration has run, only the health columns are written.
+      if (swept) Object.assign(patch, { completeness: score, health_misses: problems.length ? (s.health_misses ?? 0) + 1 : 0 });
+      await db.from('series').update(patch).eq('id', s.id);
     } catch (e) {
       report[s.title_display] = [`check failed: ${e instanceof Error ? e.message : e}`];
     }
   }
   const { count } = await db.from('series').select('id', { count: 'exact', head: true }).neq('health_problems', '{}');
-  summary.health = { checked: report, needsAttention: count ?? 0 };
+  summary.health = {
+    checked: report,
+    needsAttention: count ?? 0,
+    needsPerson: all.filter(needsPerson).length,
+    followed: all.length,
+    complete: all.filter((s) => s.health_checked_at && !s.health_problems?.length).length,
+    remaining: Math.max(0, due.length - picked.length),
+  };
 }
 
 // Some cover services turn away requests that don't look like a browser.

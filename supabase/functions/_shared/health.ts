@@ -1,6 +1,9 @@
 // Spots series whose volume list or covers look wrong, in words for the person. Used by the
 // alert job's weekly health check (which retries first and records what's left) and tested
-// on its own.
+// on its own. The catalog sweep (completeness, healthDue) decides how often each series is
+// looked at again.
+
+import { collectedGaps } from './volume-parse.ts';
 
 export type HealthVolume = {
   number: number;
@@ -10,6 +13,8 @@ export type HealthVolume = {
   release_date: string | null;
   cover_path: string | null;
   cover_checked_at: string | null;
+  /** A cover link from a catalogue, when one was found (cover_path is the stored copy). */
+  cover_url?: string | null;
   /** Collected editions: the single volumes inside. */
   covers_from?: number | null;
   covers_to?: number | null;
@@ -68,6 +73,14 @@ export function healthProblems({ volumes, englishVolumes, today }: HealthInput):
     }
     noRange.sort((a, b) => a - b);
   }
+  // Omnibus books the line should have (worked out from the ones known, such as One Piece's
+  // 3-in-1s) but no book was found for. The last, still partial book isn't counted: it may not
+  // be printed yet.
+  const omnibus = collectedGaps(shelf(volumes), today);
+  const missingOmnibus = omnibus.gaps
+    .filter((g) => !g.hasIsbn && g.to - g.from + 1 === omnibus.size)
+    .map((g) => g.number);
+  if (missingOmnibus.length) out.push(`Missing omnibus books for ${volumeList(missingOmnibus)}`);
   if (noRange.length) out.push(`Not known which volumes are inside the collected books, for ${volumeList(noRange)}`);
   // A single whose ISBN comes from another publisher than the volumes on both sides of it, when
   // those two agree: most likely another book's or edition's number (a box set, a library
@@ -105,6 +118,9 @@ export function immediateProblems(volumes: Pick<HealthVolume, 'isbn' | 'source'>
   return volumes.length && !volumes.some((v) => v.isbn || v.source === 'manual') ? ['No English volumes found'] : [];
 }
 
+const shelf = (volumes: HealthVolume[]) =>
+  volumes.map((v) => ({ ...v, covers_from: v.covers_from ?? null, covers_to: v.covers_to ?? null }));
+
 /** [1,2,3,5] → "vol. 1–3, 5" */
 export function volumeList(numbers: number[]): string {
   const parts: string[] = [];
@@ -136,4 +152,84 @@ export function stillProblems(stored: string[], input: HealthInput): string[] {
     const fresh = now.find((n) => kind(n) === kind(p));
     return fresh ? [fresh] : [];
   });
+}
+
+export type Completeness = {
+  /** 0–100: half for books found, half for covers found, over the books there should be. */
+  score: number;
+  /** Released books there should be: singles up to the highest found, plus collected books. */
+  expected: number;
+  books: number;
+  covers: number;
+};
+
+/**
+ * How complete a series' list is, for the catalog sweep: every released single up to the
+ * highest found and every known collected book should have a book (ISBN) and a cover.
+ * Missing omnibus books the line should have count as expected but not found.
+ */
+export function completeness(volumes: HealthVolume[], today: string): Completeness {
+  const isBook = (v: HealthVolume) => Boolean(v.isbn) || v.source === 'manual';
+  const released = (v: HealthVolume) => !v.release_date || v.release_date <= today;
+  const standard = volumes.filter((v) => v.edition === 'standard');
+  const highest = Math.max(0, ...standard.filter(isBook).map((v) => v.number));
+  const inCollected = (n: number) =>
+    volumes.some(
+      (o) => o.edition !== 'standard' && o.isbn && o.covers_from != null && o.covers_to != null && o.covers_from <= n && n <= o.covers_to,
+    );
+  const wanted = [
+    ...standard.filter((v) => v.number <= highest && released(v) && (isBook(v) || !inCollected(v.number))),
+    ...volumes.filter((v) => v.edition !== 'standard' && released(v)),
+  ];
+  const omnibus = collectedGaps(shelf(volumes), today);
+  const missingOmnibus = omnibus.gaps.filter((g) => !g.hasRow && g.to - g.from + 1 === omnibus.size).length;
+  const expected = wanted.length + missingOmnibus;
+  if (!expected) return { score: 0, expected: 0, books: 0, covers: 0 };
+  const books = wanted.filter(isBook).length;
+  const covers = wanted.filter((v) => isBook(v) && (v.cover_path || v.cover_url)).length;
+  return { score: Math.floor((50 * (books + covers)) / expected), expected, books, covers };
+}
+
+export type SweepSeries = {
+  status?: string | null;
+  health_problems?: string[] | null;
+  health_checked_at?: string | null;
+  health_requested_at?: string | null;
+  /** Checks in a row that still found something wrong. */
+  health_misses?: number | null;
+};
+
+/** Checks in a row a series gets daily before it is left for a person and checked weekly. */
+export const SWEEP_DAILY_TRIES = 3;
+
+/**
+ * How many days until a series is looked at again by the catalog sweep: daily while it has
+ * gaps (until SWEEP_DAILY_TRIES checks in a row fail, then weekly), weekly while it's still
+ * coming out, monthly once it's finished and complete. Never checked, or reported: now.
+ */
+export function sweepEveryDays(s: SweepSeries): number {
+  if (s.health_requested_at || !s.health_checked_at) return 0;
+  if (s.health_problems?.length) return (s.health_misses ?? 0) < SWEEP_DAILY_TRIES ? 1 : 7;
+  return s.status === 'FINISHED' || s.status === 'CANCELLED' ? 30 : 7;
+}
+
+/** The series due a check now, most urgent first: reported, never checked, with gaps, then most
+ * overdue. */
+export function sweepDue<T extends SweepSeries>(series: T[], now: number): T[] {
+  const overdue = (s: T) =>
+    s.health_checked_at ? now - Date.parse(s.health_checked_at) - sweepEveryDays(s) * 864e5 : 1e15;
+  return series
+    .filter((s) => sweepEveryDays(s) === 0 || overdue(s) >= 0)
+    .sort(
+      (a, b) =>
+        Number(Boolean(b.health_requested_at)) - Number(Boolean(a.health_requested_at)) ||
+        Number(!b.health_checked_at) - Number(!a.health_checked_at) ||
+        Number(Boolean(b.health_problems?.length)) - Number(Boolean(a.health_problems?.length)) ||
+        overdue(b) - overdue(a),
+    );
+}
+
+/** Whether a person needs to look: the sweep's daily tries ran out with problems left. */
+export function needsPerson(s: SweepSeries): boolean {
+  return Boolean(s.health_problems?.length) && (s.health_misses ?? 0) >= SWEEP_DAILY_TRIES;
 }
