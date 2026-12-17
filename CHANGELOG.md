@@ -5,6 +5,15 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 13, 2026
 
+- **"catalog sweep"**: the health check is now a catalog sweep that works toward every followed
+  series having all its volumes, omnibus books and covers. It looks at 4 series an hour instead of
+  2, as often as each needs: daily while something is missing, weekly while a series is still
+  coming out, monthly once it's finished and complete. It now also notices omnibus books a line
+  should have but none was found for (One Piece's 3-in-1s). Needs attention shows how complete each
+  series is (books and covers found), and after three daily misses marks it "needs a person",
+  listed first, and checks it weekly. Needs the database update in
+  `20261232000000_catalog_sweep.sql`.
+
 - **"english counts"**: search results no longer show AniList's Japanese volume count ("12 vols
   (JP)"), which can differ from the English edition. The series page shows the English count.
 
