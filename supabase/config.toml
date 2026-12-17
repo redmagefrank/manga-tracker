@@ -8,3 +8,7 @@ verify_jwt = false
 [functions.bug-report]
 # Called by the app with the person's sign-in.
 verify_jwt = true
+
+[functions.sync-series]
+# Called by the app with the person's sign-in.
+verify_jwt = true

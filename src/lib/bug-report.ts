@@ -10,6 +10,15 @@ import { supabase } from './supabase';
 
 export type Screenshot = { base64: string; uri: string; mimeType: string };
 
+/** What can be wrong with a series ("Report a problem"); the email shows the label. */
+export const SERIES_PROBLEMS = [
+  { key: 'missing_volumes', label: 'Missing volumes' },
+  { key: 'wrong_cover', label: 'Wrong cover' },
+  { key: 'wrong_details', label: 'Wrong title or details' },
+  { key: 'other', label: 'Something else' },
+] as const;
+export type SeriesProblem = (typeof SERIES_PROBLEMS)[number]['key'];
+
 /** False on phones whose installed app predates the screenshot picker (it comes with the next build). */
 export const canAttachScreenshot = () =>
   Platform.OS === 'web' || Boolean(requireOptionalNativeModule('ExponentImagePicker'));
@@ -32,7 +41,12 @@ export function deviceLabel(): string {
 }
 
 /** Saves the report and emails it. Returns once it's saved, even if the email has to wait. */
-export async function sendBugReport(message: string, screenshot: Screenshot | null): Promise<void> {
+export async function sendBugReport(
+  message: string,
+  screenshot: Screenshot | null,
+  /** From a series page's "Report a problem": which series, and what's wrong with it. */
+  about?: { seriesId: string; problem: SeriesProblem },
+): Promise<void> {
   const { data: auth } = await supabase.auth.getUser();
   const userId = auth.user?.id;
   if (!userId) throw new Error('Sign in to send a report.');
@@ -57,6 +71,7 @@ export async function sendBugReport(message: string, screenshot: Screenshot | nu
       app_version: appVersionLabel(),
       device: deviceLabel(),
       platform: Platform.OS,
+      ...(about ? { series_id: about.seriesId, problem: about.problem } : {}),
     })
     .select('id')
     .single();

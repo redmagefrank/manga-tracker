@@ -1,20 +1,37 @@
 import { Image } from 'expo-image';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { Button, Card, ErrorText, Field, Screen, T } from '@/components/ui';
+import { Button, Card, Chip, ErrorText, Field, Screen, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { canAttachScreenshot, deviceLabel, pickScreenshot, sendBugReport, type Screenshot } from '@/lib/bug-report';
+import {
+  canAttachScreenshot,
+  deviceLabel,
+  pickScreenshot,
+  sendBugReport,
+  SERIES_PROBLEMS,
+  type Screenshot,
+  type SeriesProblem,
+} from '@/lib/bug-report';
+import { reportSeriesProblem } from '@/lib/data';
 import { appVersionLabel } from '@/components/app-version';
 
-/** Report a bug: what went wrong, an optional screenshot, and the app version and phone. */
+/**
+ * Report a bug: what went wrong, an optional screenshot, and the app version and phone.
+ * Opened from a series page ("Report a problem") it's about that series: the person picks
+ * what's wrong, and the server also looks the series over again on its next hourly run.
+ */
 export default function ReportBug() {
   const theme = useTheme();
   // A report started from another screen (Report this cover) comes with its text filled in.
-  const { message: prefill } = useLocalSearchParams<{ message?: string }>();
+  const params = useLocalSearchParams<{ message?: string; seriesId?: string; title?: string }>();
+  const prefill = params.message;
+  const seriesId = typeof params.seriesId === 'string' ? params.seriesId : null;
+  const seriesTitle = typeof params.title === 'string' ? params.title : 'this series';
   const [message, setMessage] = useState(typeof prefill === 'string' ? prefill : '');
+  const [problem, setProblem] = useState<SeriesProblem | null>(null);
   const [shot, setShot] = useState<Screenshot | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,7 +41,14 @@ export default function ReportBug() {
     setBusy(true);
     setError(null);
     try {
-      await sendBugReport(message, shot);
+      if (seriesId && problem) {
+        const label = SERIES_PROBLEMS.find((p) => p.key === problem)!.label;
+        await sendBugReport(message.trim() || label, shot, { seriesId, problem });
+        // The server's health check also goes over it (more sources) within the hour.
+        await reportSeriesProblem(seriesId).catch(() => null);
+      } else {
+        await sendBugReport(message, shot);
+      }
       setSent(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -38,21 +62,40 @@ export default function ReportBug() {
         <Card>
           <T weight="600">Thanks, your report was sent.</T>
           <T size={14} secondary>
-            It went to the app&apos;s owner by email, with your app version and phone model.
+            {seriesId
+              ? "It went to the app's owner by email, who fixes series for everyone. The server will also look this series over again within the hour."
+              : "It went to the app's owner by email, with your app version and phone model."}
           </T>
         </Card>
-        <Button label="Back to My Manga" onPress={() => router.back()} />
+        <Button label={seriesId ? 'Back to the series' : 'Back to My Manga'} onPress={() => router.back()} />
       </Screen>
     );
   }
 
   return (
     <Screen>
-      <T size={14} secondary>
-        Describe what went wrong and what you expected instead. Which screen and series it happened on helps a lot.
-      </T>
+      {seriesId ? (
+        <>
+          <Stack.Screen options={{ title: 'Report a problem' }} />
+          <T size={14} secondary>
+            What&apos;s wrong with {seriesTitle}?
+          </T>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
+            {SERIES_PROBLEMS.map((p) => (
+              <Chip key={p.key} label={p.label} selected={problem === p.key} onPress={() => setProblem(p.key)} />
+            ))}
+          </View>
+          <T size={14} secondary>
+            Details help: which volumes are missing, what the cover shows, or what the title should be.
+          </T>
+        </>
+      ) : (
+        <T size={14} secondary>
+          Describe what went wrong and what you expected instead. Which screen and series it happened on helps a lot.
+        </T>
+      )}
       <Field
-        placeholder="What happened?"
+        placeholder={seriesId ? 'Details (optional)' : 'What happened?'}
         value={message}
         onChangeText={setMessage}
         multiline
@@ -95,7 +138,7 @@ export default function ReportBug() {
       <ErrorText error={error} />
       <Button
         label={busy ? 'Sending…' : 'Send report'}
-        disabled={busy || !message.trim()}
+        disabled={busy || (seriesId ? !problem || (problem === 'other' && !message.trim()) : !message.trim())}
         onPress={() => void send()}
       />
     </Screen>

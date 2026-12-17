@@ -1,14 +1,14 @@
-// The app's side of the English volume lookup (shared code in supabase/functions/_shared).
+// The app's side of the English volume lookup. The lookup itself runs on the server
+// (supabase/functions/sync-series, sharing supabase/functions/_shared/volume-lookup.ts), which
+// saves what it finds to the shared catalog: phones only read the catalog.
 
 import type { Series } from './data';
 import { supabase } from './supabase';
-import { LIST_RULES_UPDATED_AT, syncEnglishVolumes as syncShared, type SyncResult } from '@shared/volume-lookup.ts';
+import { LIST_RULES_UPDATED_AT, type SyncResult } from '@shared/volume-lookup.ts';
 
 export type { SyncResult };
 
 const STALE_AFTER_DAYS = 7;
-
-export const googleBooksKey = process.env.EXPO_PUBLIC_GOOGLE_BOOKS_API_KEY ?? '';
 
 export function needsVolumeSync(series: Series & { volumes_synced_at?: string | null }): boolean {
   if (!series.volumes_synced_at) return true;
@@ -18,9 +18,15 @@ export function needsVolumeSync(series: Series & { volumes_synced_at?: string | 
 }
 
 /**
- * Saves the found single volumes and omnibus editions. Volumes entered by hand keep
- * their values; only empty fields are filled in. Imported volumes are refreshed.
+ * Has the server look up and save the found single volumes and omnibus editions. Volumes
+ * entered by hand keep their values; only empty fields are filled in.
  */
-export function syncEnglishVolumes(series: Series, otherNames: string[] = []): Promise<SyncResult> {
-  return syncShared(supabase, series, otherNames, { googleKey: googleBooksKey });
+export async function syncEnglishVolumes(series: Pick<Series, 'id'>): Promise<SyncResult> {
+  const { data, error } = await supabase.functions.invoke('sync-series', { body: { seriesId: series.id } });
+  if (error) {
+    // The server's own message ("Add this series to your library first.") is in the response.
+    const body = await (error as { context?: Response }).context?.json?.().catch(() => null);
+    throw new Error(body?.error ?? 'Could not look up volumes right now. Try again later.');
+  }
+  return data as SyncResult;
 }

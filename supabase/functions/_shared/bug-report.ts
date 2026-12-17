@@ -5,6 +5,14 @@
 type Client = any;
 
 const env = (k: string) => Deno.env.get(k) ?? '';
+/** What's wrong with a series, as picked on its "Report a problem" screen. */
+const PROBLEMS: Record<string, string> = {
+  missing_volumes: 'Missing volumes',
+  wrong_cover: 'Wrong cover',
+  wrong_details: 'Wrong title or details',
+  other: 'Something else',
+};
+
 const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -25,8 +33,14 @@ export async function emailBugReport(db: Client, id: string): Promise<{ sent: bo
   if (error || !r) return { sent: false, error: error?.message ?? 'report not found' };
   if (r.emailed_at) return { sent: true };
   const to = await ownerEmail(db);
-  if (!to) return { sent: false, error: 'no address to send bug reports to' };
-  if (!env('RESEND_API_KEY')) return { sent: false, error: 'RESEND_API_KEY is not set' };
+  if (!to) {
+    console.error(`Bug report ${id}: no address to send it to`);
+    return { sent: false, error: 'no address to send bug reports to' };
+  }
+  if (!env('RESEND_API_KEY')) {
+    console.error(`Bug report ${id}: RESEND_API_KEY is not set`);
+    return { sent: false, error: 'RESEND_API_KEY is not set' };
+  }
 
   const { data: who } = await db.auth.admin.getUserById(r.user_id);
   const from = who?.user?.email ?? 'unknown account';
@@ -36,14 +50,30 @@ export async function emailBugReport(db: Client, id: string): Promise<{ sent: bo
     const { data } = await db.storage.from('bug-screenshots').createSignedUrl(r.screenshot_path, 7 * 86400);
     shot = data?.signedUrl ?? '';
   }
+  // A report from a series page ("Report a problem"): which series, and what's wrong with it.
+  let series: { title_display: string; anilist_id: number | null } | null = null;
+  if (r.series_id) {
+    const { data } = await db.from('series').select('title_display, anilist_id').eq('id', r.series_id).maybeSingle();
+    series = data;
+  }
+  const problem = PROBLEMS[r.problem as string] ?? null;
   const details = [
+    ...(r.series_id
+      ? [
+          `Series: ${series?.title_display ?? 'deleted'} (id ${r.series_id})`,
+          ...(series?.anilist_id ? [`AniList: https://anilist.co/manga/${series.anilist_id}`] : []),
+          ...(problem ? [`Problem: ${problem}`] : []),
+        ]
+      : []),
     `From: ${from}`,
     `App version: ${r.app_version ?? 'unknown'}`,
     `Phone: ${r.device ?? 'unknown'} (${r.platform ?? '?'})`,
     `Sent: ${new Date(r.created_at).toUTCString()}`,
   ];
   const firstLine = String(r.message).split('\n')[0].slice(0, 60);
-  const subject = `Manga Tracker bug report: ${firstLine}${r.message.length > 60 ? '…' : ''}`;
+  const subject = r.series_id
+    ? `Manga Tracker series report: ${series?.title_display ?? 'a series'}${problem ? ` (${problem})` : ''}`
+    : `Manga Tracker bug report: ${firstLine}${r.message.length > 60 ? '…' : ''}`;
   const text = `${r.message}\n\n${details.join('\n')}${shot ? `\nScreenshot (link works for 7 days): ${shot}` : ''}`;
   const html =
     `<p style="white-space:pre-wrap;font-size:15px">${escapeHtml(r.message)}</p>` +
@@ -64,7 +94,13 @@ export async function emailBugReport(db: Client, id: string): Promise<{ sent: bo
       html,
     }),
   });
-  if (!res.ok) return { sent: false, error: `email failed (${res.status})` };
+  if (!res.ok) {
+    // Shown in Supabase > Edge Functions > Logs, so a refused email (wrong key, unverified
+    // sender, test sender to another address) can be seen without reading the code.
+    const reason = (await res.text().catch(() => '')).slice(0, 300);
+    console.error(`Bug report ${id}: Resend refused the email (${res.status}) ${reason}`);
+    return { sent: false, error: `email failed (${res.status}) ${reason}`.trim() };
+  }
   await db.from('bug_reports').update({ emailed_at: new Date().toISOString() }).eq('id', id);
   return { sent: true };
 }

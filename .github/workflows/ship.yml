@@ -33,6 +33,11 @@ jobs:
         run: |
           sudo systemctl start postgresql.service
           PSQL="sudo -u postgres psql" scripts/ci/reported-books.sh
+      # Role rules: regular users and admins, with today's catalog rules and with the stage 4 draft.
+      - name: Role rules
+        run: |
+          PSQL="sudo -u postgres psql" scripts/ci/rbac-check.sh
+          PSQL="sudo -u postgres psql" scripts/ci/rbac-check.sh --stage4
 
   ship:
     needs: check
@@ -83,6 +88,9 @@ jobs:
       - name: Bug report emailer
         if: steps.changed.outputs.server == 'yes'
         run: npx --yes supabase@latest functions deploy bug-report --use-api --project-ref "$SUPABASE_REF" --yes
+      - name: Volume lookup for the app
+        if: steps.changed.outputs.server == 'yes'
+        run: npx --yes supabase@latest functions deploy sync-series --use-api --project-ref "$SUPABASE_REF" --yes
       - name: Phone update
         if: steps.changed.outputs.app == 'yes'
         env:

@@ -156,66 +156,32 @@ export async function addSeriesFromAniList(
   m: AniListManga,
   { wishlist = false }: { wishlist?: boolean } = {},
 ): Promise<AddResult> {
-  let seriesId: string | null = null;
-  let matchedExisting: AddResult['matchedExisting'] = null;
-
-  const byId = check(await supabase.from('series').select('id').eq('anilist_id', m.id).maybeSingle());
-  if (byId) {
-    seriesId = byId.id;
-    matchedExisting = 'anilist';
-  }
-
   const entries = buildTitleEntries({
     romaji: m.title.romaji,
     english: m.title.english,
     native: m.title.native,
     synonyms: m.synonyms,
   });
-
-  if (!seriesId) {
-    const matches = check(
-      await supabase.rpc('find_series_by_titles', { candidates: entries.map((e) => e.normalized) }),
-    ) as Series[];
-    // A title match on a series already tied to a different AniList entry is a different work
-    // (for example the light novel versus the manga), so only reuse unlinked or same-ID rows.
-    const match = matches.find((s) => s.anilist_id === null || s.anilist_id === m.id);
-    if (match) {
-      seriesId = match.id;
-      matchedExisting = 'title';
-      await supabase.from('series').update({ anilist_id: m.id }).eq('id', match.id).is('anilist_id', null);
-    }
-  }
-
-  if (!seriesId) {
-    const created = check(
-      await supabase
-        .from('series')
-        .insert({
-          anilist_id: m.id,
-          title_display: displayTitle(m),
-          title_romaji: m.title.romaji,
-          title_english: m.title.english,
-          title_native: m.title.native,
-          cover_url: m.coverImage.extraLarge ?? m.coverImage.large,
-          cover_color: m.coverImage.color,
-          status: m.status,
-          format: m.format,
-          country: m.countryOfOrigin,
-          genres: m.genres ?? null,
-        })
-        .select('id')
-        .single(),
-    );
-    if (!created) throw new Error('Could not create the series');
-    seriesId = created.id as string;
-  }
-
-  if (entries.length) {
-    await supabase.from('series_titles').upsert(
-      entries.map((e) => ({ series_id: seriesId, ...e })),
-      { onConflict: 'series_id,normalized', ignoreDuplicates: true },
-    );
-  }
+  // Checked by the database (add_series_from_anilist): it reuses the series with this AniList id
+  // or a matching name, and only creates one when there's none.
+  const added = check(
+    await supabase.rpc('add_series_from_anilist', {
+      p_anilist_id: m.id,
+      p_title_display: displayTitle(m),
+      p_title_romaji: m.title.romaji,
+      p_title_english: m.title.english,
+      p_title_native: m.title.native,
+      p_cover_url: m.coverImage.extraLarge ?? m.coverImage.large,
+      p_cover_color: m.coverImage.color,
+      p_status: m.status,
+      p_format: m.format,
+      p_country: m.countryOfOrigin,
+      p_genres: m.genres ?? null,
+      p_titles: entries,
+    }),
+  ) as { seriesId: string; matchedExisting: AddResult['matchedExisting'] } | null;
+  if (!added) throw new Error('Could not add the series');
+  const { seriesId, matchedExisting } = added;
 
   return { seriesId, matchedExisting, ...(await follow(seriesId, wishlist)) };
 }
@@ -267,38 +233,15 @@ export async function addSeriesByName(name: string, coverUrl: string | null = nu
   // "devil's candy" typed in lowercase is saved as "Devil's Candy".
   const title = titleCase(name.trim());
   const entries = buildTitleEntries({ romaji: null, english: title, native: null, synonyms: [] });
-  const matches = check(
-    await supabase.rpc('find_series_by_titles', { candidates: entries.map((e) => e.normalized) }),
-  ) as Series[];
-  // Only reuse a series that was also added by name: one linked to AniList is the main entry
-  // of a work, while a name can mean another edition (Pretty Guardian Sailor Moon).
-  let seriesId = matches.find((s) => s.anilist_id === null)?.id as string | undefined;
-  const matchedExisting: AddResult['matchedExisting'] = seriesId ? 'title' : null;
-  if (seriesId) {
-    // Added earlier under a lowercase name or without a picture: tidy it up.
-    const old = matches.find((s) => s.id === seriesId);
-    const patch: Record<string, unknown> = {};
-    if (old && old.title_display === old.title_display.toLowerCase())
-      patch.title_display = titleCase(old.title_display);
-    if (old && !old.cover_url && coverUrl) patch.cover_url = coverUrl;
-    if (Object.keys(patch).length) await supabase.from('series').update(patch).eq('id', seriesId);
-  }
-  if (!seriesId) {
-    const created = check(
-      await supabase
-        .from('series')
-        .insert({ title_display: title, title_english: title, format: 'MANGA', cover_url: coverUrl })
-        .select('id')
-        .single(),
-    );
-    if (!created) throw new Error('Could not create the series');
-    seriesId = created.id as string;
-    if (entries.length)
-      await supabase.from('series_titles').upsert(
-        entries.map((e) => ({ series_id: seriesId, ...e })),
-        { onConflict: 'series_id,normalized', ignoreDuplicates: true },
-      );
-  }
+  // Checked by the database (add_series_by_name): only a series also added by name is reused
+  // (one linked to AniList is the main entry of a work, while a name can mean another edition,
+  // like Pretty Guardian Sailor Moon). A reused one added in lowercase or without a picture is
+  // tidied up.
+  const added = check(
+    await supabase.rpc('add_series_by_name', { p_title: title, p_cover_url: coverUrl, p_titles: entries }),
+  ) as { seriesId: string; matchedExisting: AddResult['matchedExisting'] } | null;
+  if (!added) throw new Error('Could not add the series');
+  const { seriesId, matchedExisting } = added;
   return { seriesId, matchedExisting, ...(await follow(seriesId, false)) };
 }
 
@@ -307,22 +250,12 @@ export async function addSeriesByName(name: string, coverUrl: string | null = nu
  * and, for one edition of a work printed more than once, the English publisher to keep to.
  */
 export async function saveLookupSettings(seriesId: string, booksTitle: string, publisher: string) {
-  check(
-    await supabase
-      .from('series')
-      .update({ publisher_en: publisher.trim() || null })
-      .eq('id', seriesId),
-  );
   const entries = booksTitle.trim()
     ? buildTitleEntries({ romaji: null, english: booksTitle.trim(), native: null, synonyms: [] })
     : [];
-  if (entries.length)
-    check(
-      await supabase.from('series_titles').upsert(
-        entries.map((e) => ({ series_id: seriesId, ...e })),
-        { onConflict: 'series_id,normalized', ignoreDuplicates: true },
-      ),
-    );
+  check(
+    await supabase.rpc('set_lookup_settings', { p_series_id: seriesId, p_publisher: publisher, p_titles: entries }),
+  );
 }
 
 /**
@@ -331,30 +264,7 @@ export async function saveLookupSettings(seriesId: string, booksTitle: string, p
  * series is then left alone by automatic lookups; covers come from the ISBNs.
  */
 export async function setVolumeIsbns(seriesId: string, isbns: string[]) {
-  check(await supabase.from('series').update({ format: 'ISBN_LIST' }).eq('id', seriesId));
-  // Volumes past the end of the list (found earlier by name) become empty placeholders,
-  // which the app hides.
-  check(
-    await supabase
-      .from('volumes')
-      .update({ isbn: null, cover_url: null, release_date: null, source: 'inferred' })
-      .eq('series_id', seriesId)
-      .eq('edition', 'standard')
-      .gt('number', isbns.length),
-  );
-  check(
-    await supabase.from('volumes').upsert(
-      isbns.map((isbn, i) => ({
-        series_id: seriesId,
-        number: i + 1,
-        edition: 'standard',
-        isbn,
-        cover_url: null,
-        source: 'manual',
-      })),
-      { onConflict: 'series_id,number,edition' },
-    ),
-  );
+  check(await supabase.rpc('set_volume_isbns', { p_series_id: seriesId, p_isbns: isbns }));
 }
 
 /** Adds a built-in English edition (see catalog-search.ts) with its volumes' ISBNs. */
@@ -366,9 +276,13 @@ export async function addKnownEdition(e: {
 }): Promise<AddResult> {
   const result = await addSeriesByName(e.title);
   check(
-    await supabase.from('series').update({ publisher_en: e.publisher, status: e.status }).eq('id', result.seriesId),
+    await supabase.rpc('set_known_edition', {
+      p_series_id: result.seriesId,
+      p_publisher: e.publisher,
+      p_status: e.status,
+      p_isbns: e.isbns,
+    }),
   );
-  await setVolumeIsbns(result.seriesId, e.isbns);
   return result;
 }
 
@@ -539,7 +453,7 @@ async function fillGenres(series: Series[]) {
       if (!g) return;
       s.genres = g.genres;
       s.tags = g.tags;
-      await supabase.from('series').update({ genres: g.genres, tags: g.tags }).eq('id', s.id);
+      await supabase.rpc('fill_series_genres', { p_series_id: s.id, p_genres: g.genres, p_tags: g.tags });
     }),
   );
 }
@@ -571,9 +485,7 @@ function withCurrentProblems(series: Series, volumes: Volume[]): Series {
   });
   if (current.join('\n') === saved.join('\n')) return series;
   void supabase
-    .from('series')
-    .update({ health_problems: current })
-    .eq('id', series.id)
+    .rpc('set_health_problems', { p_series_id: series.id, p_problems: current })
     .then(() => undefined);
   return { ...series, health_problems: current };
 }
@@ -603,6 +515,12 @@ export async function loadSeries(seriesId: string): Promise<SeriesDetail> {
 // Writes
 // ---------------------------------------------------------------------------
 
+/** Whether the signed-in person is an admin (public.user_roles), who may change any series. */
+export async function isAdmin(): Promise<boolean> {
+  const { data } = await supabase.rpc('is_admin');
+  return data === true;
+}
+
 export async function updateFollow(seriesId: string, patch: Partial<Omit<UserSeries, 'series_id'>>) {
   check(
     await supabase
@@ -614,36 +532,6 @@ export async function updateFollow(seriesId: string, patch: Partial<Omit<UserSer
 
 export async function removeFromLibrary(seriesId: string) {
   check(await supabase.from('user_series').delete().eq('series_id', seriesId));
-}
-
-/** Adds standard-edition volumes by number; numbers that already exist are left alone. */
-export async function addVolumes(seriesId: string, numbers: number[], releaseDate: string | null = null) {
-  if (!numbers.length) return;
-  check(
-    await supabase.from('volumes').upsert(
-      numbers.map((number) => ({ series_id: seriesId, number, edition: 'standard', release_date: releaseDate })),
-      { onConflict: 'series_id,number,edition', ignoreDuplicates: true },
-    ),
-  );
-}
-
-/**
- * Sets a volume's ISBN and/or cover image link by hand. The volume is then treated as
- * entered by hand, so automatic refreshes keep these values. The server saves a copy of the
- * new cover on its next hourly run; the app shows the new sources right away.
- */
-export async function fixVolumeCover(volumeId: string, isbn: string | null, coverUrl: string | null) {
-  const patch: Record<string, unknown> = { source: 'manual' };
-  if (isbn) patch.isbn = isbn;
-  if (coverUrl) patch.cover_url = coverUrl;
-  check(await supabase.from('volumes').update(patch).eq('id', volumeId));
-}
-
-export async function updateVolume(
-  volumeId: string,
-  patch: Partial<Pick<Volume, 'release_date' | 'isbn' | 'first_chapter' | 'last_chapter'>>,
-) {
-  check(await supabase.from('volumes').update(patch).eq('id', volumeId));
 }
 
 /** Sets Owned / Read / Wishlist / Preordered on one or more volumes for the signed-in person. */
@@ -662,40 +550,11 @@ export async function setVolumeFlags(volumes: Volume[], patch: Partial<UserVolum
 }
 
 /**
- * Records chapters as read up to `upTo`, and moves the reading counter forward.
- * Chapters are stored on their own, so chapters read online before a volume
- * collects them are kept and can be linked to that volume later.
- */
-export async function markChaptersRead(seriesId: string, from: number, upTo: number) {
-  const numbers: number[] = [];
-  for (let n = Math.max(1, Math.floor(from)); n <= upTo; n++) numbers.push(n);
-  if (!Number.isInteger(upTo)) numbers.push(upTo); // e.g. chapter 45.5
-  if (numbers.length) {
-    const chapters = check(
-      await supabase
-        .from('chapters')
-        .upsert(
-          numbers.map((number) => ({ series_id: seriesId, number, source: 'manual' })),
-          { onConflict: 'series_id,number', ignoreDuplicates: false },
-        )
-        .select('id'),
-    ) as { id: string }[];
-    check(
-      await supabase.from('user_chapters').upsert(
-        chapters.map((c) => ({ chapter_id: c.id })),
-        { onConflict: 'user_id,chapter_id', ignoreDuplicates: true },
-      ),
-    );
-  }
-  await updateFollow(seriesId, { current_chapter: upTo });
-}
-
-/**
  * "Report a problem": asks the server's health check to look this series over again on its
  * next hourly run (the app also looks it up again right away).
  */
 export async function reportSeriesProblem(seriesId: string) {
-  check(await supabase.from('series').update({ health_requested_at: new Date().toISOString() }).eq('id', seriesId));
+  check(await supabase.rpc('request_series_check', { p_series_id: seriesId }));
 }
 
 /**
