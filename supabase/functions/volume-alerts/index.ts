@@ -16,8 +16,9 @@
 //
 // Secrets (supabase secrets set ...): ALERTS_SECRET (required, sent by the scheduler in the
 // x-alerts-secret header), RESEND_API_KEY (to send email), ALERTS_FROM (sender, default
-// Resend's test sender), ALERTS_TO (optional: send every digest to this address instead of
-// the account email), GOOGLE_BOOKS_API_KEY (optional extra volume source).
+// Resend's test sender; set a verified domain's address so Resend delivers to everyone),
+// BUG_REPORTS_TO (who gets bug reports; see _shared/bug-report.ts), GOOGLE_BOOKS_API_KEY
+// (optional extra volume source). Alerts always go to each person's own account email.
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -285,7 +286,7 @@ async function send(db: Client, dry: boolean, summary: Summary) {
 }
 
 /**
- * Sends one digest to a person: by email (to ALERTS_TO or their account email) and as a
+ * Sends one digest to a person: by email (to their own account email) and as a
  * notification on each phone where they use the app. `sent` is true if either got through.
  */
 async function deliver(
@@ -302,11 +303,10 @@ async function deliver(
   const entry: Summary = { subject: email.subject, items: digest.length, sent: false };
 
   // Email
-  let to = env('ALERTS_TO');
-  if (!to) {
-    const { data } = await db.auth.admin.getUserById(userId);
-    to = data?.user?.email ?? '';
-  }
+  // Always the person's own sign-in email. (An old ALERTS_TO secret used to redirect every
+  // digest to one address; it's ignored now, so friends' alerts never land in the owner's inbox.)
+  const { data: account } = await db.auth.admin.getUserById(userId);
+  const to = account?.user?.email ?? '';
   entry.to = to ? to.replace(/^(.).*@/, '$1…@') : null;
   if (dry) entry.text = email.text;
   if (noEmail) entry.emailSkipped = 'email alerts turned off';

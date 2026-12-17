@@ -6,7 +6,9 @@
 #
 # It walks you through adding the domain in Resend, then asks for a Resend key and a Supabase
 # access token (both pasted hidden, used for this run only, saved nowhere) and sets Supabase
-# to send through Resend from noreply@ your domain.
+# to send through Resend from noreply@ your domain. It also asks where bug reports should go
+# (you), and removes the old ALERTS_TO setting, so every person's new-volume alerts go to the
+# email they signed up with.
 
 param([string]$Domain = '')
 
@@ -77,6 +79,9 @@ function Call($method, $path, $body) {
   }
 }
 
+$bugTo = (Read-Host '   Your email address, for bug reports from the app').Trim()
+if ($bugTo -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') { Fail "'$bugTo' doesn't look like an email address." }
+
 Write-Host ''
 Write-Host '== Setting up Supabase' -ForegroundColor Cyan
 # Sign-in emails (reset codes, sign-up confirmations) go through Resend's mail server.
@@ -96,9 +101,20 @@ Ok "sign-in emails come from $sender"
 # New-volume alert emails, sent by the alert job.
 Call 'Post' 'secrets' @(
   @{ name = 'ALERTS_FROM'; value = "Manga Tracker <$sender>" },
-  @{ name = 'RESEND_API_KEY'; value = $resendKey }
+  @{ name = 'RESEND_API_KEY'; value = $resendKey },
+  @{ name = 'BUG_REPORTS_TO'; value = $bugTo }
 ) | Out-Null
 Ok "volume alerts come from $sender"
+Ok "bug reports go to $bugTo"
+
+# The old ALERTS_TO setting sent everyone's alerts to one inbox. The alert job ignores it now;
+# removing it keeps the settings list clear. (Not there: nothing to remove.)
+$names = @((Call 'Get' 'secrets' $null) | ForEach-Object { $_.name })
+if ($names -contains 'ALERTS_TO') {
+  Call 'Delete' 'secrets' @('ALERTS_TO') | Out-Null
+  Ok 'removed the old ALERTS_TO setting'
+}
+Ok "each person's alerts go to the email they signed up with"
 
 Write-Host ''
 Write-Host 'Done. To try it, sign out in the app, tap "Forgot password?" and enter any email of yours' -ForegroundColor Green

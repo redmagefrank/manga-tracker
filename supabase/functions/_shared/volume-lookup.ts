@@ -5,6 +5,7 @@
 // Google Books (optional API key) and Open Library search (no key).
 
 import { aniListInfo } from './anilist-info.ts';
+import { imageSize, isPlaceholderCover } from './cover-sources.ts';
 import { mangaUpdatesInfo } from './mangaupdates.ts';
 import { wikipediaVolumes } from './wikipedia.ts';
 import {
@@ -19,6 +20,7 @@ import {
   searchNames,
   singleVolume,
   strayIsbns,
+  subtitleTwins,
   titleCase,
   type BookListing,
   type ParsedOmnibus,
@@ -60,6 +62,7 @@ const COLLECTED_QUERIES = ['omnibus', 'deluxe', '"in-1"', 'edition'];
 const VARIANT_PAGES = 2; // other spellings of the name: enough to catch volumes listed only under that spelling
 
 type GoogleItem = {
+  saleInfo?: { isEbook?: boolean };
   volumeInfo?: {
     title?: string;
     subtitle?: string;
@@ -91,7 +94,7 @@ async function fetchListings(
       maxResults: String(pageSize),
       startIndex: String(page * pageSize),
       fields:
-        'totalItems,items(volumeInfo(title,subtitle,language,publisher,publishedDate,industryIdentifiers,imageLinks))',
+        'totalItems,items(saleInfo(isEbook),volumeInfo(title,subtitle,language,publisher,publishedDate,industryIdentifiers,imageLinks))',
     });
     if (key) params.set('key', key); // without a key Google still answers, with a lower daily limit
     const res = await fetch(`${API}?${params}`);
@@ -112,6 +115,8 @@ async function fetchListings(
     for (const it of items) {
       const v = it.volumeInfo;
       if (!v?.title) continue;
+      // An ebook edition has its own ISBN, which no shelf copy carries (and cover sites rarely have).
+      if (it.saleInfo?.isEbook) continue;
       out.push({
         title: v.title,
         subtitle: v.subtitle,
@@ -129,6 +134,83 @@ async function fetchListings(
 }
 
 const OPEN_LIBRARY = 'https://openlibrary.org/search.json';
+
+/**
+ * Whether Penguin Random House has a real cover for this ISBN (it distributes most English
+ * manga in print): true for a cover, false for its "Cover Coming Soon" stand-in, null when it
+ * couldn't be asked. The stand-in often means an ebook ISBN, but also a book PRH doesn't carry
+ * (Tokyopop) or one too new for a picture, so it's only a hint.
+ */
+export async function hasPrintCover(isbn: string): Promise<boolean | null> {
+  const url = `https://images.penguinrandomhouse.com/cover/${isbn}`;
+  // A plain timer, not AbortSignal.timeout: the phone's JavaScript engine may not have it.
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 8000);
+  try {
+    const res = await fetch(url, { signal: abort.signal });
+    if (!res.ok) {
+      await res.body?.cancel();
+      return res.status === 404 ? false : null;
+    }
+    const size = imageSize(new Uint8Array(await res.arrayBuffer()));
+    return size ? !isPlaceholderCover(url, size.width, size.height) : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** At most this many volumes get the print check per lookup, to stay quick and polite. */
+const MAX_PRINT_CHECKS = 12;
+
+/**
+ * Catalogues list a volume's ebook and print book with their own ISBNs, and either can be
+ * picked. Where a volume had another ISBN to choose from, the picked one is checked at Penguin
+ * Random House: when it has no cover there and the other one does, the other one (most likely
+ * the print book) is taken instead. Otherwise nothing changes, so a new print book that has no
+ * picture yet, or a publisher PRH doesn't carry, keeps its ISBN. Volumes from Wikipedia's list
+ * are left alone (it names the print ISBN).
+ */
+async function preferPrintIsbns(
+  volumes: ParsedVolume[],
+  listings: BookListing[],
+  names: string[],
+  wiki: ParsedVolume[],
+  finishedCount?: number | null,
+): Promise<ParsedVolume[]> {
+  const chosen = new Set(volumes.map((v) => v.isbn).filter(Boolean));
+  if (!chosen.size) return volumes;
+  const fromWiki = new Set(wiki.filter((v) => v.isbn).map((v) => v.number));
+  // The same search without the picked ISBNs: what each volume would have been otherwise.
+  const others = new Map(
+    parseVolumes(
+      listings.filter((l) => !l.isbn13 || !chosen.has(l.isbn13)),
+      names,
+      [],
+      finishedCount,
+    )
+      .filter((v) => v.isbn)
+      .map((v) => [v.number, v]),
+  );
+  const todo = volumes
+    .filter((v) => v.isbn && !fromWiki.has(v.number) && others.has(v.number))
+    .slice(0, MAX_PRINT_CHECKS);
+  if (!todo.length) return volumes;
+  const swaps = new Map<number, ParsedVolume>();
+  await Promise.all(
+    todo.map(async (v) => {
+      if ((await hasPrintCover(v.isbn!)) !== false) return;
+      const other = others.get(v.number)!;
+      if ((await hasPrintCover(other.isbn!)) === true) swaps.set(v.number, other);
+    }),
+  );
+  if (!swaps.size) return volumes;
+  return volumes.map((v) => {
+    const o = swaps.get(v.number);
+    return o ? { ...v, isbn: o.isbn, coverUrl: o.coverUrl } : v;
+  });
+}
 
 /** Open Library search: `title` matches the title field, `q` also matches other spellings it has on file. */
 async function fetchOpenLibrary(
@@ -178,6 +260,8 @@ export type EnglishEditions = {
   problems?: string[];
   /** The list came from Wikipedia (so its shape, e.g. 2-in-1s only, can be trusted). */
   fromWikipedia?: boolean;
+  /** The series' name as the books write it, when it differs from AniList's (see subtitleTwins). */
+  bookNames?: string[];
 };
 
 export type LookupOptions = {
@@ -189,6 +273,8 @@ export type LookupOptions = {
   google?: boolean;
   /** Also ask MangaUpdates for other names and the English volume count (server only). */
   mangaUpdates?: boolean;
+  /** false: skip the Penguin Random House check that prefers print ISBNs over ebook ones. */
+  printCheck?: boolean;
   /**
    * Family names of the writer and artist: Open Library is also searched by name and author,
    * which finds books whose name is a common word ("Model") buried under unrelated books.
@@ -270,11 +356,17 @@ export async function findEnglishVolumes(
   const wiki =
     options.oneVolume && wikiFound.volumes.length > 1 ? { ...wikiFound, volumes: [], omnibuses: [] } : wikiFound;
   const listings = [...g, ...o];
+  // The books may write the main name differently from AniList ("Alice in the Country of
+  // Hearts: My Fanatic Rabbit" for AniList's "...of the Heart: ..."): same subtitle, same series.
+  const bookNames = subtitleTwins(listings, allNames);
+  allNames.push(...bookNames);
   const omnibuses = mergeOmnibuses(wiki.omnibuses, parseOmnibuses(listings, allNames));
   // Wikipedia shows the English release is omnibus-only: don't guess singles from stray listings.
   const omnibusOnly = wiki.omnibuses.length > 0 && wiki.volumes.length === 0;
   if (wiki.failed) trouble.add("Wikipedia couldn't be reached, so the list may be incomplete");
   let volumes = omnibusOnly ? [] : parseVolumes(listings, allNames, wiki.volumes, options.finishedCount);
+  if (options.printCheck !== false)
+    volumes = await preferPrintIsbns(volumes, listings, allNames, wiki.volumes, options.finishedCount);
   // Nothing numbered: a series printed as one book is listed under its name alone.
   if (!volumes.length && !omnibuses.length) {
     const one = singleVolume(listings, allNames, options.oneVolume);
@@ -286,6 +378,7 @@ export async function findEnglishVolumes(
     wikipediaFailed: wiki.failed,
     fromWikipedia: wiki.volumes.length + wiki.omnibuses.length > 0,
     problems: [...trouble],
+    bookNames,
   };
 }
 
@@ -616,7 +709,7 @@ export async function syncEnglishVolumes(
   const status = al?.status ?? (mu?.englishComplete ? 'FINISHED' : null);
   if (status && status !== (series as { status?: string | null }).status)
     await db.from('series').update({ status }).eq('id', series.id);
-  const { volumes, omnibuses, wikipediaFailed, problems, fromWikipedia } = await findEnglishVolumes(
+  const { volumes, omnibuses, wikipediaFailed, problems, fromWikipedia, bookNames } = await findEnglishVolumes(
     series,
     otherNames,
     {
@@ -687,11 +780,20 @@ export async function syncEnglishVolumes(
   // ISBNs saved earlier that belong to another book with the same name: cleared, so the
   // volume is looked up again below (and its wrong cover fetched afresh).
   await dropStrayIsbns(db, series.id);
+  // Each volume is looked up by the first name given: the books' own spelling, when it differs
+  // from AniList's, finds them (a search for "...of the Heart: My Fanatic Rabbit 1" doesn't).
+  const lookupNames = [
+    ...(bookNames ?? []),
+    series.title_english,
+    series.title_display,
+    series.title_romaji,
+    ...otherNames,
+  ].filter(Boolean) as string[];
   // Volumes the series-wide search didn't turn up: look each one up on its own.
   const isbnsFound = await fillMissingIsbns(
     db,
     series.id,
-    [series.title_english, series.title_display, series.title_romaji, ...otherNames].filter(Boolean) as string[],
+    lookupNames,
     options.googleKey,
     options.google !== false,
     series.publisher_en?.trim() ?? '',
@@ -701,7 +803,7 @@ export async function syncEnglishVolumes(
   const collectedFound = await fillCollectedBooks(
     db,
     series.id,
-    [series.title_english, series.title_display, series.title_romaji, ...otherNames].filter(Boolean) as string[],
+    lookupNames,
     options.googleKey,
     options.google !== false,
     series.publisher_en?.trim() ?? '',
