@@ -105,7 +105,11 @@ async function findSeries(q: string, onSure?: (sure: Found[]) => void): Promise<
         ...m,
         // Looked up ahead of time (see indexedFirstIsbns): no need to look again below.
         coverLookedUp: indexedIsbns.has(m.id),
-        englishCovers: englishCoversFor(m, withVolumes.get(m.id), indexedIsbns.get(m.id) ?? firstEnglishIsbn(m, bookNames)),
+        englishCovers: englishCoversFor(
+          m,
+          withVolumes.get(m.id),
+          indexedIsbns.get(m.id) ?? firstEnglishIsbn(m, bookNames),
+        ),
       }));
   // An empty answer counts nothing as found in Open Library: only the sure ones pass.
   onSure?.(shown(new Map(), new Set()));
@@ -116,7 +120,9 @@ async function findSeries(q: string, onSure?: (sure: Found[]) => void): Promise<
   const [bookNames, oneShotBooks] = await Promise.all([
     bookNamesAnswer,
     Promise.all(
-      oneShots.slice(0, 5).map(async ({ m, title }) => (oneShotIsBook(m, await englishBookNames(title, 'title')) ? [m.id] : [])),
+      oneShots
+        .slice(0, 5)
+        .map(async ({ m, title }) => (oneShotIsBook(m, await englishBookNames(title, 'title')) ? [m.id] : [])),
     ).then((ids) => new Set(ids.flat())),
   ]);
   return shown(bookNames, oneShotBooks);
@@ -472,8 +478,8 @@ export default function Search() {
             English covers are still loading ({Math.floor((coverProgress.done / coverProgress.total) * 100)}% done)
           </T>
           <T size={13} secondary>
-            We’re fetching the English cover for every popular series. Until a series’ cover is ready, it
-            shows a plain tile. This should be finished by tomorrow.
+            We’re fetching the English cover for every popular series. Until a series’ cover is ready, it shows a plain
+            tile. This should be finished by tomorrow.
           </T>
         </Card>
       ) : null}
@@ -481,6 +487,21 @@ export default function Search() {
         <Pressable onPress={addByName} disabled={addingByName} accessibilityRole="button">
           <T size={13} weight="600" color={theme.accent}>
             {addingByName ? 'Adding…' : `Can't find it? Add "${query.trim()}" by its name`}
+          </T>
+        </Pressable>
+      ) : null}
+      {query.trim().length >= 2 && !waiting && (suggestions.length === 0 || (showAll && ranked.length === 0)) ? (
+        <Pressable
+          onPress={() =>
+            router.push({
+              pathname: '/report-bug',
+              params: { message: `Missing series: I searched for "${query.trim()}" and couldn't find it.` },
+            })
+          }
+          accessibilityRole="button"
+        >
+          <T size={13} weight="600" color={theme.accent}>
+            Or report it missing, and it gets added for everyone
           </T>
         </Pressable>
       ) : null}
