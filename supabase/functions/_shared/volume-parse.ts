@@ -924,12 +924,16 @@ const NOT_A_LINE =
  * A line of books the publisher names its own way: "Fullmetal Alchemist (Fullmetal Edition),
  * Vol. 1" gives "Fullmetal Edition". One or two capitalised words before "Edition".
  */
+const VIZBIG = 'VIZBIG Edition';
+const NAMED_LINE = /\b((?:[A-Z][A-Za-z']*\s+)?[A-Z][A-Za-z']*)\s+Edition\b/;
 function namedEdition(text: string): string | null {
-  const m = text.match(/\b((?:[A-Z][A-Za-z']*\s+)?[A-Z][A-Za-z']*)\s+Edition\b/);
+  const m = text.match(NAMED_LINE);
   if (!m) return null;
   const words = m[1].split(/\s+/).filter((w) => !NOT_A_LINE.test(w));
   if (!words.length || NOT_A_LINE.test(m[1])) return null;
-  // "VIZBIG" keeps its capitals; other words are written as the publisher spells them.
+  // VIZ's 3-in-1 line, however a listing spells it ("Vizbig", "VizBig", "Kenshin Vizbig"):
+  // one line, so the same books aren't split over three.
+  if (words.some((w) => /^vizbig$/i.test(w))) return VIZBIG;
   return `${words.join(' ')} Edition`;
 }
 
@@ -944,8 +948,10 @@ type OmnibusParts = {
 export function omnibusParts(text: string): OmnibusParts | null {
   const line = lineOf(text);
   if (!line) return null;
-  // Death Note's Black Edition is always two volumes a book.
-  const perBook = Number(text.match(/\b([2-9])[- ]in[- ]1\b/i)?.[1]) || (line === 'black' ? 2 : null);
+  // Death Note's Black Edition is always two volumes a book, VIZ's VIZBIG Edition three.
+  const perBook =
+    Number(text.match(/\b([2-9])[- ]in[- ]1\b/i)?.[1]) ||
+    (line === 'black' ? 2 : line === `${NAMED_EDITION_PREFIX}${VIZBIG}` ? 3 : null);
   let from: number | null = null;
   let to: number | null = null;
   let rest = text;
@@ -972,10 +978,8 @@ export function omnibusParts(text: string): OmnibusParts | null {
       }
     }
   }
-  if (line.startsWith(NAMED_EDITION_PREFIX)) {
-    const name = line.slice(NAMED_EDITION_PREFIX.length).replace(/ Edition$/, '');
-    rest = rest.replace(new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+edition\\b`, 'i'), ' ');
-  }
+  // The words that named the line ("Kenshin Vizbig Edition"), as lineOf read them.
+  if (line.startsWith(NAMED_EDITION_PREFIX)) rest = rest.replace(NAMED_LINE, ' ');
   rest = rest
     .replace(LINE_WORDS, ' ')
     .replace(/[([]\s*[)\]]/g, ' ')
@@ -1028,12 +1032,22 @@ function numberLine(line: CollectedEdition, list: ParsedOmnibus[]): ParsedOmnibu
   const highest = Math.max(0, ...out.keys());
   for (let n = 1; n < highest; n++) {
     if (out.has(n)) continue;
-    const from = uniform ? (n - 1) * size + 1 : null;
+    let [from, to] = uniform ? [(n - 1) * size + 1, n * size] : [null, null];
+    // One book missing between two known ones, the gap the same size as a neighbour: it holds
+    // the volumes in between (Shaman King's omnibus 9 is 25-27, between 22-24 and 28-30, though
+    // the last books are 2-in-1s so the line isn't regular).
+    const before = out.get(n - 1);
+    const after = out.get(n + 1);
+    if (from === null && before?.coversTo != null && after?.coversFrom != null) {
+      const gap = after.coversFrom - before.coversTo - 1;
+      const sizes = [before, after].map((o) => o.coversTo! - o.coversFrom! + 1);
+      if (gap > 0 && sizes.includes(gap)) [from, to] = [before.coversTo + 1, after.coversFrom - 1];
+    }
     out.set(n, {
       line,
       number: n,
       coversFrom: from,
-      coversTo: from && from + size - 1,
+      coversTo: to,
       releaseDate: null,
       approximateDate: false,
       isbn: null,

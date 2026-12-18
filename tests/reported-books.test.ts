@@ -619,3 +619,48 @@ test('reported: omnibus ranges come from the subtitle, and missing books are sea
     globalThis.fetch = realFetch;
   }
 });
+
+test('reported: VIZBIG books are one line of 3-in-1s, however the listing spells it (Dec 18)', async () => {
+  const { parseOmnibuses } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const book = (title: string, isbn13: string) => ({
+    title, subtitle: null, isbn13, publishedDate: '2009', language: 'en', publisher: 'VIZ Media',
+  });
+  const found = parseOmnibuses(
+    [
+      book('Rurouni Kenshin (VIZBIG Edition), Vol. 1', '9781421520735'),
+      book('Rurouni Kenshin: Kenshin Vizbig Edition, Vol. 2', '9781421520742'),
+      book('Rurouni Kenshin (VizBig Edition), Vol. 4', '9781421520766'),
+    ],
+    ['Rurouni Kenshin'],
+  );
+  assert.deepEqual(found.map((o) => [o.line, o.number, o.coversFrom, o.coversTo, o.isbn]), [
+    ['named:VIZBIG Edition', 1, 1, 3, '9781421520735'],
+    ['named:VIZBIG Edition', 2, 4, 6, '9781421520742'],
+    ['named:VIZBIG Edition', 3, 7, 9, null],
+    ['named:VIZBIG Edition', 4, 10, 12, '9781421520766'],
+  ]);
+});
+
+test('reported: one omnibus missing between two known ones holds the volumes in between (Dec 18)', async () => {
+  const { parseOmnibuses } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const book = (title: string, isbn13: string) => ({
+    title, subtitle: null, isbn13, publishedDate: '2022', language: 'en', publisher: 'Kodansha',
+  });
+  // Shaman King's omnibuses are 3-in-1 until the last two, which are 2-in-1.
+  const found = parseOmnibuses(
+    [
+      book('Shaman King Omnibus 8 (Vol. 22-24)', '9781646513888'),
+      book('Shaman King Omnibus 10 (Vol. 28-30)', '9781646514779'),
+      book('Shaman King Omnibus 11 (Vol. 31-32)', '9781646514786'),
+    ],
+    ['Shaman King'],
+  );
+  const nine = found.find((o) => o.number === 9);
+  assert.deepEqual([nine?.coversFrom, nine?.coversTo, nine?.inferred], [25, 27, true]);
+  // A gap that matches neither neighbour stays unknown.
+  const odd = parseOmnibuses(
+    [book('Shaman King Omnibus 1 (Vol. 1-3)', '9781646512003'), book('Shaman King Omnibus 3 (Vol. 9-11)', '9781646512065')],
+    ['Shaman King'],
+  );
+  assert.equal(odd.find((o) => o.number === 2)?.coversFrom, null);
+});

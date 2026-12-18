@@ -5,6 +5,13 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 18, 2026
 
+- VIZBIG books are one line now. VIZ's VIZBIG Edition had been saved under several spellings
+  ("Vizbig", "VizBig", "Kenshin Vizbig"), so Dragon Ball, Fushigi Yûgi, InuYasha, Rurouni
+  Kenshin and Vagabond each showed the same books split over two or three rows with no idea
+  what was inside. They're merged, and every VIZBIG book counts as 3 volumes (book 2 holds
+  vols. 4–6). Also, a collected book missing between two known ones now gets the volumes in
+  between (Shaman King's omnibus 9 holds 25–27), so it no longer shows as unknown.
+
 - The reader who followed the separate Fruits Basket Collector's Edition entry follows Fruits
   Basket now, so their Collector's books (marks kept) show in their library again.
 
