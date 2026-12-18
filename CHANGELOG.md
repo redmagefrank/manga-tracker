@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 18, 2026
 
+- Fairy Tail Side Stories is one series of three books: 1 Twin Dragons of Saber Tooth,
+  2 Rhodonite, 3 Lightning Gods. The "Fairy Tail: Rhodonite" entry takes that name and all
+  three books, and the empty Twin Dragons entry nobody followed is removed.
+
 - No more guessed volume 1s. When no catalogue listing named its volume, the lookup took the
   oldest book titled with the series' name for vol. 1, which gave GIRL FRIENDS a 1986 book and
   The Electric Tale of Pikachu a 1966 one. A series known to have several volumes now gets no
