@@ -810,3 +810,41 @@ test('reported: a release date whose footnote cites a digital store is digital o
   const { wikiEditions } = await import('../supabase/functions/_shared/volume-parse.ts');
   assert.deepEqual(wikiEditions(text, ['Initial D']).digital, [34]);
 });
+
+// Series stuck at vol. 1 (Dec 18): with no listing naming a volume, the oldest one titled with
+// the series' name was taken for vol. 1, so GIRL FRIENDS got a 1986 book (the manga began in
+// 2006) and Kurozakuro an unnumbered VIZ book that could be any of its seven.
+test('reported: no volume is guessed from unnumbered listings of a multi-volume series, nor from a book older than it (Dec 2026)', async () => {
+  const { findEnglishVolumes } = await import('../supabase/functions/_shared/volume-lookup.ts');
+  const realFetch = globalThis.fetch;
+  let docs: Record<string, unknown>[] = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'openlibrary.org') return Response.json({ docs });
+    return Response.json({});
+  }) as typeof fetch;
+  const series = (name: string) => ({ title_english: name, title_display: name, title_romaji: null, publisher_en: 'VIZ Media' });
+  const find = async (name: string, options: Record<string, unknown>) =>
+    (await findEnglishVolumes(series(name) as never, [], { google: false, printCheck: false, ...options })).volumes.map(
+      (v) => [v.number, v.isbn],
+    );
+  try {
+    docs = [
+      { title: 'Kurozakuro', isbn: ['9781421536644'], language: ['eng'], publish_date: ['2011'] },
+      { title: 'Kuro zakuro', isbn: ['9781421536590'], language: ['eng'], publish_date: ['2010'] },
+    ];
+    assert.deepEqual(await find('Kurozakuro', { multiVolume: true }), []);
+    // A one-book series is still found under its name alone.
+    assert.deepEqual(await find('Kurozakuro', {}), [[1, '9781421536590']]);
+    // A book published before the series began is another book with the same name.
+    docs = [
+      { title: 'Girl Friends', isbn: ['9780517446089'], language: ['eng'], publish_date: ['1986'] },
+      { title: 'Girl Friends, Vol. 1', isbn: ['9781934496657'], language: ['eng'], publish_date: ['2008'] },
+    ];
+    assert.deepEqual(await find('Girl Friends', { startYear: 1990 }), [[1, '9781934496657']]);
+    docs = [{ title: 'Girl Friends', isbn: ['9780517446089'], language: ['eng'], publish_date: ['1986'] }];
+    assert.deepEqual(await find('Girl Friends', { startYear: 2006 }), []);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

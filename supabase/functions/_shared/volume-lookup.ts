@@ -303,6 +303,13 @@ export type LookupOptions = {
   oneVolume?: boolean;
   /** The series is finished at this many volumes: higher numbers are a sequel's. */
   finishedCount?: number | null;
+  /**
+   * The series is known to have more than one volume: a listing that doesn't say which volume
+   * it is can't be taken for volume 1 (it may be another book with the same name).
+   */
+  multiVolume?: boolean;
+  /** Year the series began: a book published before it is another book with the same name. */
+  startYear?: number | null;
 };
 
 export async function findEnglishVolumes(
@@ -374,7 +381,11 @@ export async function findEnglishVolumes(
   // volumes is the series it spun off from (Death Note for Death Note Short Stories).
   const wiki =
     options.oneVolume && wikiFound.volumes.length > 1 ? { ...wikiFound, volumes: [], omnibuses: [] } : wikiFound;
-  const listings = [...g, ...o];
+  // A book older than the series is another book with the same name (a 1966 "Pokémon" title).
+  const startYear = options.startYear ?? 0;
+  const listings = [...g, ...o].filter(
+    (l) => !startYear || !l.publishedDate || Number(l.publishedDate.slice(0, 4)) >= startYear,
+  );
   // The books may write the main name differently from AniList ("Alice in the Country of
   // Hearts: My Fanatic Rabbit" for AniList's "...of the Heart: ..."): same subtitle, same series.
   const bookNames = subtitleTwins(listings, allNames);
@@ -391,8 +402,10 @@ export async function findEnglishVolumes(
   if (digital.size) volumes = volumes.filter((v) => !digital.has(v.number));
   if (options.printCheck !== false)
     volumes = await preferPrintIsbns(volumes, listings, allNames, wiki.volumes, options.finishedCount);
-  // Nothing numbered: a series printed as one book is listed under its name alone.
-  if (!volumes.length && !omnibuses.length) {
+  // Nothing numbered: a series printed as one book is listed under its name alone. A series
+  // known to have several volumes isn't: an unnumbered listing could be any of them, or another
+  // book with the same name, so no volume is guessed from it.
+  if (!volumes.length && !omnibuses.length && !options.multiVolume) {
     const one = singleVolume(listings, allNames, options.oneVolume);
     if (one) volumes = [one];
   }
@@ -860,6 +873,8 @@ export async function syncEnglishVolumes(
       ...options,
       authors: options.authors ?? al?.authors,
       oneVolume: options.oneVolume ?? (al?.volumes === 1 || al?.format === 'ONE_SHOT' || mu?.englishVolumes === 1),
+      multiVolume: options.multiVolume ?? ((al?.volumes ?? 0) > 1 || (mu?.englishVolumes ?? 0) > 1),
+      startYear: options.startYear ?? al?.startYear,
       finishedCount:
         options.finishedCount ??
         // MangaUpdates' count is the English edition's. AniList's is the Japanese one, so it
@@ -868,9 +883,16 @@ export async function syncEnglishVolumes(
     },
   );
   // MangaUpdates knows the English edition has more volumes than were found: add the missing
-  // numbers as placeholders, so each is looked up on its own below.
+  // numbers as placeholders, so each is looked up on its own below. That includes a series
+  // where none was found: its listings didn't name their volume, so no number was guessed.
   const highest = Math.max(0, ...volumes.map((v) => v.number));
-  if (mu?.englishVolumes && volumes.length && !omnibuses.length && mu.englishVolumes > highest && !series.publisher_en)
+  if (
+    mu?.englishVolumes &&
+    mu.englishVolumes > 1 &&
+    !omnibuses.length &&
+    mu.englishVolumes > highest &&
+    !series.publisher_en
+  )
     for (let n = highest + 1; n <= Math.min(mu.englishVolumes, highest + 60); n++)
       volumes.push({
         number: n,

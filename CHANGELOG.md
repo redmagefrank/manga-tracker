@@ -5,6 +5,15 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 18, 2026
 
+- No more guessed volume 1s. When no catalogue listing named its volume, the lookup took the
+  oldest book titled with the series' name for vol. 1, which gave GIRL FRIENDS a 1986 book and
+  The Electric Tale of Pikachu a 1966 one. A series known to have several volumes now gets no
+  volume from an unnumbered listing (the sweep looks for each by its number instead), and no
+  series takes a book published before it began. The 30 books saved that way were checked by
+  hand: 11 confirmed as vol. 1, 7 moved to the volume they really are (Ultimate Muscle 19,
+  Message to Adolf 5, Totoro 4, Cannon God Exaxxion, Eat-Man and Mega Man Megamix 2, Midnight
+  Secretary 2), 12 cleared as other books, and 5 more volumes added from the same listings.
+
 - Initial D no longer shows empty singles 34–48. Those volumes came out in English only as
   comiXology ebooks (Kodansha, 2019); in print they're only in Kodansha's 2-in-1 omnibus.
   Wikipedia named the store only in each date's footnote, which the print-only check didn't
