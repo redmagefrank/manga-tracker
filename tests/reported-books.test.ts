@@ -664,3 +664,59 @@ test('reported: one omnibus missing between two known ones holds the volumes in 
   );
   assert.equal(odd.find((o) => o.number === 2)?.coversFrom, null);
 });
+
+test('reported: the volumes a listing says a book holds beat "N-in-1" math (Rurouni Kenshin 9, Dec 18)', async () => {
+  const { parseOmnibuses } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const book = (title: string, subtitle: string | null, isbn13: string) => ({
+    title, subtitle, isbn13, publishedDate: '2018', language: 'en', publisher: 'VIZ Media',
+  });
+  const books = [
+    book('Rurouni Kenshin (3-in-1 Edition), Vol. 8', 'Includes vols. 22, 23 & 24', '9781421592527'),
+    // One store calls the last book a 4-in-1, which would make it vols. 33-36.
+    book('Rurouni Kenshin (4-in-1 Edition), Vol. 9', null, '9781421592534'),
+    book('Rurouni Kenshin , Vol. 9', 'Includes Vols. 25, 26, 27 And 28', '9781421592534'),
+  ];
+  // Either order: the stated range wins.
+  for (const listings of [books, [...books].reverse()]) {
+    const nine = parseOmnibuses(listings, ['Rurouni Kenshin']).find((o) => o.number === 9);
+    assert.deepEqual([nine?.coversFrom, nine?.coversTo, nine?.isbn], [25, 28, '9781421592534']);
+  }
+});
+
+test('reported: Dragon Ball Z VIZBIG books are their own line inside Dragon Ball (Dec 18)', async () => {
+  const { parseOmnibuses } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const book = (title: string, isbn13: string) => ({
+    title, subtitle: null, isbn13, publishedDate: '2008', language: 'en', publisher: 'VIZ Media',
+  });
+  const found = parseOmnibuses(
+    [
+      book('Dragon Ball (VIZBIG Edition), Vol. 1', '9781421520599'),
+      book('Dragon Ball (VIZBIG Edition), Vol. 2', '9781421520605'),
+      book('Dragon Ball Z (VIZBIG Edition), Vol. 1', '9781421520643'),
+      book('Dragon Ball Z (VIZBIG Edition), Vol. 2', '9781421520650'),
+      // A VIZBIG book also sold as "3-in-1": not a book of the plain 3-in-1 line too.
+      book('Dragonball 3-in-1 Edition 2', '9781421520605'),
+      book('Dragon Ball (3-in-1 Edition), Vol. 1', '9781421555645'),
+    ],
+    ['Dragon Ball', 'Dragon Ball Z', 'Dragonball'],
+  );
+  assert.deepEqual(found.map((o) => [o.line, o.number, o.isbn, o.coversFrom]), [
+    ['omnibus', 1, '9781421555645', 1],
+    ['named:VIZBIG Edition', 1, '9781421520599', 1],
+    ['named:VIZBIG Edition', 2, '9781421520605', 4],
+    ['named:Dragon Ball Z VIZBIG Edition', 1, '9781421520643', null],
+    ['named:Dragon Ball Z VIZBIG Edition', 2, '9781421520650', null],
+  ]);
+  // The same books listed under two of the series' names stay one line.
+  const same = parseOmnibuses(
+    [book('Rurouni Kenshin (VIZBIG Edition), Vol. 1', '9781421520735'), book('Rurouni Kenshin Meiji Swordsman Romantic Story (VIZBIG Edition), Vol. 1', '9781421520735')],
+    ['Rurouni Kenshin', 'Rurouni Kenshin Meiji Swordsman Romantic Story'],
+  );
+  assert.deepEqual(same.map((o) => [o.line, o.number]), [['named:VIZBIG Edition', 1]]);
+});
+
+test('reported: a book that includes several volumes is not a single (Rurouni Kenshin 9, Dec 18)', async () => {
+  const { parseVolumes } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const listing = { title: 'Rurouni Kenshin , Vol. 9', subtitle: 'Includes Vols. 25, 26, 27 And 28', isbn13: '9781421592534', publishedDate: '2018', language: 'en' };
+  assert.deepEqual(parseVolumes([listing], ['Rurouni Kenshin']), []);
+});

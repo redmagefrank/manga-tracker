@@ -484,8 +484,10 @@ async function saveEdition(
       if (v.coverUrl && !row.cover_url) patch.cover_url = v.coverUrl;
       if (row.source === 'inferred') patch.source = 'imported';
     }
+    // The volumes a hand-entered book holds were set by a person: kept.
     if (
       edition !== 'standard' &&
+      row.source !== 'manual' &&
       v.coversFrom != null &&
       (row.covers_from !== v.coversFrom || row.covers_to !== v.coversTo)
     ) {

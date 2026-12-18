@@ -5,6 +5,15 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 18, 2026
 
+- Dragon Ball's VIZBIG books are two lines again: Dragon Ball VIZBIG 1–5 (vols. 1–16) and
+  Dragon Ball Z VIZBIG 1–9 (vols. 17–42). The earlier VIZBIG merge mixed the two runs and lost
+  five books; they're back, each with its ISBN. Dragon Ball's 3-in-1 books 3–5 also had the
+  wrong ISBNs (VIZBIG ones) and now have their own. Rurouni Kenshin's VIZBIG books 4–8 have
+  their ISBNs, and both of its final books hold vols. 25–28 (one said 33–36, one 25–27).
+- For every series: when a listing says which volumes a book holds ("Includes vols. 25, 26,
+  27 and 28"), that's used, rather than working it out from "3-in-1" or "4-in-1" and the book
+  number. Such a listing also no longer counts as a single volume.
+
 - VIZBIG books are one line now. VIZ's VIZBIG Edition had been saved under several spellings
   ("Vizbig", "VizBig", "Kenshin Vizbig"), so Dragon Ball, Fushigi Yûgi, InuYasha, Rurouni
   Kenshin and Vagabond each showed the same books split over two or three rows with no idea
