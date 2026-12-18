@@ -531,7 +531,13 @@ export function openLibraryListings(docs: OpenLibraryDoc[]): BookListing[] {
 // English ISBN (LicensedISBN), including announced upcoming volumes.
 // ---------------------------------------------------------------------------
 
-export type WikiSection = { heading: string; path: string[]; volumes: ParsedVolume[] };
+export type WikiSection = {
+  heading: string;
+  path: string[];
+  volumes: ParsedVolume[];
+  /** Volumes the list says came out in English only as ebooks: no printed single exists. */
+  digital: number[];
+};
 
 function stripRefs(s: string): string {
   return s
@@ -686,11 +692,30 @@ export function digitalOnlyRelease(rel: string, printIsbn: string | null): boole
 }
 
 /**
+ * Some lists name the digital store only in a release date's footnote ("April 17, 2019" citing
+ * comiXology, Initial D 34-48), and footnotes are stripped before the date is read. A footnote
+ * of a LicensedRelDate that cites a digital store is kept as "(digital)", so digitalOnlyRelease
+ * sees it. It still needs a blank print ISBN to drop the volume.
+ */
+function markDigitalReleaseRefs(wikitext: string): string {
+  return wikitext
+    .split(/\n(?=\s*\|\s*[A-Za-z_]+\s*=)/)
+    .map((chunk) =>
+      /^\s*\|\s*licensedreldate\s*=/i.test(chunk)
+        ? chunk.replace(/<ref[^>]*>([\s\S]*?)<\/ref>/gi, (ref, body: string) =>
+            DIGITAL_ONLY.test(body) ? ' (digital)' : ref,
+          )
+        : chunk,
+    )
+    .join('\n');
+}
+
+/**
  * Reads every {{Graphic novel list}} in an article and groups the English volumes by
  * the section they sit in. Volumes with no English release date or ISBN are left out.
  */
 export function wikiSections(wikitext: string): WikiSection[] {
-  const text = stripRefs(wikitext);
+  const text = stripRefs(markDigitalReleaseRefs(wikitext));
   const headings: { at: number; level: number; title: string }[] = [];
   for (const m of text.matchAll(/^(={2,6})\s*(.+?)\s*\1\s*$/gm))
     headings.push({ at: m.index!, level: m[1].length, title: m[2] });
@@ -710,8 +735,6 @@ export function wikiSections(wikitext: string): WikiSection[] {
     // 1)", Karneval's 2-in-1s): it shares that book's ISBN and date, which marks the omnibus.
     const partOf = !isbn && PART_OF.test(relText);
     if (NOT_RELEASED.test(relText) && !isbn && !partOf) continue;
-    if (digitalOnlyRelease(rel, isbn)) continue; // only sold as an ebook
-    const { date, approximate } = partOf ? { date: null, approximate: false } : wikiDate(rel);
     // Section path: the nearest heading of each level above this template.
     const above = headings.filter((h) => h.at < m.index!);
     const path: string[] = [];
@@ -726,9 +749,15 @@ export function wikiSections(wikitext: string): WikiSection[] {
     }
     let sec = sections.get(headAt);
     if (!sec) {
-      sec = { heading: path[path.length - 1] ?? '', path, volumes: [] };
+      sec = { heading: path[path.length - 1] ?? '', path, volumes: [], digital: [] };
       sections.set(headAt, sec);
     }
+    // Only sold as an ebook: remembered, so a store's ebook listing doesn't bring it back.
+    if (digitalOnlyRelease(rel, isbn)) {
+      if (!sec.digital.includes(number)) sec.digital.push(number);
+      continue;
+    }
+    const { date, approximate } = partOf ? { date: null, approximate: false } : wikiDate(rel);
     if (sec.volumes.some((v) => v.number === number)) continue;
     if (partOf) {
       const prev = sec.volumes.find((v) => v.number === number - 1);
@@ -761,16 +790,26 @@ const plainHeading = (h: string) =>
  * named like the series counts; generic sections ("Volumes", "Volumes 1–20") all count.
  */
 export function wikiVolumes(wikitext: string, seriesTitles: string[], namedOnly = false): ParsedVolume[] {
+  return wikiChosen(wikitext, seriesTitles, namedOnly).volumes;
+}
+
+/** The series' sections of a Wikipedia list: their English volumes, and the ebook-only numbers. */
+function wikiChosen(
+  wikitext: string,
+  seriesTitles: string[],
+  namedOnly: boolean,
+): { volumes: ParsedVolume[]; digital: number[] } {
   const wanted = wantedKeys(seriesTitles);
   const sections = wikiSections(wikitext).filter((s) => !s.path.some((h) => NOVEL_HEADING.test(h)));
   const named = (s: WikiSection) => s.path.some((h) => wanted.has(matchKey(plainHeading(h))));
   const isWorkTitle = (h: string) => /^''[^']/.test(h.trim()) || /^\[\[/.test(h.trim());
   let chosen = sections.filter(named);
-  if (!chosen.length && namedOnly) return [];
+  if (!chosen.length && namedOnly) return { volumes: [], digital: [] };
   if (!chosen.length) chosen = sections.filter((s) => !s.path.some(isWorkTitle));
   const byNumber = new Map<number, ParsedVolume>();
   for (const s of chosen) for (const v of s.volumes) if (!byNumber.has(v.number)) byNumber.set(v.number, v);
-  return [...byNumber.values()].sort((a, b) => a.number - b.number);
+  const digital = [...new Set(chosen.flatMap((s) => s.digital))].filter((n) => !byNumber.has(n)).sort((a, b) => a - b);
+  return { volumes: [...byNumber.values()].sort((a, b) => a.number - b.number), digital };
 }
 
 /** The series name a "List of … chapters" article is about, for matching it to a series. */
@@ -1215,8 +1254,8 @@ export function wikiEditions(
   seriesTitles: string[],
   /** Only volumes in a section named after the series (for a list about a related work). */
   namedOnly = false,
-): { volumes: ParsedVolume[]; omnibuses: ParsedOmnibus[] } {
-  const all = wikiVolumes(wikitext, seriesTitles, namedOnly);
+): { volumes: ParsedVolume[]; omnibuses: ParsedOmnibus[]; digital: number[] } {
+  const { volumes: all, digital } = wikiChosen(wikitext, seriesTitles, namedOnly);
   const volumes: ParsedVolume[] = [];
   const omnibuses: ParsedOmnibus[] = [];
   for (let i = 0; i < all.length; ) {
@@ -1261,7 +1300,7 @@ export function wikiEditions(
       });
     }
   }
-  return { volumes, omnibuses };
+  return { volumes, omnibuses, digital };
 }
 
 /** Adds collected editions found in book listings to a reference list (from Wikipedia), matched by the volumes they collect. */

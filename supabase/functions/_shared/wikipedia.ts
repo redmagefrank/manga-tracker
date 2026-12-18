@@ -67,7 +67,13 @@ async function listParts(title: string): Promise<string[]> {
  * Returns empty lists when nothing matches, and sets `failed` when Wikipedia couldn't be
  * reached (so a refresh doesn't replace good data with weaker sources'); never throws.
  */
-export type WikiEditions = { volumes: ParsedVolume[]; omnibuses: ParsedOmnibus[]; failed?: boolean };
+export type WikiEditions = {
+  volumes: ParsedVolume[];
+  omnibuses: ParsedOmnibus[];
+  /** Volumes the list says came out in English only as ebooks. */
+  digital?: number[];
+  failed?: boolean;
+};
 
 export async function wikipediaVolumes(names: string[]): Promise<WikiEditions> {
   try {

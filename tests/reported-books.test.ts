@@ -789,3 +789,24 @@ test('reported: missing books of any collected line are found and searched (Blad
     globalThis.fetch = realFetch;
   }
 });
+
+// Initial D (Dec 18): Wikipedia gives 34-48 a plain date whose footnote cites comiXology, with
+// no ISBN. Footnotes were stripped before the digital check, so each became an empty single.
+test('reported: a release date whose footnote cites a digital store is digital only (Initial D 34-48)', async () => {
+  const { wikiSections } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const ref = (url: string, title: string) => `<ref name="r">{{cite web|url=${url}|title=${title}}}</ref>`;
+  const row = (n: number, rel: string, isbn = '') =>
+    `{{Graphic novel list\n | VolumeNumber = ${n}\n | OriginalRelDate = 2002\n | LicensedRelDate = ${rel}\n | LicensedISBN = ${isbn}\n}}`;
+  const text = `== Volumes ==\n{{Graphic novel list/header}}\n${[
+    row(33, `January 13, 2009${ref('http://www.tokyopop.com/product/1040/InitialD/33', 'Tokyopop - Initial D, Vol. 33')}`, '978-1-4278-0772-4'),
+    row(34, `April 17, 2019${ref('https://www.comixology.com/Initial-D-Vol-34/digital-comic/767909', 'Initial D (comiXology Originals) Vol. 34')}`),
+    // A print ISBN wins, whatever the footnote cites.
+    row(35, `April 17, 2019${ref('https://www.comixology.com/x', 'Vol. 35')}`, '978-1-4278-0773-1'),
+    // A footnote that names no digital store changes nothing.
+    row(36, `May 1, 2019${ref('https://example.com/news', 'Volume 36 out now')}`),
+  ].join('\n')}\n{{Graphic novel list/footer}}`;
+  assert.deepEqual(wikiSections(text).flatMap((s) => s.volumes.map((v) => v.number)), [33, 35, 36]);
+  // Remembered as ebook-only, so a store's ebook listing for it is left out too.
+  const { wikiEditions } = await import('../supabase/functions/_shared/volume-parse.ts');
+  assert.deepEqual(wikiEditions(text, ['Initial D']).digital, [34]);
+});

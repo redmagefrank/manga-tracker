@@ -277,6 +277,8 @@ export type EnglishEditions = {
   problems?: string[];
   /** The list came from Wikipedia (so its shape, e.g. 2-in-1s only, can be trusted). */
   fromWikipedia?: boolean;
+  /** Volumes Wikipedia says came out in English only as ebooks. */
+  digital?: number[];
   /** The series' name as the books write it, when it differs from AniList's (see subtitleTwins). */
   bookNames?: string[];
 };
@@ -382,6 +384,11 @@ export async function findEnglishVolumes(
   const omnibusOnly = wiki.omnibuses.length > 0 && wiki.volumes.length === 0;
   if (wiki.failed) trouble.add("Wikipedia couldn't be reached, so the list may be incomplete");
   let volumes = omnibusOnly ? [] : parseVolumes(listings, allNames, wiki.volumes, options.finishedCount);
+  // Volumes Wikipedia says came out in English only as ebooks have no printed single, though a
+  // store may list the ebook with an ISBN (Initial D 48, whose listing also filled 34-47 in as
+  // empty slots): left out.
+  const digital = new Set(wiki.digital ?? []);
+  if (digital.size) volumes = volumes.filter((v) => !digital.has(v.number));
   if (options.printCheck !== false)
     volumes = await preferPrintIsbns(volumes, listings, allNames, wiki.volumes, options.finishedCount);
   // Nothing numbered: a series printed as one book is listed under its name alone.
@@ -394,6 +401,7 @@ export async function findEnglishVolumes(
     omnibuses,
     wikipediaFailed: wiki.failed,
     fromWikipedia: wiki.volumes.length + wiki.omnibuses.length > 0,
+    digital: [...digital],
     problems: [...trouble],
     bookNames,
   };
@@ -522,6 +530,22 @@ async function saveEdition(
     if (error) throw new Error(error.message);
   }
   return { added: inserts.length, updated };
+}
+
+async function dropDigitalSingles(db: Db, seriesId: string, numbers: number[]) {
+  const { data } = await db
+    .from('volumes')
+    .select('id')
+    .eq('series_id', seriesId)
+    .eq('edition', 'standard')
+    .in('number', numbers)
+    .neq('source', 'manual');
+  const ids = ((data ?? []) as { id: string }[]).map((r) => r.id);
+  if (!ids.length) return;
+  const { data: marked } = await db.from('user_volumes').select('volume_id').in('volume_id', ids);
+  const keep = new Set(((marked ?? []) as { volume_id: string }[]).map((r) => r.volume_id));
+  const drop = ids.filter((id) => !keep.has(id));
+  if (drop.length) await db.from('volumes').delete().in('id', drop);
 }
 
 async function dropStrayIsbns(db: Db, seriesId: string) {
@@ -829,7 +853,7 @@ export async function syncEnglishVolumes(
   const status = al?.status ?? (mu?.englishComplete ? 'FINISHED' : null);
   if (status && status !== (series as { status?: string | null }).status)
     await db.from('series').update({ status }).eq('id', series.id);
-  const { volumes, omnibuses, wikipediaFailed, problems, fromWikipedia, bookNames } = await findEnglishVolumes(
+  const { volumes, omnibuses, wikipediaFailed, problems, fromWikipedia, digital, bookNames } = await findEnglishVolumes(
     series,
     otherNames,
     {
@@ -869,6 +893,10 @@ export async function syncEnglishVolumes(
       .gt('number', Math.max(...volumes.map((v) => v.number)))
       .is('isbn', null)
       .neq('source', 'manual');
+  // Singles Wikipedia says came out in English only as ebooks, saved before that was read
+  // (Initial D 34-48, one with the ebook's ISBN): removed, unless entered by hand or marked by
+  // a reader, whose mark would go with it.
+  if (digital?.length && !wikipediaFailed) await dropDigitalSingles(db, series.id, digital);
   let b = { added: 0, updated: 0 };
   let omnibusError: Error | null = null;
   try {
