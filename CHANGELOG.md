@@ -5,6 +5,15 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 18, 2026
 
+- Books flagged "ISBN from a different publisher than the volumes around it" were checked by
+  hand. 28 wrong books were replaced with the right printing: UK editions saved for Detective
+  Conan 6 and Maison Ikkoku 14, ebooks and library rebinds for The Record of a Fallen Vampire,
+  Vampire Knight 8–10 and Peach Girl, comic issues for Magical Pokémon Journey 2 and 4, and
+  Ranma ½, whose books had slipped a number from vol. 22 on. Ranma ½ is now set from the
+  36-volume VIZ list; its made-up vols. 37–38 and wrong "deluxe" line are gone. The 17 books
+  that were right (a later printing or another publisher of the same volume) are kept as
+  entered, so they are no longer flagged.
+
 - Search shows Fairy Tail Side Stories once. AniList lists each of its books (Twin Dragons of
   Saber Tooth, Rhodonite, Lightning Gods) as a series of its own, so search showed three; any
   of their names now finds the one series, and adding it adds the one the app keeps.
