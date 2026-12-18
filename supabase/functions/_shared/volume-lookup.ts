@@ -408,6 +408,25 @@ type ExistingRow = {
 };
 
 /** Saves one edition's list (single volumes or omnibuses). */
+/**
+ * Collected lines whose books another series already holds ("Fruits Basket Collector's
+ * Edition", followed as a series of its own): not saved again here, so the same books aren't
+ * listed, and marked, in two places. One book of the line found elsewhere is enough, since a
+ * line's other books can carry a reprint's ISBN.
+ */
+export async function linesHeldElsewhere(
+  db: Db,
+  seriesId: string,
+  omnibuses: { line: string; isbn: string | null }[],
+): Promise<Set<string>> {
+  const isbns = [...new Set(omnibuses.map((o) => o.isbn).filter(Boolean) as string[])];
+  if (!isbns.length) return new Set();
+  const { data, error } = await db.from('volumes').select('isbn').in('isbn', isbns).neq('series_id', seriesId);
+  if (error || !data?.length) return new Set();
+  const taken = new Set((data as { isbn: string }[]).map((r) => r.isbn));
+  return new Set(omnibuses.filter((o) => o.isbn && taken.has(o.isbn)).map((o) => o.line));
+}
+
 async function saveEdition(
   db: Db,
   seriesId: string,
@@ -823,7 +842,9 @@ export async function syncEnglishVolumes(
   let b = { added: 0, updated: 0 };
   let omnibusError: Error | null = null;
   try {
+    const elsewhere = await linesHeldElsewhere(db, series.id, omnibuses);
     for (const line of new Set(omnibuses.map((o) => o.line))) {
+      if (elsewhere.has(line)) continue;
       const r = await saveEdition(
         db,
         series.id,
