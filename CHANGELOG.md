@@ -3,6 +3,15 @@
 What changed in Manga Tracker, newest first. The label in quotes is what the app's
 version line (☰ menu) shows once that change has reached your phone.
 
+## December 18, 2026
+
+- Seven broken catalogue entries are gone from Needs attention: Fjfkkf (a test entry), Rosen
+  Maiden (an empty misspelled copy of Rozen Maiden), Bleach―ブリーチ― (an empty copy of Bleach),
+  Toman's B-side (empty), Frieren Tome (a copy of Frieren holding an academic book), the
+  MangaUpdates "JoJo no Kimyou na Bouken" entry (Stardust Crusaders' books listed twice; JoJo
+  Part 3 keeps them) and Opus (300 volume slots, wrong books). Nobody followed or had marked
+  any of them; the real Rozen Maiden, Bleach, Frieren and JoJo entries are untouched.
+
 ## December 17, 2026
 
 - **"other hanzo"**: Tail of the Moon Prequel: The Other Hanzo(u) has its one book again
