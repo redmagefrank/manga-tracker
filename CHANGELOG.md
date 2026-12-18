@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 18, 2026
 
+- The reader who followed the separate Fruits Basket Collector's Edition entry follows Fruits
+  Basket now, so their Collector's books (marks kept) show in their library again.
+
 - Fruits Basket's Collector's Edition books are back inside Fruits Basket, as its Collector's
   row, with everyone's owned and read marks (and the newer printings set for vols. 2 and 9).
   The separate "Fruits Basket Collector's Edition" entry is gone, so the books are listed once.
