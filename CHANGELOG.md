@@ -5,6 +5,13 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 18, 2026
 
+- **"no jp copies"**: search no longer offers a second copy of a series under its Japanese
+  name. Open Library files Bleach's books as "BLEACH―ブリーチ― 1", "2" and so on, so search showed
+  "Bleach―ブリーチ―" beside Bleach as if it were another series, and adding it made an empty
+  entry. The Japanese name after the English one is now dropped, so those books count as
+  Bleach (and NARUTO―ナルト― as Naruto, and so on). Also, Skip Beat! vol. 2 has its own ISBN
+  (978-1-4215-0586-2) instead of Ouran High School Host Club vol. 1's; owned marks on it stay.
+
 - Seven broken catalogue entries are gone from Needs attention: Fjfkkf (a test entry), Rosen
   Maiden (an empty misspelled copy of Rozen Maiden), Bleach―ブリーチ― (an empty copy of Bleach),
   Toman's B-side (empty), Frieren Tome (a copy of Frieren holding an academic book), the
