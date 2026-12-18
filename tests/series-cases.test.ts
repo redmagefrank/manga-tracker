@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 
 import { aniListInfo } from '../supabase/functions/_shared/anilist-info.ts';
-import { knownEditions, searchCatalog } from '../supabase/functions/_shared/catalog-search.ts';
+import { knownEditions, searchCatalog, withoutJapaneseSuffix } from '../supabase/functions/_shared/catalog-search.ts';
 import { findEnglishVolumes, syncEnglishVolumes } from '../supabase/functions/_shared/volume-lookup.ts';
 
 type Doc = { title: string; isbn?: string[]; language?: string[]; publish_date?: string[]; publisher?: string[] };
@@ -143,6 +143,31 @@ test("Devil's Candy: found by search with a proper name, and the VIZ books only"
       [5, '9781974726622'],
     ],
   );
+});
+
+test('Bleach: Open Library\'s "BLEACH―ブリーチ―" books are offered as Bleach, not as a copy under the Japanese name', async () => {
+  fakeWeb({
+    'openlibrary.org': () => ({
+      docs: [
+        { title: 'BLEACH―ブリーチ― 1', isbn: ['9781591164418', '9784088731384'], language: ['eng', 'jpn'] },
+        { title: 'BLEACH―ブリーチ― 2', isbn: ['9781591164425'], language: ['eng', 'jpn'] },
+        { title: 'Bleach―ブリーチ― 3', isbn: ['9781591164432'], language: ['eng', 'jpn'] },
+      ],
+    }),
+  });
+  const found = await searchCatalog('bleach');
+  assert.deepEqual(
+    found.map((c) => [c.name, c.volumes]),
+    [['Bleach', 3]],
+  );
+});
+
+test('Japanese name after the English one: only that part is dropped', () => {
+  assert.equal(withoutJapaneseSuffix('BLEACH―ブリーチ―'), 'BLEACH');
+  assert.equal(withoutJapaneseSuffix('NARUTO―ナルト―'), 'NARUTO');
+  assert.equal(withoutJapaneseSuffix('Spy x Family'), 'Spy x Family');
+  assert.equal(withoutJapaneseSuffix('Kaiju No. 8'), 'Kaiju No. 8');
+  assert.equal(withoutJapaneseSuffix('ブリーチ'), 'ブリーチ'); // nothing English left: kept
 });
 
 test('Pretty Guardian Sailor Moon: the 12-volume Kodansha edition is offered and keeps its own ISBNs', async () => {

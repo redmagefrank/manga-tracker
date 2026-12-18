@@ -68,6 +68,22 @@ const EDITION_NAME =
   /\b(?:collector'?s|deluxe|omnibus|perfect edition|complete edition|special edition|black edition|all[- ]in[- ]one|[2-9][- ]in[- ]1|anniversary|limited edition|box ?set|hard ?cover|kanzenban|vizbig|library edition|ultimate edition)\b/i;
 
 /**
+ * A Japanese name Open Library writes after the English one, between dashes: "BLEACH―ブリーチ―"
+ * (Shueisha's own spelling, under which Open Library files every edition, VIZ's included).
+ */
+const JAPANESE_SUFFIX = /\s*[―‐–—~〜-]+\s*[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}ー・\s]+[―‐–—~〜-]*\s*$/u;
+
+/**
+ * A book's series name without a Japanese name after the English one, so "BLEACH―ブリーチ―" is
+ * Bleach: search then sees it is already listed (an AniList result) and doesn't offer it again
+ * as a series of its own, which added an empty copy of Bleach.
+ */
+export function withoutJapaneseSuffix(name: string): string {
+  const stripped = name.replace(JAPANESE_SUFFIX, '').trim();
+  return stripped || name;
+}
+
+/**
  * One Open Library search, shared: the English check and the catalogue suggestions ask the
  * same question while someone types, so it is asked once. The last few answers are kept.
  */
@@ -104,7 +120,7 @@ export async function searchCatalog(query: string): Promise<CatalogSeries[]> {
     if (!l.isbn13 || !ENGLISH_ISBN.test(l.isbn13)) continue;
     const split = splitVolume(l.title);
     if (!split) continue;
-    const name = split.base.replace(/[\s,:;-]+$/, '').trim();
+    const name = withoutJapaneseSuffix(split.base).replace(/[\s,:;-]+$/, '').trim();
     // A collected or special edition ("Fruits Basket Collector's Edition") is a line of books
     // in its series, found when the series is added: never a series of its own.
     if (EDITION_NAME.test(name)) continue;
