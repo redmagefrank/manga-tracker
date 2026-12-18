@@ -360,6 +360,8 @@ export function parseVolumes(
     // Subtitles sometimes carry the volume ("Vol. 2"); sometimes a real subtitle follows it.
     const candidates = [l.title, [l.title, l.subtitle].filter(Boolean).join(', ')];
     if (candidates.some(special)) continue;
+    // "Vol. 9: Includes Vols. 25, 26, 27 And 28" is a collected book, not single 9.
+    if (candidates.some(includesSeveral)) continue;
     if (l.publisher && GUIDE_PUBLISHER.test(l.publisher)) continue;
     let split: { base: string; number: number } | null = null;
     for (const c of candidates) {
@@ -891,11 +893,21 @@ export type ParsedOmnibus = ParsedVolume & {
   /** First and last single volume collected in it, when known. */
   coversFrom: number | null;
   coversTo: number | null;
+  /**
+   * The range was worked out ("3-in-1", book 4 → vols. 10-12), not stated by the listing.
+   * A stated range wins: a final book is often bigger (Rurouni Kenshin's 3-in-1 no. 9 is
+   * vols. 25-28, though one store calls it "4-in-1").
+   */
+  derivedRange?: boolean;
 };
 
 const NOT_OMNIBUS = /\b(box ?set|light novel|novel|artbook|art book|fanbook|guidebook|coloring|anthology)\b/i;
 const RANGE = /\b(?:vols?\.?|volumes?|books?)\s*0*(\d{1,3})\s*(?:-|–|—|&|and|to)\s*0*(\d{1,3})\b/i;
 const INCLUDES = /\b(?:includes?|contains?|collects?)\s+(?:vols?\.?|volumes?)\s*([\d\s,&–-]+(?:and\s+\d+)?)/i;
+/** Says it includes several volumes: a collected book. */
+function includesSeveral(text: string): boolean {
+  return (text.match(INCLUDES)?.[1].match(/\d+/g)?.length ?? 0) >= 2;
+}
 /** One-off printings of one volume: anniversary, limited, variant-cover and special editions. */
 const SPECIAL_PRINTING =
   /\b(?:\d+(?:st|nd|rd|th)\s+)?anniversary(?:\s+edition)?\b|\blimited edition\b|\bvariant(?: cover)? edition\b|\bspecial edition\b/i;
@@ -943,10 +955,14 @@ type OmnibusParts = {
   number: number | null;
   from: number | null;
   to: number | null;
+  /** from/to were worked out from "N-in-1" and the number, not stated. */
+  derived: boolean;
 };
 
 export function omnibusParts(text: string): OmnibusParts | null {
-  const line = lineOf(text);
+  // A book that says it includes several volumes is a collected one, even with no line named
+  // ("Rurouni Kenshin, Vol. 9: Includes Vols. 25, 26, 27 And 28").
+  const line = lineOf(text) ?? (includesSeveral(text) ? 'omnibus' : null);
   if (!line) return null;
   // Death Note's Black Edition is always two volumes a book, VIZ's VIZBIG Edition three.
   const perBook =
@@ -994,12 +1010,13 @@ export function omnibusParts(text: string): OmnibusParts | null {
   }
   if (from !== null && (to === null || to < from || to - from > 10)) [from, to] = [null, null];
   // The whole series in one book: book 1, holding every volume (how many isn't known here).
-  if (line === 'allinone') return { line, base, number: 1, from: null, to: null };
+  if (line === 'allinone') return { line, base, number: 1, from: null, to: null, derived: false };
   if (number === null && from === null) return null;
+  const stated = from !== null;
   if (number !== null && from === null && perBook) [from, to] = [(number - 1) * perBook + 1, number * perBook];
   // A special printing reprints the volume it's numbered as.
   if (line === 'special' && number !== null && from === null) [from, to] = [number, number];
-  return { line, base, number, from, to };
+  return { line, base, number, from, to, derived: !stated && from !== null };
 }
 
 /** Numbers one line of collected editions, merges duplicates and fills gaps in a regular run. */
@@ -1010,6 +1027,9 @@ function numberLine(line: CollectedEdition, list: ParsedOmnibus[]): ParsedOmnibu
     for (const o of list) if (o.number > 0 && !byVolume.has(o.number)) byVolume.set(o.number, o);
     return [...byVolume.values()].sort((a, b) => a.number - b.number);
   }
+  // The same book found once with the volumes its listing states and once with worked-out ones.
+  const stated = new Set(list.filter((o) => o.coversFrom !== null && !o.derivedRange && o.number).map((o) => o.number));
+  list = list.filter((o) => !o.derivedRange || !stated.has(o.number));
   // The same book found once by number and once by range.
   const ranged = new Set(list.filter((o) => o.coversFrom !== null && o.number).map((o) => o.number));
   list = list.filter((o) => o.coversFrom !== null || !ranged.has(o.number));
@@ -1028,7 +1048,19 @@ function numberLine(line: CollectedEdition, list: ParsedOmnibus[]): ParsedOmnibu
     for (const o of withRange) if (!o.number) o.number = ++n;
   }
   const out = new Map<number, ParsedOmnibus>();
-  for (const o of list) if (o.number > 0 && !out.has(o.number)) out.set(o.number, o);
+  for (const o of list) {
+    if (!(o.number > 0)) continue;
+    const have = out.get(o.number);
+    if (!have) {
+      out.set(o.number, o);
+      continue;
+    }
+    // The same book listed under two names: one copy, with what either listing knew.
+    have.isbn ??= o.isbn;
+    have.coverUrl ??= o.coverUrl;
+    have.releaseDate ??= o.releaseDate;
+    if (have.coversFrom === null && o.coversFrom !== null) [have.coversFrom, have.coversTo] = [o.coversFrom, o.coversTo];
+  }
   const highest = Math.max(0, ...out.keys());
   for (let n = 1; n < highest; n++) {
     if (out.has(n)) continue;
@@ -1059,12 +1091,58 @@ function numberLine(line: CollectedEdition, list: ParsedOmnibus[]): ParsedOmnibu
 }
 
 /**
+ * A book listed both in a publisher's named line and as a plain omnibus ("Dragonball 3-in-1
+ * Edition 3" is VIZBIG Edition 3, ISBN and all) belongs to the named line only.
+ */
+function withoutNamedIsbns(all: ParsedOmnibus[]): ParsedOmnibus[] {
+  const named = new Set(all.filter((o) => o.line.startsWith(NAMED_EDITION_PREFIX) && o.isbn).map((o) => o.isbn));
+  return all.filter((o) => o.line.startsWith(NAMED_EDITION_PREFIX) || !o.isbn || !named.has(o.isbn));
+}
+
+/**
+ * One line holding two parts of a series, published separately: VIZ's Dragon Ball VIZBIG 1-5
+ * and Dragon Ball Z VIZBIG 1-9 both come out as "VIZBIG Edition" for Dragon Ball (which covers
+ * both). Books listed under a longer name ("Dragon Ball Z" after "Dragon Ball"), numbered over
+ * the same numbers with other ISBNs, get a line of their own ("Dragon Ball Z VIZBIG Edition").
+ * Their numbers count from the start of that part, so the volumes they hold are left unknown.
+ */
+function splitParts(all: ParsedOmnibus[], bases: Map<ParsedOmnibus, string>): ParsedOmnibus[] {
+  for (const line of new Set(all.map((o) => o.line))) {
+    const inLine = all.filter((o) => o.line === line && bases.has(o));
+    const keys = [...new Set(inLine.map((o) => bases.get(o)!))];
+    for (const longer of keys) {
+      const shorter = keys.find((k) => k !== longer && longer.startsWith(`${k} `));
+      if (!shorter) continue;
+      const part = inLine.filter((o) => bases.get(o) === longer);
+      const main = inLine.filter((o) => bases.get(o) === shorter);
+      const mainIsbns = new Set(main.map((o) => o.isbn).filter(Boolean));
+      if (part.some((o) => o.isbn && mainIsbns.has(o.isbn))) continue; // the same books, named two ways
+      const clash = part.some((o) => o.isbn && main.some((m) => m.number === o.number && m.isbn && m.isbn !== o.isbn));
+      if (!clash) continue;
+      const label = line.startsWith(NAMED_EDITION_PREFIX)
+        ? line.slice(NAMED_EDITION_PREFIX.length)
+        : `${line[0].toUpperCase()}${line.slice(1)}`;
+      const name = titleCase(longer);
+      for (const o of part) {
+        o.line = `${NAMED_EDITION_PREFIX}${name} ${label}`;
+        o.coversFrom = null;
+        o.coversTo = null;
+        delete o.derivedRange;
+      }
+    }
+  }
+  return all;
+}
+
+/**
  * English collected editions of a series, from book listings. The singles each one
  * collects are kept when the listing says (or when "N-in-1" and the number give them).
  */
 export function parseOmnibuses(listings: BookListing[], seriesTitles: string[]): ParsedOmnibus[] {
   const wanted = wantedKeys(seriesTitles);
   const found = new Map<string, ParsedOmnibus>();
+  /** The name each book was listed under (a nameKey), for telling a series' parts apart. */
+  const bases = new Map<ParsedOmnibus, string>();
   const notOmnibus = editionFilter(NOT_OMNIBUS, seriesTitles);
   for (const l of listings) {
     if (l.language && !['en', 'eng'].includes(l.language)) continue;
@@ -1074,14 +1152,16 @@ export function parseOmnibuses(listings: BookListing[], seriesTitles: string[]):
     let parts: OmnibusParts | null = null;
     // The volumes a book holds are often only in the subtitle ("One Piece (Omnibus Edition),
     // Vol. 1" / "Includes vols. 1, 2 & 3"), so a reading with a range wins over the title alone.
+    const rank = (x: OmnibusParts) => (x.from === null ? 0 : x.derived ? 1 : 2);
     for (const c of candidates) {
       const p = omnibusParts(c);
       if (!p || !wanted.has(matchKey(p.base))) continue;
-      if (!parts || (parts.from === null && p.from !== null)) parts = p;
-      if (parts.from !== null) break;
+      if (!parts || rank(p) > rank(parts)) parts = p;
+      if (rank(parts) === 2) break;
     }
     if (!parts) continue;
-    const key = `${parts.line}|${parts.from !== null ? `r${parts.from}-${parts.to}` : `n${parts.number}`}`;
+    // Kept apart by the name it's listed under, so two parts of a series stay apart (see splitParts).
+    const key = `${parts.line}|${nameKey(parts.base)}|${parts.from !== null ? `r${parts.from}-${parts.to}` : `n${parts.number}`}`;
     const { date, approximate } = toIsoDate(l.publishedDate);
     const prev = found.get(key);
     if (!prev) {
@@ -1090,12 +1170,14 @@ export function parseOmnibuses(listings: BookListing[], seriesTitles: string[]):
         number: parts.number ?? 0,
         coversFrom: parts.from,
         coversTo: parts.to,
+        ...(parts.derived ? { derivedRange: true } : {}),
         releaseDate: date,
         approximateDate: approximate,
         isbn: l.isbn13 ?? null,
         coverUrl: l.thumbnail ?? null,
         inferred: false,
       });
+      bases.set(found.get(key)!, nameKey(parts.base));
       continue;
     }
     if (
@@ -1112,7 +1194,7 @@ export function parseOmnibuses(listings: BookListing[], seriesTitles: string[]):
     prev.isbn ??= l.isbn13 ?? null;
     if (!prev.number && parts.number) prev.number = parts.number;
   }
-  const all = [...found.values()];
+  const all = splitParts(withoutNamedIsbns([...found.values()]), bases);
   const lines = [
     ...COLLECTED_EDITIONS,
     ...new Set(all.map((o) => o.line).filter((l) => l.startsWith(NAMED_EDITION_PREFIX))),
