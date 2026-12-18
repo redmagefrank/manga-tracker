@@ -605,9 +605,14 @@ export async function fillMissingIsbns(
     knownCount,
     ...singles.filter((r) => r.isbn || (r.release_date && r.release_date <= today)).map((r) => r.number),
   );
-  // A volume that a collected book covers is read in that book (e.g. 2-in-1-only series):
-  // a search for its number would turn up the collected book instead.
+  // In a series printed in English only as collected books (2-in-1-only series) a single's
+  // number is read in that book, and a search for it would turn up the collected book. Once
+  // any single has an ISBN, singles exist too (Blade of the Immortal: 31 singles and a Deluxe
+  // reprint), so every missing one is searched; a hit that is a collected book's ISBN is
+  // still refused below (used).
+  const hasSingles = singles.some((r) => r.isbn);
   const covered = (n: number) =>
+    !hasSingles &&
     rows.some(
       (r) =>
         r.edition !== 'standard' && r.covers_from != null && r.covers_from <= n && (r.covers_to ?? r.covers_from) >= n,
