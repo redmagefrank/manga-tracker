@@ -5,6 +5,14 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 18, 2026
 
+- 76 collected books now say which volumes they hold, each one checked against the
+  publisher's own description (Penguin Random House, Dark Horse, Kodansha, VIZ): all of Berserk
+  Deluxe, Blade of the Immortal Deluxe, Initial D omnibus, Attack on Titan Colossal, Negima
+  omnibus, Kitchen Princess omnibus and Trigun Maximum Deluxe, and some books of Blade of the
+  Immortal omnibus, Oh My Goddess!, Fairy Tail Master's, Love Hina, Last Order, Tsubasa,
+  Pokémon Adventures and Battle Angel Alita Deluxe. Nothing was estimated; books no source
+  describes stay unknown.
+
 - Dragon Ball's VIZBIG books are two lines again: Dragon Ball VIZBIG 1–5 (vols. 1–16) and
   Dragon Ball Z VIZBIG 1–9 (vols. 17–42). The earlier VIZBIG merge mixed the two runs and lost
   five books; they're back, each with its ISBN. Dragon Ball's 3-in-1 books 3–5 also had the
