@@ -88,15 +88,18 @@ export type Volume = {
   cover_checked_at?: string | null;
   /** A cover link the server checked works (for volumes whose cover isn't copied). */
   cover_link?: string | null;
+  /** The cover's copy in Cloudflare R2 (see _shared/cover-copies.ts). */
+  cover_copy?: string | null;
   user_volumes: UserVolume[];
 };
 
 export type LibraryEntry = UserSeries & { series: Series; volumes: Volume[] };
 
 const VOLUME_COLUMNS =
-  'id, series_id, number, edition, isbn, release_date, date_approximate, cover_url, source, first_chapter, last_chapter, covers_from, covers_to, cover_path, cover_checked_at, cover_link, user_volumes(owned, read, wishlist, preordered)';
+  'id, series_id, number, edition, isbn, release_date, date_approximate, cover_url, source, first_chapter, last_chapter, covers_from, covers_to, cover_path, cover_checked_at, cover_link, cover_copy, user_volumes(owned, read, wishlist, preordered)';
 // Before the cover and omnibus migrations have been run, those columns don't exist yet.
-const VOLUME_COLUMNS_V2 = VOLUME_COLUMNS.replace(', cover_path, cover_checked_at, cover_link', '');
+const VOLUME_COLUMNS_V3 = VOLUME_COLUMNS.replace(', cover_copy', '');
+const VOLUME_COLUMNS_V2 = VOLUME_COLUMNS_V3.replace(', cover_path, cover_checked_at, cover_link', '');
 const VOLUME_COLUMNS_V1 = VOLUME_COLUMNS_V2.replace(', covers_from, covers_to', '');
 
 /** Loads volumes, still working on a database without the newer columns. */
@@ -104,7 +107,9 @@ async function selectVolumes(
   build: (columns: string) => PromiseLike<{ data: unknown; error: { message: string } | null }>,
 ) {
   const res = await build(VOLUME_COLUMNS);
-  if (!res.error || !/cover_path|covers_(from|to)/.test(res.error.message)) return res;
+  if (!res.error || !/cover_copy|cover_path|covers_(from|to)/.test(res.error.message)) return res;
+  const v3 = await build(VOLUME_COLUMNS_V3);
+  if (!v3.error || !/cover_path|covers_(from|to)/.test(v3.error.message)) return v3;
   const v2 = await build(VOLUME_COLUMNS_V2);
   if (!v2.error || !/covers_(from|to)/.test(v2.error.message)) return v2;
   const old = await build(VOLUME_COLUMNS_V1);
@@ -294,7 +299,7 @@ export async function addKnownEdition(e: {
 
 /** Finds library series whose names match a typed query, so search can say "already in your library". */
 /** A volume's cover details, enough for its cover sources (see seriesCoverSources). */
-export type CoverVolume = Pick<Volume, 'number' | 'edition' | 'isbn' | 'cover_url' | 'cover_path' | 'cover_checked_at' | 'cover_link' | 'source'>;
+export type CoverVolume = Pick<Volume, 'number' | 'edition' | 'isbn' | 'cover_url' | 'cover_path' | 'cover_checked_at' | 'cover_link' | 'cover_copy' | 'source'>;
 
 /**
  * Of these AniList ids, the series the app already holds English volumes (with an ISBN) for,
@@ -304,7 +309,7 @@ export async function seriesWithEnglishVolumes(anilistIds: number[]): Promise<Ma
   if (!anilistIds.length) return new Map();
   const { data } = await supabase
     .from('series')
-    .select('anilist_id, volumes!inner(number, edition, isbn, cover_url, cover_path, cover_checked_at, cover_link, source)')
+    .select('anilist_id, volumes!inner(number, edition, isbn, cover_url, cover_path, cover_checked_at, cover_link, cover_copy, source)')
     .in('anilist_id', anilistIds.slice(0, 200))
     .not('volumes.isbn', 'is', null)
     .order('number', { referencedTable: 'volumes' })

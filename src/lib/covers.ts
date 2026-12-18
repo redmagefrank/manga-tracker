@@ -3,6 +3,7 @@
 
 import { Platform } from 'react-native';
 
+import { coverCopyUrl } from '@shared/cover-copies.ts';
 import { coverCandidates, isCurrentSavedCover, isGoogleCover } from '@shared/cover-sources.ts';
 
 export { cleanGoogleCover, isPlaceholderCover } from '@shared/cover-sources.ts';
@@ -13,13 +14,17 @@ const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
 // makes every device load those afresh once; newer saves get a new file name each time.
 const SAVED_COVER_VERSION = 'v=2';
 
-/** The copy saved in Supabase Storage by the alert job, then the original sources. */
+/**
+ * The copy saved in Supabase Storage by the alert job, then the copy saved in Cloudflare R2
+ * (kept even after a publisher link breaks), then the original sources.
+ */
 export function volumeCoverSources(v: {
   cover_url: string | null;
   isbn: string | null;
   cover_path?: string | null;
   cover_checked_at?: string | null;
   cover_link?: string | null;
+  cover_copy?: string | null;
 }): string[] {
   // A copy saved under older rules is skipped until the server checks it again.
   const fresh = v.cover_path ? isCurrentSavedCover(v.cover_path) : false;
@@ -31,9 +36,10 @@ export function volumeCoverSources(v: {
   // cover, which only the server can spot. So the app uses Google's picture only until the
   // server has checked the volume: after that, a good one is the saved copy above.
   const checked = Boolean(v.cover_checked_at);
+  const copy = v.cover_copy ? [coverCopyUrl(v.cover_copy)] : [];
   // Then the cover link the server checked (series nobody follows have no saved copy).
   const link = v.cover_link ? [v.cover_link] : [];
-  return [...new Set([...saved, ...link, ...coverCandidates(v).filter((u) => !(checked && isGoogleCover(u)))])];
+  return [...new Set([...saved, ...copy, ...link, ...coverCandidates(v).filter((u) => !(checked && isGoogleCover(u)))])];
 }
 
 /**
@@ -51,11 +57,12 @@ export function seriesCoverSources(
     cover_path?: string | null;
     cover_checked_at?: string | null;
     cover_link?: string | null;
+    cover_copy?: string | null;
     source?: string;
   }[],
 ): string[] {
   const first = volumes
-    .filter((v) => v.isbn || v.cover_url || v.cover_path)
+    .filter((v) => v.isbn || v.cover_url || v.cover_path || v.cover_copy)
     .sort((a, b) => Number(a.edition !== 'standard') - Number(b.edition !== 'standard') || a.number - b.number)
     .slice(0, 3);
   // English covers only while the series has English books: the first volume's saved copy and
