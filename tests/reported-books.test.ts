@@ -848,3 +848,28 @@ test('reported: no volume is guessed from unnumbered listings of a multi-volume 
     globalThis.fetch = realFetch;
   }
 });
+
+// Fairy Tail Side Stories (Dec 18): AniList has an entry per book (Twin Dragons of Saber Tooth,
+// Rhodonite, Lightning Gods), so search listed three series for Kodansha's one.
+test('reported: a series AniList splits into an entry per book shows as one result (Fairy Tail Side Stories)', async () => {
+  const { oneSeriesResults, mainAniListId } = await import('../supabase/functions/_shared/catalog-search.ts');
+  const entry = (id: number, english: string, romaji: string) => ({ id, title: { english, romaji, native: null }, synonyms: [] });
+  const results = oneSeriesResults([
+    entry(30598, 'Fairy Tail', 'FAIRY TAIL'),
+    entry(87306, 'Fairy Tail: Lightning Gods', 'FAIRY TAIL Gaiden: Raigo Issen'),
+    entry(86649, 'Fairy Tail: Rhodonite', 'FAIRY TAIL Gaiden: Road Knight'),
+    entry(86437, 'Fairy Tail: Twin Dragons of Saber Tooth', 'FAIRY TAIL Gaiden: Kengami no Souryuu'),
+  ]);
+  assert.deepEqual(
+    results.map((r) => [r.id, r.title.english]),
+    [
+      [30598, 'Fairy Tail'],
+      [86649, 'Fairy Tail Side Stories'],
+    ],
+  );
+  // Each book's name still finds it.
+  assert.ok(results[1].synonyms?.includes('Fairy Tail: Rhodonite'));
+  assert.ok(results[1].synonyms?.includes('Fairy Tail: Twin Dragons of Saber Tooth'));
+  assert.equal(mainAniListId(87306), 86649);
+  assert.equal(mainAniListId(30598), 30598);
+});

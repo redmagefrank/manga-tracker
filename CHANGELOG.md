@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 18, 2026
 
+- Search shows Fairy Tail Side Stories once. AniList lists each of its books (Twin Dragons of
+  Saber Tooth, Rhodonite, Lightning Gods) as a series of its own, so search showed three; any
+  of their names now finds the one series, and adding it adds the one the app keeps.
+
 - Fairy Tail Side Stories is one series of three books: 1 Twin Dragons of Saber Tooth,
   2 Rhodonite, 3 Lightning Gods. The "Fairy Tail: Rhodonite" entry takes that name and all
   three books, and the empty Twin Dragons entry nobody followed is removed.

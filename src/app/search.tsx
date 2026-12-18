@@ -17,6 +17,8 @@ import {
   hasEnglishVolumes,
   type BookNames,
   knownEditions,
+  mainAniListId,
+  oneSeriesResults,
   oneShotIsBook,
   oneShotToCheck,
   searchCatalog,
@@ -79,7 +81,9 @@ function englishCoversFor(m: AniListManga, held: CoverVolume[] | undefined, firs
 async function findSeries(q: string, onSure?: (sure: Found[]) => void): Promise<Found[]> {
   // Open Library is asked at once, alongside AniList.
   const bookNamesAnswer = englishBookNames(q);
-  const [found, indexed] = await Promise.all([searchManga(q), titleIndexMatches(q).catch(() => [])]);
+  const [rawFound, indexed] = await Promise.all([searchManga(q), titleIndexMatches(q).catch(() => [])]);
+  // A series AniList splits into an entry per book shows once, under its own name.
+  const found = oneSeriesResults(rawFound);
   const have = new Set(found.map((m) => m.id));
   const extraIds = rankByQuery(
     indexed.filter((e) => !have.has(e.anilist_id)),
@@ -89,13 +93,13 @@ async function findSeries(q: string, onSure?: (sure: Found[]) => void): Promise<
     .filter((r) => r.score > 0)
     .slice(0, MAX_INDEX_LOOKUPS)
     .map((r) => r.item.anilist_id);
-  const ids = [...have, ...extraIds];
+  const ids = [...new Set([...have, ...extraIds].map(mainAniListId))];
   const [extra, withVolumes, indexedIsbns] = await Promise.all([
     mangaByIds(extraIds).catch(() => [] as AniListManga[]),
     seriesWithEnglishVolumes(ids).catch(() => new Map<number, CoverVolume[]>()),
     indexedFirstIsbns(ids).catch(() => new Map<number, string | null>()),
   ]);
-  const all = [...found, ...extra];
+  const all = oneSeriesResults([...found, ...extra]);
   // Equal matches show the most popular first.
   const shown = (bookNames: BookNames | null, oneShotBooks: Set<number>) =>
     all
