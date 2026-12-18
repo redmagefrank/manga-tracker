@@ -82,3 +82,30 @@ do $$ begin
   end if;
 end $$;
 \echo Server log checks passed
+
+-- The catalog-links run picks only volumes of series nobody follows.
+reset role;
+insert into public.series (id, title_display) values ('77777777-7777-7777-7777-777777777777', 'Unfollowed');
+insert into public.volumes (id, series_id, number, isbn, source, cover_link, cover_checked_at) values
+  ('88888888-8888-8888-8888-888888888881', '77777777-7777-7777-7777-777777777777', 1, '9781421500032', 'imported', null, null),
+  ('88888888-8888-8888-8888-888888888882', '77777777-7777-7777-7777-777777777777', 2, '9781421500049', 'imported', 'https://example.test/2.jpg', now());
+update public.volumes set cover_checked_at = null, source = 'imported' where id = '44444444-4444-4444-4444-444444444441';
+do $$ begin
+  if exists (select 1 from public.catalog_link_candidates(50, now() - interval '30 days', false) id
+             where id = '44444444-4444-4444-4444-444444444441') then
+    raise exception 'a followed series'' volume was picked';
+  end if;
+  if not exists (select 1 from public.catalog_link_candidates(50, now() - interval '30 days', false) id
+                 where id = '88888888-8888-8888-8888-888888888881') then
+    raise exception 'unchecked unfollowed volume not picked';
+  end if;
+  if exists (select 1 from public.catalog_link_candidates(50, now() - interval '30 days', false) id
+             where id = '88888888-8888-8888-8888-888888888882') then
+    raise exception 'recently checked volume picked without the copy backlog';
+  end if;
+  if not exists (select 1 from public.catalog_link_candidates(50, now() - interval '30 days', true) id
+                 where id = '88888888-8888-8888-8888-888888888882') then
+    raise exception 'copy backlog not picked up';
+  end if;
+end $$;
+\echo Link candidate checks passed

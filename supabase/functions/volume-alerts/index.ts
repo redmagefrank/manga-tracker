@@ -1803,19 +1803,19 @@ async function catalogLinks(db: Client, dry: boolean) {
     ? { allowed: false, reason: `migration not run yet (${stateErr.message})` }
     : coverCopyAllowance({ setting: s.setting ?? null, storedBytes: stored, uploadsThisMonth: uploads, configured: !!bucket });
   const copying = allowance.allowed && !!bucket;
-  // While copying (or previewing copies), volumes that have a checked link but no copy yet are
-  // picked up too.
-  const due = [`cover_checked_at.is.null`, `cover_checked_at.lt.${recheckBefore}`];
-  if (copying || (dry && bucket)) due.push('and(cover_copy.is.null,cover_link.not.is.null)');
+  // Series nobody follows only (followed series' volumes are the cover copy job's), picked in
+  // the database (see catalog_link_candidates). While copying (or previewing copies), volumes
+  // that have a checked link but no copy yet are picked up too.
+  const { data: ids, error: idsErr } = await db.rpc('catalog_link_candidates', {
+    p_limit: LANE_LINKS_PER_RUN,
+    p_recheck_before: recheckBefore,
+    p_copy_backlog: copying || (dry && !!bucket),
+  });
+  if (idsErr) return `skipped: ${idsErr.message}`;
   const { data, error } = await db
     .from('volumes')
-    .select('id, isbn, cover_url, cover_link, cover_copy, cover_copy_bytes, source, series(user_series(user_id))')
-    .not('isbn', 'is', null)
-    .is('cover_path', null)
-    .neq('source', 'manual')
-    .or(due.join(','))
-    .order('cover_checked_at', { ascending: true, nullsFirst: true })
-    .limit(LANE_LINKS_PER_RUN * 4);
+    .select('id, isbn, cover_url, cover_link, cover_copy, cover_copy_bytes, source')
+    .in('id', (ids ?? []) as string[]);
   if (error) return `skipped: ${error.message}`;
   type Vol = {
     id: string;
@@ -1825,10 +1825,8 @@ async function catalogLinks(db: Client, dry: boolean) {
     cover_copy: string | null;
     cover_copy_bytes: number | null;
     source: string;
-    series: { user_series: { user_id: string }[] } | null;
   };
-  // Followed series' volumes are the hourly cover copy's job.
-  const vols = ((data ?? []) as unknown as Vol[]).filter((v) => !v.series?.user_series?.length).slice(0, LANE_LINKS_PER_RUN);
+  const vols = (data ?? []) as unknown as Vol[];
   let linked = 0;
   let replaced = 0;
   let none = 0;
