@@ -167,6 +167,7 @@ begin
 end $$;
 
 select pg_temp.expect_numbers('Fairy Tail: City Hero', 'standard', '{}');
+select pg_temp.expect('Tail of the Moon: The Other Hanzo(u)', 1, '9781421530536');
 select pg_temp.expect_numbers('Fairy Tail', 'standard', '{1}');
 select pg_temp.expect('Higurashi WHEN THEY CRY: Abducted by Demons Arc', 1, '9780759529830');
 select pg_temp.expect('Higurashi WHEN THEY CRY: Abducted by Demons Arc', 2, '9780759529847');

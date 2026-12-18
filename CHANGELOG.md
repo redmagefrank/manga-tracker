@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 17, 2026
 
+- **"other hanzo"**: Tail of the Moon Prequel: The Other Hanzo(u) has its one book again
+  (978-1-4215-3053-6, VIZ 2009), entered by hand; no catalogue search found it by name after
+  Tail of the Moon's books were taken off it.
+
 - **"dont be cruel"**: Don't Be Cruel is one entry again. VIZ printed vols. 1-2 and 3-4 as
   2-in-1s and vols. 5 on one at a time, and the series page now shows them in that order in the
   regular volume list: Vol. 1–2, Vol. 3–4, Vol. 5, Vol. 6 and so on. The separate "Don't Be
