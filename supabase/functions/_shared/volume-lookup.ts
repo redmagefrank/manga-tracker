@@ -15,7 +15,8 @@ import {
   OPEN_LIBRARY_FIELDS,
   openLibraryListings,
   parseOmnibuses,
-  collectedGaps,
+  lineGaps,
+  lineSearchName,
   type ShelfRow,
   parseVolumes,
   searchNames,
@@ -24,6 +25,7 @@ import {
   subtitleTwins,
   titleCase,
   type BookListing,
+  type CollectedEdition,
   type ParsedOmnibus,
   type ParsedVolume,
 } from './volume-parse.ts';
@@ -160,6 +162,20 @@ export async function hasPrintCover(isbn: string): Promise<boolean | null> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Whether any saved single of the series has a print cover at Penguin Random House. */
+async function anySinglePrinted(db: Db, seriesId: string): Promise<boolean> {
+  const { data } = await db
+    .from('volumes')
+    .select('isbn')
+    .eq('series_id', seriesId)
+    .eq('edition', 'standard')
+    .not('isbn', 'is', null)
+    .limit(MAX_PRINT_CHECKS);
+  const isbns = ((data ?? []) as { isbn: string }[]).map((r) => r.isbn);
+  const printed = await Promise.all(isbns.map((isbn) => hasPrintCover(isbn)));
+  return printed.some((p) => p === true);
 }
 
 /** At most this many volumes get the print check per lookup, to stay quick and polite. */
@@ -673,9 +689,10 @@ export async function fillMissingIsbns(
 }
 
 /**
- * Fills in a regular N-in-1 omnibus line (see collectedGaps): books the series-wide search
- * missed are looked up one by one ("Bleach 3-in-1 Edition 23"), and books saved without the
- * volumes they hold get their range. Volumes entered by hand are left alone.
+ * Fills in every numbered line of collected books (see lineGaps): omnibus, Deluxe,
+ * Collector's, named lines. Books the series-wide search missed are looked up one by one
+ * ("Bleach 3-in-1 Edition 23", "Berserk Deluxe Edition 5"), and books of a regular N-in-1 line
+ * saved without the volumes they hold get their range. Volumes entered by hand are left alone.
  */
 export async function fillCollectedBooks(
   db: Db,
@@ -691,7 +708,7 @@ export async function fillCollectedBooks(
     .eq('series_id', seriesId);
   if (error || !data) return 0;
   const rows = data as (ShelfRow & { id: string; source: string })[];
-  const { size, gaps } = collectedGaps(rows, new Date().toISOString().slice(0, 10));
+  const gaps = lineGaps(rows, new Date().toISOString().slice(0, 10));
   if (!gaps.length) return 0;
   const name = searchNames(names)[0];
   if (!name) return 0;
@@ -699,7 +716,7 @@ export async function fillCollectedBooks(
   const budget = { left: MAX_NEIGHBOUR_LOOKUPS };
   let filled = 0;
   for (const g of gaps.slice(0, MAX_ISBN_SEARCHES)) {
-    const row = rows.find((r) => r.edition === 'omnibus' && r.number === g.number);
+    const row = rows.find((r) => r.edition === g.edition && r.number === g.number);
     if (row?.source === 'manual' && row.isbn) continue;
     if (g.hasIsbn) {
       // Known book, only its range was missing.
@@ -709,26 +726,23 @@ export async function fillCollectedBooks(
     }
     const pick = (listings: BookListing[]) =>
       parseOmnibuses(listings, names).find(
-        (o) => o.line === 'omnibus' && o.number === g.number && o.isbn && !used.has(o.isbn),
+        (o) => o.line === g.edition && o.number === g.number && o.isbn && !used.has(o.isbn),
       );
-    // Publishers name the line either way: "Bleach 3-in-1 Edition 23", "One Piece Omnibus 34".
-    let hit = pick(
-      await fetchOpenLibrary('q', `${name} ${size}-in-1 Edition ${g.number}`, publisher).catch(
-        () => [] as BookListing[],
-      ),
-    );
-    if (!hit)
-      hit = pick(
-        await fetchOpenLibrary('q', `${name} Omnibus ${g.number}`, publisher).catch(() => [] as BookListing[]),
-      );
+    const search = (q: string) => fetchOpenLibrary('q', q, publisher).catch(() => [] as BookListing[]);
+    const label = lineSearchName(g.edition);
+    let hit: ParsedOmnibus | undefined;
+    // Publishers name an omnibus line either way: "Bleach 3-in-1 Edition 23", "One Piece Omnibus 34".
+    if (g.edition === 'omnibus' && g.size) hit = pick(await search(`${name} ${g.size}-in-1 Edition ${g.number}`));
+    if (!hit) hit = pick(await search(`${name} ${label} ${g.number}`));
     // Filed under a plain name ("One Piece, Vol. 9" for 3-in-1 no. 9): found by the ISBNs of the
     // books around it in the line.
     if (!hit) {
-      const line = rows.filter((r) => r.edition === 'omnibus');
-      const near = await findByNeighbours(line, g.number, used, names, { from: g.from, to: g.to }, budget);
+      const line = rows.filter((r) => r.edition === g.edition);
+      const range = g.from != null && g.to != null ? { from: g.from, to: g.to } : null;
+      const near = range ? await findByNeighbours(line, g.number, used, names, range, budget) : null;
       if (near?.isbn)
         hit = {
-          line: 'omnibus',
+          line: g.edition as CollectedEdition,
           number: g.number,
           coversFrom: g.from,
           coversTo: g.to,
@@ -739,28 +753,37 @@ export async function fillCollectedBooks(
           inferred: false,
         };
     }
-    if (!hit && useGoogle)
+    if (!hit && useGoogle && g.edition === 'omnibus' && g.size)
       hit = pick(
-        await fetchListings(googleKey, `${name} ${size}-in-1`, 1, `intitle:${g.number}`, 20).catch(
+        await fetchListings(googleKey, `${name} ${g.size}-in-1`, 1, `intitle:${g.number}`, 20).catch(
           () => [] as BookListing[],
         ),
       );
     if (!hit && useGoogle)
       hit = pick(
-        await fetchListings(googleKey, name, 1, `intitle:omnibus intitle:${g.number}`, 20).catch(
-          () => [] as BookListing[],
-        ),
+        await fetchListings(
+          googleKey,
+          `${name} ${label}`,
+          1,
+          `${g.edition === 'omnibus' ? 'intitle:omnibus ' : ''}intitle:${g.number}`,
+          20,
+        ).catch(() => [] as BookListing[]),
       );
     if (!hit?.isbn) continue;
     used.add(hit.isbn);
-    const patch: Record<string, unknown> = { isbn: hit.isbn, covers_from: g.from, covers_to: g.to };
+    // A regular line's range comes from its pattern; an irregular line's only from a listing
+    // that states it (never worked out from "N-in-1").
+    const from = g.size ? g.from : hit.derivedRange ? null : hit.coversFrom;
+    const to = g.size ? g.to : hit.derivedRange ? null : hit.coversTo;
+    const patch: Record<string, unknown> = { isbn: hit.isbn };
+    if (from != null && to != null) Object.assign(patch, { covers_from: from, covers_to: to });
     if (hit.releaseDate) Object.assign(patch, { release_date: hit.releaseDate, date_approximate: hit.approximateDate });
     if (hit.coverUrl) patch.cover_url = hit.coverUrl;
     const { error: e } = row
       ? await db.from('volumes').update(patch).eq('id', row.id).is('isbn', null)
       : await db
           .from('volumes')
-          .insert({ series_id: seriesId, number: g.number, edition: 'omnibus', source: 'imported', ...patch });
+          .insert({ series_id: seriesId, number: g.number, edition: g.edition, source: 'imported', ...patch });
     if (!e) filled++;
   }
   return filled;
@@ -866,8 +889,10 @@ export async function syncEnglishVolumes(
   }
   // Wikipedia shows the English print run is collected books only (e.g. 2-in-1s): single
   // volumes saved earlier from digital listings are dropped back to placeholders, so the
-  // collected books become the shelf. Volumes entered by hand are left alone.
-  if (fromWikipedia && !volumes.length && omnibuses.length) {
+  // collected books become the shelf. Volumes entered by hand are left alone, and so is every
+  // single when any of them is a print book at Penguin Random House: then the article only
+  // lists a reprint, and the singles were printed too.
+  if (fromWikipedia && !volumes.length && omnibuses.length && !(await anySinglePrinted(db, series.id))) {
     await db
       .from('volumes')
       .update({ isbn: null, cover_url: null, source: 'inferred' })

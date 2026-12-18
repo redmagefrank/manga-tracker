@@ -720,3 +720,72 @@ test('reported: a book that includes several volumes is not a single (Rurouni Ke
   const listing = { title: 'Rurouni Kenshin , Vol. 9', subtitle: 'Includes Vols. 25, 26, 27 And 28', isbn13: '9781421592534', publishedDate: '2018', language: 'en' };
   assert.deepEqual(parseVolumes([listing], ['Rurouni Kenshin']), []);
 });
+
+// Every kind of collected book (Dec 18): the one-by-one search and Needs attention only knew
+// the plain omnibus line, so a Deluxe, Collector's or VIZBIG book the series-wide search missed
+// was never looked for again.
+test('reported: missing books of any collected line are found and searched (Blade of the Immortal Deluxe, Dec 2026)', async () => {
+  const { lineGaps } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const { fillCollectedBooks } = await import('../supabase/functions/_shared/volume-lookup.ts');
+  const { healthProblems } = await import('../supabase/functions/_shared/health.ts');
+  const book = (id: string, number: number, edition: string, isbn: string | null, from: number | null, to: number | null) => ({
+    id, number, edition, isbn, release_date: null, covers_from: from, covers_to: to, source: 'imported',
+  });
+  // Deluxe 1-4, 6, 7 and 10 known; 6 holds four singles, so the line isn't a regular 3-in-1.
+  const rows = [
+    ...Array.from({ length: 31 }, (_, i) => book(`s${i + 1}`, i + 1, 'standard', `97815697${String(i).padStart(5, '0')}`, null, null)),
+    book('d1', 1, 'deluxe', '9781506701981', 1, 3),
+    book('d2', 2, 'deluxe', '9781506702292', 4, 6),
+    book('d3', 3, 'deluxe', '9781506703084', 7, 9),
+    book('d4', 4, 'deluxe', '9781506703909', 10, 12),
+    book('d6', 6, 'deluxe', '9781506705491', 16, 19),
+    book('d7', 7, 'deluxe', '9781506705507', 20, 22),
+    book('d10', 10, 'deluxe', '9781506705538', 29, 31),
+    // A lone collector's printing and a special edition aren't numbered runs.
+    book('c3', 3, 'collector', '9781111111111', null, null),
+    book('x2', 2, 'special', '9782222222222', null, null),
+  ];
+  assert.deepEqual(
+    lineGaps(rows, '2026-12-18').map((g) => [g.edition, g.number, g.hasRow]),
+    [
+      ['deluxe', 5, false],
+      ['deluxe', 8, false],
+      ['deluxe', 9, false],
+    ],
+  );
+  assert.ok(
+    healthProblems({ volumes: rows.map((r) => ({ ...r, cover_path: 'x' })), today: '2026-12-18' }).includes(
+      'Missing Deluxe Edition books for vol. 5, 8–9',
+    ),
+  );
+
+  const inserts: Record<string, unknown>[] = [];
+  const db = {
+    from: () => ({
+      select: () => ({ eq: async () => ({ data: rows, error: null }) }),
+      insert: async (row: Record<string, unknown>) => (inserts.push(row), { error: null }),
+    }),
+  };
+  const searched: string[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL) => {
+    const url = new URL(String(input));
+    const q = url.searchParams.get('q') ?? '';
+    searched.push(q);
+    const docs =
+      q === 'Blade of the Immortal Deluxe Edition 5'
+        ? [{ title: 'Blade of the Immortal Deluxe Edition 5', language: ['eng'], isbn: ['9781506704555'] }]
+        : [];
+    return new Response(JSON.stringify(url.hostname === 'openlibrary.org' ? { docs } : { totalItems: 0, items: [] }));
+  }) as typeof fetch;
+  try {
+    const n = await fillCollectedBooks(db as never, 's', ['Blade of the Immortal'], '', false);
+    assert.equal(n, 1);
+    // Not a regular line, and the listing doesn't say which volumes it holds: no range guessed.
+    assert.deepEqual(inserts, [
+      { series_id: 's', number: 5, edition: 'deluxe', source: 'imported', isbn: '9781506704555' },
+    ]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
