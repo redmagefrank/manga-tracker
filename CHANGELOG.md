@@ -5,6 +5,13 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 18, 2026
 
+- Initial D no longer shows empty singles 34–48. Those volumes came out in English only as
+  comiXology ebooks (Kodansha, 2019); in print they're only in Kodansha's 2-in-1 omnibus.
+  Wikipedia named the store only in each date's footnote, which the print-only check didn't
+  read. It reads those footnotes now, for every series, and a store's ebook listing for such
+  a volume no longer brings it back. Singles already saved that way are removed on the
+  series' next read, unless entered by hand or marked by a reader.
+
 - Blade of the Immortal's English singles are complete: volumes 1–9, 12, 19, 21–25 and 31
   now have their Dark Horse ISBNs (31 had no row at all). Initial D gets omnibus 11 (vol.
   21–22) and omnibus 13 (vol. 25–26, out March 2, 2027). All entered by hand, because the
