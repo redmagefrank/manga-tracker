@@ -51,6 +51,56 @@ export const KNOWN_EDITIONS: KnownEdition[] = [
   },
 ];
 
+/**
+ * Series that AniList splits into an entry per book, though they're one English series. Each
+ * entry's id maps to the one the app keeps (`main`), shown under the series' English name.
+ * Fairy Tail Side Stories (Kodansha): 1 Twin Dragons of Saber Tooth, 2 Rhodonite, 3 Lightning Gods.
+ */
+export const ONE_SERIES_ON_ANILIST: { name: string; main: number; parts: number[] }[] = [
+  { name: 'Fairy Tail Side Stories', main: 86649, parts: [86437, 86649, 87306] },
+];
+
+/** The AniList id the app keeps for this entry (the series' main entry for a book of one). */
+export function mainAniListId(id: number): number {
+  return ONE_SERIES_ON_ANILIST.find((g) => g.parts.includes(id))?.main ?? id;
+}
+
+type AniListEntry = {
+  id: number;
+  title: { english: string | null; romaji: string | null; native: string | null };
+  synonyms?: string[] | null;
+};
+
+/**
+ * Search results with one entry per book of such a series become one result for the series:
+ * the first (most relevant) entry, under the series' name and the main entry's id. The books'
+ * own names stay searchable as synonyms ("Rhodonite" still finds it).
+ */
+export function oneSeriesResults<T extends AniListEntry>(results: T[]): T[] {
+  const out: T[] = [];
+  const seen = new Set<number>();
+  for (const m of results) {
+    const group = ONE_SERIES_ON_ANILIST.find((g) => g.parts.includes(m.id));
+    if (!group) {
+      out.push(m);
+      continue;
+    }
+    if (seen.has(group.main)) continue;
+    seen.add(group.main);
+    const names = results
+      .filter((r) => group.parts.includes(r.id))
+      .flatMap((r) => [r.title.english, r.title.romaji, ...(r.synonyms ?? [])])
+      .filter((n): n is string => Boolean(n) && n !== group.name);
+    out.push({
+      ...m,
+      id: group.main,
+      title: { ...m.title, english: group.name },
+      synonyms: [...new Set(names)],
+    });
+  }
+  return out;
+}
+
 /** Built-in editions whose names contain what was typed (or the other way round). */
 export function knownEditions(query: string): KnownEdition[] {
   const q = matchKey(query);
