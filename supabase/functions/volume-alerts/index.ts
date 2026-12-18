@@ -18,11 +18,14 @@
 // x-alerts-secret header), RESEND_API_KEY (to send email), ALERTS_FROM (sender, default
 // Resend's test sender; set a verified domain's address so Resend delivers to everyone),
 // BUG_REPORTS_TO (who gets bug reports; see _shared/bug-report.ts), GOOGLE_BOOKS_API_KEY
-// (optional extra volume source). Alerts always go to each person's own account email.
+// (optional extra volume source), R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and
+// R2_BUCKET (cover copies in Cloudflare R2; see _shared/cover-copies.ts). Alerts always go to
+// each person's own account email.
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import jpeg from 'npm:jpeg-js@0.4.4';
+import { AwsClient } from 'npm:aws4fetch@1.0.20';
 
 import {
   alertEvents,
@@ -48,6 +51,7 @@ import {
   unusedCoverFiles,
   type StoredFile,
 } from '../_shared/cover-sources.ts';
+import { coverCopyAllowance, coverCopyKey, mayUpload } from '../_shared/cover-copies.ts';
 import { emailOwner, emailPendingBugReports } from '../_shared/bug-report.ts';
 import { usageEmail, usageWarnings, type UsageMeasure } from '../_shared/usage-warning.ts';
 import { GoogleBooksLimit } from '../_shared/catalog-search.ts';
@@ -1069,8 +1073,6 @@ async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Sum
         }
         saved++;
       } else {
-        // The old link stopped working and nothing else was found: drop it.
-        if (v.cover_link) patch.cover_link = null;
         none++;
       }
       if (v.cover_path && v.cover_path !== path) await db.storage.from('covers').remove([v.cover_path]);
@@ -1742,15 +1744,73 @@ async function unfollowedDue(db: Client) {
   return sweepDue([...rows.values()], Date.now())[0];
 }
 
+// Cover copies in Cloudflare R2 (see _shared/cover-copies.ts). Secrets: R2_ACCOUNT_ID,
+// R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (a token for the covers bucket only), R2_BUCKET.
+const COVER_COPY_TRASH_PER_RUN = 30; // copies no volume uses any more, deleted per run
+
+function r2() {
+  const [account, id, secret, bucket] = ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET'].map(env);
+  if (!account || !id || !secret || !bucket) return null;
+  const aws = new AwsClient({ accessKeyId: id, secretAccessKey: secret, service: 's3', region: 'auto' });
+  const url = (key: string) => `https://${account}.r2.cloudflarestorage.com/${bucket}/${key}`;
+  return {
+    async put(key: string, bytes: Uint8Array, type: string) {
+      const res = await aws.fetch(url(key), {
+        method: 'PUT',
+        body: bytes.slice(), // a copy backed by a plain ArrayBuffer, as fetch expects
+        headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=2592000' },
+        signal: AbortSignal.timeout(15000),
+      });
+      await res.body?.cancel();
+      if (!res.ok) throw new Error(`R2 upload ${res.status}`);
+    },
+    async remove(key: string) {
+      const res = await aws.fetch(url(key), { method: 'DELETE', signal: AbortSignal.timeout(15000) });
+      await res.body?.cancel();
+      // 404: already gone.
+      if (!res.ok && res.status !== 404) throw new Error(`R2 delete ${res.status}`);
+    },
+  };
+}
+
+/** Deletes copies no volume uses any more (cover_copy_trash) from the bucket. */
+async function emptyCoverCopyTrash(db: Client, bucket: NonNullable<ReturnType<typeof r2>>) {
+  const { data } = await db.from('cover_copy_trash').select('key').order('trashed_at').limit(COVER_COPY_TRASH_PER_RUN);
+  let removed = 0;
+  for (const { key } of (data ?? []) as { key: string }[]) {
+    try {
+      await bucket.remove(key);
+      await db.from('cover_copy_trash').delete().eq('key', key);
+      removed++;
+    } catch {
+      break; // tried again next run
+    }
+  }
+  return removed;
+}
+
 async function catalogLinks(db: Client, dry: boolean) {
   const recheckBefore = new Date(Date.now() - LANE_LINK_RECHECK_DAYS * 864e5).toISOString();
+  // Cover copies: allowed only with the secrets set, the owner's switch on and under the caps.
+  const bucket = r2();
+  const { data: state, error: stateErr } = await db.rpc('cover_copy_state');
+  const s = (state ?? {}) as { setting?: string; stored_bytes?: number; uploads_this_month?: number };
+  let stored = Number(s.stored_bytes ?? 0);
+  let uploads = Number(s.uploads_this_month ?? 0);
+  const allowance = stateErr
+    ? { allowed: false, reason: `migration not run yet (${stateErr.message})` }
+    : coverCopyAllowance({ setting: s.setting ?? null, storedBytes: stored, uploadsThisMonth: uploads, configured: !!bucket });
+  const copying = allowance.allowed && !!bucket;
+  // While copying, volumes that have a checked link but no copy yet are picked up too.
+  const due = [`cover_checked_at.is.null`, `cover_checked_at.lt.${recheckBefore}`];
+  if (copying) due.push('and(cover_copy.is.null,cover_link.not.is.null)');
   const { data, error } = await db
     .from('volumes')
-    .select('id, isbn, cover_url, cover_link, source, series(user_series(user_id))')
+    .select('id, isbn, cover_url, cover_link, cover_copy, cover_copy_bytes, source, series(user_series(user_id))')
     .not('isbn', 'is', null)
     .is('cover_path', null)
     .neq('source', 'manual')
-    .or(`cover_checked_at.is.null,cover_checked_at.lt.${recheckBefore}`)
+    .or(due.join(','))
     .order('cover_checked_at', { ascending: true, nullsFirst: true })
     .limit(LANE_LINKS_PER_RUN * 4);
   if (error) return `skipped: ${error.message}`;
@@ -1759,6 +1819,8 @@ async function catalogLinks(db: Client, dry: boolean) {
     isbn: string;
     cover_url: string | null;
     cover_link: string | null;
+    cover_copy: string | null;
+    cover_copy_bytes: number | null;
     source: string;
     series: { user_series: { user_id: string }[] } | null;
   };
@@ -1767,24 +1829,74 @@ async function catalogLinks(db: Client, dry: boolean) {
   let linked = 0;
   let replaced = 0;
   let none = 0;
+  let copied = 0;
+  const wouldCopy: { volume: string; from: string; kb: number }[] = [];
+  let copyFull = 0;
+  const copyFailed: string[] = [];
   const queue = [...vols];
   const worker = async () => {
     for (let v = queue.shift(); v; v = queue.shift()) {
       const found = await findCover(v);
-      if (found === 'retry' || dry) continue;
+      if (found === 'retry') continue;
+      const changed = !!found && found.url !== v.cover_link;
+      // A new copy when there's none yet or the picture changed; a broken link keeps its copy.
+      const wantsCopy = !!found && (changed || !v.cover_copy);
+      if (dry) {
+        // The preview: which pictures would be copied, whether or not copies are switched on.
+        if (wantsCopy) wouldCopy.push({ volume: v.id, from: found.url, kb: Math.round(found.bytes.length / 1000) });
+        continue;
+      }
       const patch: Record<string, unknown> = { cover_checked_at: new Date().toISOString() };
       if (found) {
-        if (found.url !== v.cover_link) {
+        if (changed) {
           patch.cover_link = found.url;
           if (v.cover_link) replaced++;
         }
         linked++;
+        if (wantsCopy && copying && bucket) {
+          if (!mayUpload(stored, uploads, found.bytes.length)) copyFull++;
+          else {
+            stored += found.bytes.length; // counted before the upload, so the workers share one total
+            uploads++;
+            const key = coverCopyKey(v.id, found.type);
+            try {
+              await bucket.put(key, found.bytes, found.type);
+              patch.cover_copy = key;
+              patch.cover_copy_bytes = found.bytes.length;
+              copied++;
+            } catch (e) {
+              stored -= found.bytes.length;
+              copyFailed.push(e instanceof Error ? e.message : String(e));
+            }
+          }
+        }
       } else none++;
-      await db.from('volumes').update(patch).eq('id', v.id);
+      const { error: upErr } = await db.from('volumes').update(patch).eq('id', v.id);
+      if (patch.cover_copy) {
+        // The old copy goes once the new one is recorded; a failed save drops the new one instead.
+        const unused = upErr ? (patch.cover_copy as string) : v.cover_copy;
+        const bytes = upErr ? (patch.cover_copy_bytes as number) : (v.cover_copy_bytes ?? 0);
+        if (unused) await db.from('cover_copy_trash').upsert({ key: unused, bytes }, { onConflict: 'key' });
+      }
     }
   };
   await Promise.all([worker(), worker(), worker()]);
-  return { checked: vols.length, linked, replaced, noCover: none };
+  let trashed = 0;
+  if (!dry && bucket) trashed = await emptyCoverCopyTrash(db, bucket);
+  if (!dry && uploads > Number(s.uploads_this_month ?? 0))
+    await db.rpc('cover_copy_uploaded', { p_uploads: uploads - Number(s.uploads_this_month ?? 0) });
+  return {
+    checked: vols.length,
+    linked,
+    replaced,
+    noCover: none,
+    copies: copying
+      ? { copied, storedMB: Math.round(stored / 1e5) / 10, uploadsThisMonth: uploads, trashed,
+          ...(copyFull ? { capReached: copyFull } : {}), ...(copyFailed.length ? { failed: copyFailed.slice(0, 3) } : {}) }
+      : dry
+        ? { status: allowance.allowed ? 'on' : `off: ${allowance.reason}`, wouldCopy }
+        : `off: ${allowance.reason}`,
+  };
 }
 
 const DATABASE_LIMIT_BYTES = 500e6; // Supabase free plan
