@@ -5,6 +5,16 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 17, 2026
 
+- **"other hanzo"**: Tail of the Moon Prequel: The Other Hanzo(u) has its one book again
+  (978-1-4215-3053-6, VIZ 2009), entered by hand; no catalogue search found it by name after
+  Tail of the Moon's books were taken off it.
+
+- **"dont be cruel"**: Don't Be Cruel is one entry again. VIZ printed vols. 1-2 and 3-4 as
+  2-in-1s and vols. 5 on one at a time, and the series page now shows them in that order in the
+  regular volume list: Vol. 1–2, Vol. 3–4, Vol. 5, Vol. 6 and so on. The separate "Don't Be
+  Cruel : 2-In-1 Edition" entry, which held the same books, is gone; anyone following it now
+  follows Don't Be Cruel, where their owned and read marks already were.
+
 - **"smoking fix"**: search no longer offers a Japanese-only series just because some unrelated
   English book has the same name. Typing "Smoking" offered AniList's "Smoking" (a different
   manga, never printed in English) because Open Library has a children's book called "Smoking",
@@ -13,10 +23,6 @@ version line (☰ menu) shows once that change has reached your phone.
   Supermarket with You still shows once a little more of its name is typed.
 
 ## December 13, 2026
-
-- **"other hanzo"**: Tail of the Moon Prequel: The Other Hanzo(u) has its one book again
-  (978-1-4215-3053-6, VIZ 2009), entered by hand; no catalogue search found it by name after
-  Tail of the Moon's books were taken off it.
 
 - **"higurashi arcs"**: Higurashi When They Cry: Abducted by Demons Arc and Cotton Drifting
   Arc each had the same six books (Abducted by Demons 1-2, Eye Opening Arc 3-4 and two later

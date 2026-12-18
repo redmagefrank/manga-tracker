@@ -1242,6 +1242,23 @@ test('Air Gear 15/16/17: one book among the singles, in place of vols. 15-17', a
       [22, 24],
     ],
   );
+  // Don't Be Cruel: 2-in-1s for 1-2 and 3-4, then singles from 5, all filed as one line.
+  assert.deepEqual(
+    withCombinedBooks(31964, [
+      v(1, 'omnibus', 1, 2),
+      v(2, 'omnibus', 3, 4),
+      v(3, 'omnibus', 5, 5),
+      v(4, 'omnibus', 6, 6),
+      v(9, 'omnibus', 11, 11),
+    ]).map((x) => [x.edition, x.number, x.covers_to]),
+    [
+      ['standard', 1, 2],
+      ['standard', 3, 4],
+      ['standard', 5, 5],
+      ['standard', 6, 6],
+      ['standard', 11, 11],
+    ],
+  );
   // Any other series is left alone.
   assert.equal(withCombinedBooks(1, [v(15), v(1, 'omnibus', 15, 17)]).length, 2);
 });
