@@ -5,6 +5,13 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 18, 2026
 
+- Seven broken catalogue entries are gone from Needs attention: Fjfkkf (a test entry), Rosen
+  Maiden (an empty misspelled copy of Rozen Maiden), Bleach―ブリーチ― (an empty copy of Bleach),
+  Toman's B-side (empty), Frieren Tome (a copy of Frieren holding an academic book), the
+  MangaUpdates "JoJo no Kimyou na Bouken" entry (Stardust Crusaders' books listed twice; JoJo
+  Part 3 keeps them) and Opus (300 volume slots, wrong books). Nobody followed or had marked
+  any of them; the real Rozen Maiden, Bleach, Frieren and JoJo entries are untouched.
+
 - **"cover copies"**: groundwork for the full catalog. Covers can now be saved as copies in
   Cloudflare R2 (served from covers.fmangatracker.com), so a publisher link that breaks later no
   longer leaves a blank. The app shows the copy right after a Supabase-saved cover. Copies are
