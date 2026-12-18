@@ -3,7 +3,7 @@
 // on its own. The catalog sweep (completeness, healthDue) decides how often each series is
 // looked at again.
 
-import { collectedGaps } from './volume-parse.ts';
+import { lineGaps, lineSearchName, type LineGap } from './volume-parse.ts';
 
 export type HealthVolume = {
   number: number;
@@ -75,14 +75,16 @@ export function healthProblems({ volumes, englishVolumes, today }: HealthInput):
     }
     noRange.sort((a, b) => a - b);
   }
-  // Omnibus books the line should have (worked out from the ones known, such as One Piece's
-  // 3-in-1s) but no book was found for. The last, still partial book isn't counted: it may not
-  // be printed yet.
-  const omnibus = collectedGaps(shelf(volumes), today);
-  const missingOmnibus = omnibus.gaps
-    .filter((g) => !g.hasIsbn && g.to - g.from + 1 === omnibus.size)
-    .map((g) => g.number);
-  if (missingOmnibus.length) out.push(`Missing omnibus books for ${volumeList(missingOmnibus)}`);
+  // Books a collected line should have but no book was found for, in every numbered line
+  // (omnibus, Deluxe, Collector's, named lines; see lineGaps). In a regular N-in-1 line (One
+  // Piece's 3-in-1s) the last, still partial book isn't counted: it may not be printed yet.
+  const missingBooks = new Map<string, number[]>();
+  for (const g of lineGaps(shelf(volumes), today).filter((g) => !g.hasIsbn && fullBook(g)))
+    missingBooks.set(g.edition, [...(missingBooks.get(g.edition) ?? []), g.number]);
+  for (const [edition, numbers] of missingBooks) {
+    const name = edition === 'omnibus' ? 'omnibus' : lineSearchName(edition);
+    out.push(`Missing ${name} books for ${volumeList(numbers.sort((a, b) => a - b))}`);
+  }
   if (noRange.length) out.push(`Not known which volumes are inside the collected books, for ${volumeList(noRange)}`);
   // A single whose ISBN comes from another publisher than the volumes on both sides of it, when
   // those two agree: most likely another book's or edition's number (a box set, a library
@@ -119,6 +121,9 @@ export function healthProblems({ volumes, englishVolumes, today }: HealthInput):
 export function immediateProblems(volumes: Pick<HealthVolume, 'isbn' | 'source'>[]): string[] {
   return volumes.length && !volumes.some((v) => v.isbn || v.source === 'manual') ? ['No English volumes found'] : [];
 }
+
+/** A book of an irregular line, or a full (not the final, partial) book of a regular one. */
+const fullBook = (g: LineGap) => !g.size || g.to! - g.from! + 1 === g.size;
 
 const shelf = (volumes: HealthVolume[]) =>
   volumes.map((v) => ({ ...v, covers_from: v.covers_from ?? null, covers_to: v.covers_to ?? null }));
@@ -168,7 +173,7 @@ export type Completeness = {
 /**
  * How complete a series' list is, for the catalog sweep: every released single up to the
  * highest found and every known collected book should have a book (ISBN) and a cover.
- * Missing omnibus books the line should have count as expected but not found.
+ * Missing books a collected line should have (see lineGaps) count as expected but not found.
  */
 export function completeness(volumes: HealthVolume[], today: string): Completeness {
   const isBook = (v: HealthVolume) => Boolean(v.isbn) || v.source === 'manual';
@@ -183,8 +188,7 @@ export function completeness(volumes: HealthVolume[], today: string): Completene
     ...standard.filter((v) => v.number <= highest && released(v) && (isBook(v) || !inCollected(v.number))),
     ...volumes.filter((v) => v.edition !== 'standard' && released(v)),
   ];
-  const omnibus = collectedGaps(shelf(volumes), today);
-  const missingOmnibus = omnibus.gaps.filter((g) => !g.hasRow && g.to - g.from + 1 === omnibus.size).length;
+  const missingOmnibus = lineGaps(shelf(volumes), today).filter((g) => !g.hasRow && fullBook(g)).length;
   const expected = wanted.length + missingOmnibus;
   if (!expected) return { score: 0, expected: 0, books: 0, covers: 0 };
   const books = wanted.filter(isBook).length;

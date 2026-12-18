@@ -5,6 +5,24 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 18, 2026
 
+- Blade of the Immortal's English singles are complete: volumes 1–9, 12, 19, 21–25 and 31
+  now have their Dark Horse ISBNs (31 had no row at all). Initial D gets omnibus 11 (vol.
+  21–22) and omnibus 13 (vol. 25–26, out March 2, 2027). All entered by hand, because the
+  sweep can't find them on its own.
+- The sweep searches for missing singles again even when an omnibus or Deluxe book holds the
+  same volumes. Once a series' collected books said which volumes they hold, the sweep had
+  started skipping those singles (Blade of the Immortal, Gunslinger Girl, Sweet Blue Flowers,
+  Air Gear, Suzuka, The Wallflower, Bobobo-bo Bo-bobo). Now it skips them only in series that
+  came out in English only as collected books.
+- Every line of collected books now gets the same follow-up the plain omnibus line had:
+  Deluxe, Collector's, Perfect, Complete, Black Edition and named lines (VIZBIG, Colossal). A
+  book the series-wide search missed is looked up on its own ("Berserk Deluxe Edition 5"), and
+  Needs attention lists a missing book in any of these lines ("Missing Deluxe Edition books
+  for vol. 5"). Expect new entries there for lines such as Vagabond VIZBIG and InuYasha VIZBIG.
+- When Wikipedia lists only collected books for a series, singles found earlier are no longer
+  cleared if any of them is a print book at Penguin Random House: the article only lists a
+  reprint.
+
 - 76 collected books now say which volumes they hold, each one checked against the
   publisher's own description (Penguin Random House, Dark Horse, Kodansha, VIZ): all of Berserk
   Deluxe, Blade of the Immortal Deluxe, Initial D omnibus, Attack on Titan Colossal, Negima

@@ -894,6 +894,76 @@ test('a released volume with no ISBN is looked up on its own', async () => {
   }
 });
 
+async function sweepSingles(rows: Record<string, unknown>[]) {
+  const { fillMissingIsbns } = await import('../supabase/functions/_shared/volume-lookup.ts');
+  const updates: [string, unknown][] = [];
+  const db = {
+    from: () => ({
+      select: () => ({ eq: async () => ({ data: rows, error: null }) }),
+      update: (patch: Record<string, unknown>) => ({
+        eq: (_c: string, id: string) => ({ is: async () => (updates.push([id, patch.isbn]), { error: null }) }),
+      }),
+    }),
+  };
+  const searched: string[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL) => {
+    const url = new URL(String(input));
+    searched.push(url.searchParams.get('q') ?? '');
+    const body =
+      url.hostname === 'openlibrary.org'
+        ? {
+            docs: [
+              {
+                title: 'Blade of the Immortal, Vol. 1',
+                language: ['eng'],
+                isbn: ['9781569712399'],
+                publish_date: ['1997'],
+              },
+            ],
+          }
+        : { totalItems: 0, items: [] };
+    return new Response(JSON.stringify(body), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const filled = await fillMissingIsbns(db as never, 's', ['Blade of the Immortal']);
+    return { filled, updates, searched };
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+const row = (id: string, number: number, edition: string, isbn: string | null, from?: number, to?: number) => ({
+  id,
+  number,
+  edition,
+  isbn,
+  release_date: null,
+  covers_from: from ?? null,
+  covers_to: to ?? null,
+});
+
+test('a missing single is still searched when a collected book also holds it', async () => {
+  // Blade of the Immortal: Dark Horse printed the singles, then a Deluxe reprint of them.
+  const { filled, updates } = await sweepSingles([
+    row('s1', 1, 'standard', null),
+    row('s2', 2, 'standard', '9781569713006'),
+    row('d1', 1, 'deluxe', '9781506701981', 1, 3),
+  ]);
+  assert.equal(filled, 1);
+  assert.deepEqual(updates, [['s1', '9781569712399']]);
+});
+
+test('a series printed only as collected books does not search for singles', async () => {
+  const { filled, searched } = await sweepSingles([
+    row('s1', 1, 'standard', null),
+    row('s2', 2, 'standard', null),
+    row('o1', 1, 'omnibus', '9781506701981', 1, 2),
+  ]);
+  assert.equal(filled, 0);
+  assert.equal(searched.length, 0);
+});
+
 test('a flat grey "no image" box is not taken for a cover', async () => {
   const { looksBlank } = await import('../supabase/functions/_shared/cover-sources.ts');
   assert.equal(looksBlank(3315, 332, 500), true); // flat grey JPEG

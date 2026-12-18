@@ -1336,8 +1336,9 @@ export type ShelfRow = {
 export function collectedGaps(
   rows: ShelfRow[],
   today: string,
+  edition = 'omnibus',
 ): { size: number; gaps: { number: number; from: number; to: number; hasRow: boolean; hasIsbn: boolean }[] } {
-  const omni = rows.filter((r) => r.edition === 'omnibus');
+  const omni = rows.filter((r) => r.edition === edition);
   const ranged = omni.filter((r) => r.covers_from != null && r.covers_to != null);
   if (ranged.length < 2) return { size: 0, gaps: [] };
   const counts = new Map<number, number>();
@@ -1365,4 +1366,71 @@ export function collectedGaps(
     gaps.push({ number: n, from, to, hasRow: Boolean(row), hasIsbn: Boolean(row?.isbn) });
   }
   return { size, gaps };
+}
+
+/** A book a collected line is missing; from/to are null when the line isn't a regular N-in-1. */
+export type LineGap = {
+  edition: string;
+  number: number;
+  from: number | null;
+  to: number | null;
+  hasRow: boolean;
+  hasIsbn: boolean;
+  /** The line's regular size, or 0 for an irregular line. */
+  size: number;
+};
+
+/**
+ * The books missing from every numbered line of collected editions, not just the plain
+ * omnibus: Deluxe, Collector's, Perfect, Complete, Black Edition and named lines (VIZBIG,
+ * Colossal) too. A regular N-in-1 line is read as collectedGaps reads it, so it runs until it
+ * covers the last single. Any other line of two or more known books runs at least to its
+ * highest known book, so each number below that without a book is missing (Blade of the
+ * Immortal Deluxe 6 holds vols. 16-19, so the line isn't regular, but book 5 can still be
+ * missing). One-off printings (special, all-in-one) aren't numbered runs and aren't checked.
+ */
+export function lineGaps(rows: ShelfRow[], today: string): LineGap[] {
+  const out: LineGap[] = [];
+  const editions = new Set(
+    rows.map((r) => r.edition).filter((e) => e !== 'standard' && e !== 'special' && e !== 'allinone'),
+  );
+  for (const edition of editions) {
+    const regular = collectedGaps(rows, today, edition);
+    if (regular.size) {
+      for (const g of regular.gaps) out.push({ edition, size: regular.size, ...g });
+      continue;
+    }
+    const line = rows.filter((r) => r.edition === edition);
+    const known = line.filter((r) => r.isbn);
+    if (known.length < 2) continue;
+    const highest = Math.max(...known.map((r) => r.number));
+    for (let n = 1; n < highest; n++) {
+      const row = line.find((r) => r.number === n);
+      if (row?.isbn) continue;
+      out.push({
+        edition,
+        number: n,
+        from: row?.covers_from ?? null,
+        to: row?.covers_to ?? null,
+        hasRow: Boolean(row),
+        hasIsbn: false,
+        size: 0,
+      });
+    }
+  }
+  return out;
+}
+
+/** What a publisher calls a line in a search ("Berserk Deluxe Edition 3"). */
+export function lineSearchName(edition: string): string {
+  if (edition.startsWith(NAMED_EDITION_PREFIX)) return edition.slice(NAMED_EDITION_PREFIX.length);
+  const names: Record<string, string> = {
+    omnibus: 'Omnibus',
+    deluxe: 'Deluxe Edition',
+    collector: "Collector's Edition",
+    perfect: 'Perfect Edition',
+    complete: 'Complete Edition',
+    black: 'Black Edition',
+  };
+  return names[edition] ?? edition;
 }
