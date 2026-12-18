@@ -5,6 +5,11 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 18, 2026
 
+- Fruits Basket's Collector's Edition books are in one place: the "Fruits Basket Collector's
+  Edition" series. They were also listed as an extra Collector's line on the Fruits Basket page
+  (not counted in totals, so no number changes). Hand-set ISBNs for vols. 2 and 9 moved with
+  them, and lookups no longer add a collected line that another series already holds.
+
 - **"no jp copies"**: search no longer offers a second copy of a series under its Japanese
   name. Open Library files Bleach's books as "BLEACH―ブリーチ― 1", "2" and so on, so search showed
   "Bleach―ブリーチ―" beside Bleach as if it were another series, and adding it made an empty

@@ -7,7 +7,7 @@ import { afterEach, test } from 'node:test';
 
 import { aniListInfo } from '../supabase/functions/_shared/anilist-info.ts';
 import { knownEditions, searchCatalog, withoutJapaneseSuffix } from '../supabase/functions/_shared/catalog-search.ts';
-import { findEnglishVolumes, syncEnglishVolumes } from '../supabase/functions/_shared/volume-lookup.ts';
+import { findEnglishVolumes, linesHeldElsewhere, syncEnglishVolumes } from '../supabase/functions/_shared/volume-lookup.ts';
 
 type Doc = { title: string; isbn?: string[]; language?: string[]; publish_date?: string[]; publisher?: string[] };
 type Handler = (url: URL, body: string) => unknown;
@@ -168,6 +168,32 @@ test('Japanese name after the English one: only that part is dropped', () => {
   assert.equal(withoutJapaneseSuffix('Spy x Family'), 'Spy x Family');
   assert.equal(withoutJapaneseSuffix('Kaiju No. 8'), 'Kaiju No. 8');
   assert.equal(withoutJapaneseSuffix('ブリーチ'), 'ブリーチ'); // nothing English left: kept
+});
+
+test("Fruits Basket: a collector's line another series already holds isn't saved again", async () => {
+  // "Fruits Basket Collector's Edition" is followed as its own series, holding vol. 1.
+  const held = new Map([['9780316360166', 'collectors-edition-series']]);
+  const db = {
+    from: () => ({
+      select: () => ({
+        in: (_: string, isbns: string[]) => ({
+          neq: (_c: string, seriesId: string) =>
+            Promise.resolve({
+              data: isbns.filter((i) => held.has(i) && held.get(i) !== seriesId).map((isbn) => ({ isbn })),
+              error: null,
+            }),
+        }),
+      }),
+    }),
+  };
+  const lines = await linesHeldElsewhere(db, 'fruits-basket', [
+    { line: 'collector', isbn: '9780316360166' },
+    { line: 'collector', isbn: '9781975358297' }, // a reprint's ISBN: the line is skipped all the same
+    { line: 'omnibus', isbn: '9781111111111' },
+  ]);
+  assert.deepEqual([...lines], ['collector']);
+  // The series that holds it keeps saving it.
+  assert.deepEqual([...(await linesHeldElsewhere(db, 'collectors-edition-series', [{ line: 'collector', isbn: '9780316360166' }]))], []);
 });
 
 test('Pretty Guardian Sailor Moon: the 12-volume Kodansha edition is offered and keeps its own ISBNs', async () => {
