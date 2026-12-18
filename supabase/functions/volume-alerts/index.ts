@@ -8,6 +8,8 @@
 //   mode "resync":  re-reads the English volume lists of followed series last synced before
 //                   `before` (an ISO time), `batch` at a time; pass back the reply's `next` as
 //                   `after` to continue. Used by scripts/cache-covers.ps1.
+//   mode "catalog-links": checks cover links for volumes of series nobody follows, and saves
+//                   copies of them in Cloudflare R2 when switched on (every 10 minutes at :09).
 //   mode "inspect": reports a volume's saved cover and every cover source as the server sees
 //                   them (`title`, `number`). Used by scripts/inspect-cover.ps1.
 //   mode "test":    emails a sample digest built from your followed series right now, and
@@ -1721,8 +1723,8 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
     }
   }
 
-  // 3. Cover links for volumes of series nobody follows.
-  if (timeLeft()) out.links = await catalogLinks(db, dry);
+  // 3. Cover links (and copies) for volumes of series nobody follows run on their own schedule
+  // (mode "catalog-links", at :09, :19, ...): adding series often used up this run's time first.
 }
 
 /**
@@ -1801,9 +1803,10 @@ async function catalogLinks(db: Client, dry: boolean) {
     ? { allowed: false, reason: `migration not run yet (${stateErr.message})` }
     : coverCopyAllowance({ setting: s.setting ?? null, storedBytes: stored, uploadsThisMonth: uploads, configured: !!bucket });
   const copying = allowance.allowed && !!bucket;
-  // While copying, volumes that have a checked link but no copy yet are picked up too.
+  // While copying (or previewing copies), volumes that have a checked link but no copy yet are
+  // picked up too.
   const due = [`cover_checked_at.is.null`, `cover_checked_at.lt.${recheckBefore}`];
-  if (copying) due.push('and(cover_copy.is.null,cover_link.not.is.null)');
+  if (copying || (dry && bucket)) due.push('and(cover_copy.is.null,cover_link.not.is.null)');
   const { data, error } = await db
     .from('volumes')
     .select('id, isbn, cover_url, cover_link, cover_copy, cover_copy_bytes, source, series(user_series(user_id))')
@@ -1978,6 +1981,7 @@ Deno.serve(async (req) => {
         Number(url.searchParams.get('batch') ?? body.batch ?? TITLE_PAGES_PER_RUN),
       );
     if (mode === 'catalog') await catalogLane(db, dry, summary);
+    if (mode === 'catalog-links') summary.links = await catalogLinks(db, dry);
     if (mode === 'cover-index')
       await indexCovers(db, Number(url.searchParams.get('batch') ?? body.batch ?? COVER_INDEX_BATCH), dry, summary);
     // Cover copies run on their own schedule (mode "covers", every 10 minutes at :08): decoding pictures
