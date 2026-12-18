@@ -19,4 +19,5 @@ for f in supabase/migrations/*.sql; do
 done
 run -d "$DB" < tests/rbac/checks.sql
 run -d "$DB" < tests/rbac/functions.sql
+run -d "$DB" < tests/rbac/server-log.sql
 run -d postgres -c "drop database $DB"

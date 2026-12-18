@@ -12,6 +12,14 @@ version line (☰ menu) shows once that change has reached your phone.
   Part 3 keeps them) and Opus (300 volume slots, wrong books). Nobody followed or had marked
   any of them; the real Rozen Maiden, Bleach, Frieren and JoJo entries are untouched.
 
+- **"cover copies"**: groundwork for the full catalog. Covers can now be saved as copies in
+  Cloudflare R2 (served from covers.fmangatracker.com), so a publisher link that breaks later no
+  longer leaves a blank. The app shows the copy right after a Supabase-saved cover. Copies are
+  off until switched on (admin.settings cover_copies = 'on'), and stop at 9 GB stored or 800,000
+  uploads a month, under R2's free plan. The server job's catalog changes are now logged, and
+  admin.undo_server_changes puts any run back without touching anyone's owned, read or wishlist
+  marks. admin.catalog_progress shows how far the catalog has come.
+
 ## December 17, 2026
 
 - **"other hanzo"**: Tail of the Moon Prequel: The Other Hanzo(u) has its one book again
