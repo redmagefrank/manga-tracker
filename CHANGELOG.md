@@ -5,6 +5,11 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 18, 2026
 
+- Blade of the Immortal's English singles are complete: volumes 1–9, 12, 19, 21–25 and 31
+  now have their Dark Horse ISBNs (31 had no row at all). Initial D gets omnibus 11 (vol.
+  21–22) and omnibus 13 (vol. 25–26, out March 2, 2027). All entered by hand, because the
+  sweep can't find them on its own.
+
 - 76 collected books now say which volumes they hold, each one checked against the
   publisher's own description (Penguin Random House, Dark Horse, Kodansha, VIZ): all of Berserk
   Deluxe, Blade of the Immortal Deluxe, Initial D omnibus, Attack on Titan Colossal, Negima
