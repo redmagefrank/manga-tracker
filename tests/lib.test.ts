@@ -1186,11 +1186,26 @@ test('the health check names what is wrong in words', async () => {
         v(16, null),
         v(17, null),
         v(18, '9781935429098'),
-        v(1, '9780345508188', { edition: 'omnibus', covers_from: 15, covers_to: 17 }),
+        v(1, '9780345508188', { edition: 'omnibus', covers_from: 15, covers_to: 17, source: 'manual' }),
       ],
       today: '2026-12-12',
     }),
     [],
+  );
+  // A book whose range was only worked out doesn't excuse the singles it seems to hold.
+  assert.deepEqual(
+    healthProblems({
+      volumes: [
+        v(14, '9780345508171'),
+        v(15, null),
+        v(16, null),
+        v(17, null),
+        v(18, '9781935429098'),
+        v(1, '9780345508188', { edition: 'omnibus', covers_from: 15, covers_to: 17 }),
+      ],
+      today: '2026-12-12',
+    }),
+    ['No book found for vol. 15–17'],
   );
   // Tokyo Mew Mew's omnibuses were saved without the volumes they hold.
   assert.deepEqual(

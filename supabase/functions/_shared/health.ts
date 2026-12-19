@@ -3,6 +3,7 @@
 // on its own. The catalog sweep (completeness, healthDue) decides how often each series is
 // looked at again.
 
+import { exactContents } from './exact-contents.ts';
 import { lineGaps, lineSearchName, type LineGap } from './volume-parse.ts';
 
 export type HealthVolume = {
@@ -40,17 +41,10 @@ export function healthProblems({ volumes, englishVolumes, today }: HealthInput):
   const standard = volumes.filter((v) => v.edition === 'standard');
   const highest = Math.max(0, ...standard.filter((v) => v.isbn || v.source === 'manual').map((v) => v.number));
   // Singles printed in English only inside a collected book (Air Gear 15-17 came out as one
-  // 3-in-1) have no book of their own, and that's right.
-  const inCollected = (n: number) =>
-    volumes.some(
-      (o) =>
-        o.edition !== 'standard' &&
-        o.isbn &&
-        o.covers_from != null &&
-        o.covers_to != null &&
-        o.covers_from <= n &&
-        n <= o.covers_to,
-    );
+  // 3-in-1) have no book of their own, and that's right. Only a book whose volume list is exact
+  // (see exact-contents) excuses a single.
+  const exact = exactContents(volumes);
+  const inCollected = (n: number) => volumes.some((o) => o.isbn && exact(o) && o.covers_from! <= n && n <= o.covers_to!);
   const gaps = standard
     .filter((v) => v.number < highest && !v.isbn && v.source !== 'manual' && !inCollected(v.number))
     .map((v) => v.number)
@@ -180,10 +174,8 @@ export function completeness(volumes: HealthVolume[], today: string): Completene
   const released = (v: HealthVolume) => !v.release_date || v.release_date <= today;
   const standard = volumes.filter((v) => v.edition === 'standard');
   const highest = Math.max(0, ...standard.filter(isBook).map((v) => v.number));
-  const inCollected = (n: number) =>
-    volumes.some(
-      (o) => o.edition !== 'standard' && o.isbn && o.covers_from != null && o.covers_to != null && o.covers_from <= n && n <= o.covers_to,
-    );
+  const exact = exactContents(volumes);
+  const inCollected = (n: number) => volumes.some((o) => o.isbn && exact(o) && o.covers_from! <= n && n <= o.covers_to!);
   const wanted = [
     ...standard.filter((v) => v.number <= highest && released(v) && (isBook(v) || !inCollected(v.number))),
     ...volumes.filter((v) => v.edition !== 'standard' && released(v)),

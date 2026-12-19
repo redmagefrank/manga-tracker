@@ -7,6 +7,7 @@
 import { aniListInfo } from './anilist-info.ts';
 import { imageSize, isPlaceholderCover } from './cover-sources.ts';
 import { type LineBook, listingFitsSlot, neighbourIsbns } from './isbn-neighbours.ts';
+import { exactContents } from './exact-contents.ts';
 import { mangaUpdatesInfo } from './mangaupdates.ts';
 import { wikipediaVolumes } from './wikipedia.ts';
 import {
@@ -545,6 +546,42 @@ async function saveEdition(
   return { added: inserts.length, updated };
 }
 
+/**
+ * Turns singles back into placeholders when the series came out in print only as collected
+ * books: only the singles a collected book exactly holds (see exact-contents). A single that no
+ * such book holds, one entered by hand, and one a reader has marked keep their book, so a later
+ * run can't take back a single that a guessed or mismatched range seemed to cover (Ranma ½'s
+ * 2-in-1s follow the Japanese count; Fullmetal Edition books don't say what they hold).
+ */
+async function unlistCoveredSingles(db: Db, seriesId: string) {
+  const { data, error } = await db
+    .from('volumes')
+    .select('id, number, edition, isbn, source, covers_from, covers_to')
+    .eq('series_id', seriesId);
+  if (error || !data) return;
+  type Row = {
+    id: string;
+    number: number;
+    edition: string;
+    isbn: string | null;
+    source: string | null;
+    covers_from: number | null;
+    covers_to: number | null;
+  };
+  const rows = data as Row[];
+  const exact = exactContents(rows);
+  const held = (n: number) => rows.some((r) => exact(r) && r.covers_from! <= n && n <= r.covers_to!);
+  const ids = rows
+    .filter((r) => r.edition === 'standard' && r.isbn && r.source !== 'manual' && held(r.number))
+    .map((r) => r.id);
+  if (!ids.length) return;
+  const { data: marked } = await db.from('user_volumes').select('volume_id').in('volume_id', ids);
+  const keep = new Set(((marked ?? []) as { volume_id: string }[]).map((r) => r.volume_id));
+  const clear = ids.filter((id) => !keep.has(id));
+  if (clear.length)
+    await db.from('volumes').update({ isbn: null, cover_url: null, source: 'inferred' }).in('id', clear);
+}
+
 async function dropDigitalSingles(db: Db, seriesId: string, numbers: number[]) {
   const { data } = await db
     .from('volumes')
@@ -636,7 +673,7 @@ export async function fillMissingIsbns(
 ): Promise<number> {
   const { data, error } = await db
     .from('volumes')
-    .select('id, number, edition, isbn, release_date, covers_from, covers_to')
+    .select('id, number, edition, isbn, release_date, covers_from, covers_to, source')
     .eq('series_id', seriesId);
   if (error || !data) return 0;
   type Row = {
@@ -647,6 +684,7 @@ export async function fillMissingIsbns(
     release_date: string | null;
     covers_from: number | null;
     covers_to: number | null;
+    source: string | null;
   };
   const rows = data as Row[];
   const today = new Date().toISOString().slice(0, 10);
@@ -664,12 +702,11 @@ export async function fillMissingIsbns(
   // reprint), so every missing one is searched; a hit that is a collected book's ISBN is
   // still refused below (used).
   const hasSingles = singles.some((r) => r.isbn);
+  // Only a book whose volume list is exact stands for a single (see exact-contents): a guessed
+  // or differently numbered range must not stop the search for the single.
+  const exact = exactContents(rows);
   const covered = (n: number) =>
-    !hasSingles &&
-    rows.some(
-      (r) =>
-        r.edition !== 'standard' && r.covers_from != null && r.covers_from <= n && (r.covers_to ?? r.covers_from) >= n,
-    );
+    !hasSingles && rows.some((r) => exact(r) && r.covers_from! <= n && n <= r.covers_to!);
   const used = new Set(rows.map((r) => r.isbn).filter(Boolean));
   // A hit that looks like another book with the same name (see strayIsbns) is skipped.
   const stray = (hit: { number: number; isbn: string | null; releaseDate: string | null }) =>
@@ -942,15 +979,8 @@ export async function syncEnglishVolumes(
   // collected books become the shelf. Volumes entered by hand are left alone, and so is every
   // single when any of them is a print book at Penguin Random House: then the article only
   // lists a reprint, and the singles were printed too.
-  if (fromWikipedia && !volumes.length && omnibuses.length && !(await anySinglePrinted(db, series.id))) {
-    await db
-      .from('volumes')
-      .update({ isbn: null, cover_url: null, source: 'inferred' })
-      .eq('series_id', series.id)
-      .eq('edition', 'standard')
-      .neq('source', 'manual')
-      .not('isbn', 'is', null);
-  }
+  if (fromWikipedia && !volumes.length && omnibuses.length && !(await anySinglePrinted(db, series.id)))
+    await unlistCoveredSingles(db, series.id);
   // ISBNs saved earlier that belong to another book with the same name: cleared, so the
   // volume is looked up again below (and its wrong cover fetched afresh).
   await dropStrayIsbns(db, series.id);
