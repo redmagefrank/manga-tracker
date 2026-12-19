@@ -34,7 +34,7 @@ export function RemovalWarning({
         {text}
       </T>
       <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
-        <Button small kind="danger" label={confirmLabel} busy={busy} onPress={onConfirm} />
+        <Button small label={confirmLabel} busy={busy} onPress={onConfirm} />
         <Button small kind="secondary" label="Cancel" disabled={busy} onPress={onCancel} />
       </View>
     </View>
