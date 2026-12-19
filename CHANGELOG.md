@@ -5,6 +5,12 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 19, 2026
 
+- 76 more collected books now say which volumes they hold, checked by hand book by book:
+  Tsubasa, xxxHOLiC, Pokémon Adventures Collector's Edition, Trigun Maximum, Cardcaptor
+  Sakura, Cirque Du Freak, Dance in the Vampire Bund, Hellsing Deluxe, Blade of the Immortal,
+  Witch Hat Atelier Grimoire Edition and others. Owning one of them now counts the volumes
+  inside it.
+
 - Ranma ½ gets its 2-in-1 Edition: all 19 VIZ omnibus books (2014–2017), each with the two
   volumes VIZ prints on it. They had never been found by the lookup.
 
