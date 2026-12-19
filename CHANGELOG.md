@@ -5,15 +5,12 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 19, 2026
 
-<<<<<<< HEAD
 - "Own all" buttons on a series page: one for the regular volumes and one for each edition
   section ("Own all Deluxe"). Each marks every released book in that section owned. When
   another section holds some of the same volumes, it first says so ("Some of these volumes
   are also in Deluxe (vols. 1–10; you own 1 of 3)") and asks before going ahead. An Undo
   puts every book back as it was.
 
-=======
->>>>>>> origin/main
 - Owning a collected book marks single volumes owned only when the book's list of volumes is
   exact: entered by hand from the publisher's listing, or a plain 2-in-1 / 3-in-1 run where
   book 5 holds vols. 9–10. Books whose ranges were guessed, or that are numbered another way

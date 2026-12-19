@@ -14,12 +14,9 @@ import { useTheme } from '@/hooks/use-theme';
 import {
   classifyVolumes,
   inexactLines,
-<<<<<<< HEAD
   ownAllPlan,
   ownAllWarning,
   sectionName,
-=======
->>>>>>> origin/main
   sharedVolumes,
   publicationStatus,
   editionLabel,
@@ -626,10 +623,7 @@ export default function SeriesScreen() {
                         ? 'One-off printings, like anniversary editions. Owning one counts that volume as owned.'
                         : 'Owning one counts the volumes inside it as owned.'}
                   </T>
-<<<<<<< HEAD
                   {ownAllBar(edition)}
-=======
->>>>>>> origin/main
                   {shared.map((s) => (
                     <T key={s.number} size={13} color={theme.gap}>
                       Vol. {s.number} is split between {s.books}: own both to count it as owned.

@@ -125,7 +125,6 @@ test('reader marks stay: an owned single is owned whatever the books say', () =>
   const vs = [...singles(36, [5]), book('omnibus', 1, 1, 2, { source: 'manual' })];
   assert.equal(single(vs, 5).state, 'owned');
 });
-<<<<<<< HEAD
 
 import { ownAllPlan, ownAllWarning } from '../src/lib/collection.ts';
 
@@ -161,5 +160,3 @@ test('Own all: no warning when no other section holds the same volumes', () => {
   assert.equal(plan.toOwn.length, 1);
   assert.equal(ownAllWarning('named:Fullmetal Edition', plan.overlaps), null);
 });
-=======
->>>>>>> origin/main
