@@ -5,6 +5,12 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 19, 2026
 
+- 76 more collected books now say which volumes they hold, checked by hand book by book:
+  Tsubasa, xxxHOLiC, Pokémon Adventures Collector's Edition, Trigun Maximum, Cardcaptor
+  Sakura, Cirque Du Freak, Dance in the Vampire Bund, Hellsing Deluxe, Blade of the Immortal,
+  Witch Hat Atelier Grimoire Edition and others. Owning one of them now counts the volumes
+  inside it.
+
 - Removing a series from your library or wishlist now also clears what you marked on its
   books: Owned, Read, Wishlist and Preordered on every volume and edition, read chapters, and
   alerts not yet sent. Adding the series again starts fresh instead of bringing the old marks
