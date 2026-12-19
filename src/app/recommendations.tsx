@@ -124,6 +124,7 @@ export default function Recommendations() {
     const { id, seriesId } = lastWished;
     setLastWished(null);
     try {
+      // Just starred, so nothing is marked on it yet: no warning needed (see removalWarning).
       await removeFromLibrary(seriesId);
       setWished((w) => {
         const next = new Set(w);

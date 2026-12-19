@@ -37,12 +37,14 @@ import {
   indexedFirstIsbns,
   coverIndexProgress,
   saveFoundCovers,
+  userVolume,
   type CoverVolume,
   type LibraryEntry,
 } from '@/lib/data';
 import { seriesCoverSources } from '@/lib/covers';
 import { rankByQuery, titleKeys } from '@/lib/titles';
-import { publicationStatus } from '@/lib/collection';
+import { publicationStatus, removalWarning } from '@/lib/collection';
+import { RemovalWarning } from '@/components/removal-warning';
 import { loadSettings } from '@/lib/settings';
 import { useLibrary } from '@/lib/use-library';
 
@@ -546,8 +548,13 @@ function ResultCard({
   // The wishlisted series' id while it's on the wishlist (tapping the star again takes it off).
   const [wished, setWished] = useState<string | null>(null);
   const wishedId = wished ?? onWishlist?.series_id ?? null;
+  // Starring a series here marks nothing, so only one that was already on the wishlist can
+  // hold owned books: ask before taking it off then.
+  const unwishWarning = !wished && onWishlist ? removalWarning(onWishlist.volumes.map(userVolume)) : null;
+  const [unwishAsk, setUnwishAsk] = useState(false);
   async function unwish() {
     if (!wishedId) return;
+    setUnwishAsk(false);
     setAdding(true);
     try {
       await removeFromLibrary(wishedId);
@@ -580,51 +587,67 @@ function ResultCard({
   }
 
   return (
-    <Card style={{ flexDirection: 'row', gap: Spacing.three }}>
-      <View
-        style={{
-          width: scale(92),
-          aspectRatio: 2 / 3,
-          borderRadius: 10,
-          overflow: 'hidden',
-          backgroundColor: m.coverImage.color ?? theme.backgroundSelected,
-        }}
-      >
-        <SeriesCover sources={coversOf(m)} />
-      </View>
-      <View style={{ flex: 1, gap: 2 }}>
-        <T size={17} weight="700">
-          {main}
-        </T>
-        {others.map((n) => (
-          <T key={n} size={13} secondary>
-            {n}
+    <Card style={{ gap: Spacing.three }}>
+      <View style={{ flexDirection: 'row', gap: Spacing.three }}>
+        <View
+          style={{
+            width: scale(92),
+            aspectRatio: 2 / 3,
+            borderRadius: 10,
+            overflow: 'hidden',
+            backgroundColor: m.coverImage.color ?? theme.backgroundSelected,
+          }}
+        >
+          <SeriesCover sources={coversOf(m)} />
+        </View>
+        <View style={{ flex: 1, gap: 2 }}>
+          <T size={17} weight="700">
+            {main}
           </T>
-        ))}
-        <T size={12} secondary>
-          {metaLine(m)}
-        </T>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.two }}>
-          {inLibrary ? (
-            <Pressable
-              onPress={() => router.replace({ pathname: '/series/[id]', params: { id: inLibrary.series_id } })}
-            >
-              <T size={14} weight="600" color={theme.complete}>
-                ✓ In your library · open
-              </T>
-            </Pressable>
-          ) : (
-            <>
-              <Button label="Add to my library" small onPress={() => void add()} busy={adding} />
-              {wishedId ? (
-                <Button label="★ On your wishlist" kind="secondary" small onPress={() => void unwish()} />
-              ) : (
-                <Button label="☆ Wishlist" kind="secondary" small onPress={() => void add(true)} />
-              )}
-            </>
-          )}
+          {others.map((n) => (
+            <T key={n} size={13} secondary>
+              {n}
+            </T>
+          ))}
+          <T size={12} secondary>
+            {metaLine(m)}
+          </T>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.two }}>
+            {inLibrary ? (
+              <Pressable
+                onPress={() => router.replace({ pathname: '/series/[id]', params: { id: inLibrary.series_id } })}
+              >
+                <T size={14} weight="600" color={theme.complete}>
+                  ✓ In your library · open
+                </T>
+              </Pressable>
+            ) : (
+              <>
+                <Button label="Add to my library" small onPress={() => void add()} busy={adding} />
+                {wishedId ? (
+                  <Button
+                    label="★ On your wishlist"
+                    kind="secondary"
+                    small
+                    onPress={() => (unwishWarning ? setUnwishAsk(true) : void unwish())}
+                  />
+                ) : (
+                  <Button label="☆ Wishlist" kind="secondary" small onPress={() => void add(true)} />
+                )}
+              </>
+            )}
+          </View>
         </View>
       </View>
+      {unwishAsk && unwishWarning && !inLibrary ? (
+        <RemovalWarning
+          text={unwishWarning}
+          confirmLabel="Remove from wishlist"
+          busy={adding}
+          onConfirm={() => void unwish()}
+          onCancel={() => setUnwishAsk(false)}
+        />
+      ) : null}
     </Card>
   );
 }

@@ -8,6 +8,7 @@ import { toVolumeInputs } from '@/components/series-card';
 import { CoverFix, type CoverFixTarget } from '@/components/cover-fix';
 import { LookupSettings } from '@/components/lookup-settings';
 import { ReadingCard } from '@/components/reading-card';
+import { RemovalWarning } from '@/components/removal-warning';
 import { GridLegend, VolumeGrid, type GridVolume } from '@/components/volume-grid';
 import { Colors, Spacing, scale } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -16,6 +17,7 @@ import {
   inexactLines,
   ownAllPlan,
   ownAllWarning,
+  removalWarning,
   sectionName,
   sharedVolumes,
   publicationStatus,
@@ -93,6 +95,8 @@ export default function SeriesScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  // Which remove button's warning is showing (you own books in the series).
+  const [removeAsk, setRemoveAsk] = useState<'unwish' | 'remove' | null>(null);
   // "Own all": the section whose warning is showing, and the last one done (for Undo).
   const [ownAllAsk, setOwnAllAsk] = useState<string | null>(null);
   const [ownAllDone, setOwnAllDone] = useState<{
@@ -337,6 +341,17 @@ export default function SeriesScreen() {
     );
   };
 
+  /** Removes the series (and, in the database, every mark on its books), then goes back. */
+  const removeSeries = (key: 'unwish' | 'remove') =>
+    run(key, async () => {
+      await removeFromLibrary(series.id);
+      setRemoveAsk(null);
+      router.back();
+    });
+  const removeWarning = removalWarning(detail.volumes.map(userVolume));
+  /** Asks first when you own any of its books; otherwise removes right away. */
+  const askRemove = (key: 'unwish' | 'remove') => (removeWarning ? setRemoveAsk(key) : removeSeries(key));
+
   /** "Own all" in one section: its released books you don't own yet. */
   const ownAllFor = (section: string) => {
     const inputs = toVolumeInputs(detail).map((v, i) => ({ ...v, volume: detail.volumes[i] }));
@@ -492,18 +507,24 @@ export default function SeriesScreen() {
                   busy={busy === 'start'}
                   onPress={() => run('start', () => startCollecting(series.id))}
                 />
-                <Button
-                  label="★ Remove from wishlist"
-                  kind="secondary"
-                  busy={busy === 'unwish'}
-                  onPress={() =>
-                    run('unwish', async () => {
-                      await removeFromLibrary(series.id);
-                      router.back();
-                    })
-                  }
-                />
+                {removeAsk !== 'unwish' ? (
+                  <Button
+                    label="★ Remove from wishlist"
+                    kind="secondary"
+                    busy={busy === 'unwish'}
+                    onPress={() => askRemove('unwish')}
+                  />
+                ) : null}
               </View>
+              {removeAsk === 'unwish' && removeWarning ? (
+                <RemovalWarning
+                  text={removeWarning}
+                  confirmLabel="Remove from wishlist"
+                  busy={busy === 'unwish'}
+                  onConfirm={() => removeSeries('unwish')}
+                  onCancel={() => setRemoveAsk(null)}
+                />
+              ) : null}
             </Card>
           ) : null}
           {/* Status */}
@@ -650,17 +671,22 @@ export default function SeriesScreen() {
 
       {follow ? (
         <>
-          <Button
-            kind="danger"
-            label={follow.wishlist ? 'Remove from my wishlist' : 'Remove from my library'}
-            busy={busy === 'remove'}
-            onPress={() =>
-              run('remove', async () => {
-                await removeFromLibrary(series.id);
-                router.back();
-              })
-            }
-          />
+          {removeAsk === 'remove' && removeWarning ? (
+            <RemovalWarning
+              text={removeWarning}
+              confirmLabel={follow.wishlist ? 'Remove from wishlist' : 'Remove from library'}
+              busy={busy === 'remove'}
+              onConfirm={() => removeSeries('remove')}
+              onCancel={() => setRemoveAsk(null)}
+            />
+          ) : (
+            <Button
+              kind="danger"
+              label={follow.wishlist ? 'Remove from my wishlist' : 'Remove from my library'}
+              busy={busy === 'remove'}
+              onPress={() => askRemove('remove')}
+            />
+          )}
         </>
       ) : null}
       <CoverFix key={fixing?.volumeId ?? 'closed'} target={fixing} onClose={() => setFixing(null)} />
