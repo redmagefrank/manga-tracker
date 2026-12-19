@@ -705,8 +705,7 @@ export async function fillMissingIsbns(
   // Only a book whose volume list is exact stands for a single (see exact-contents): a guessed
   // or differently numbered range must not stop the search for the single.
   const exact = exactContents(rows);
-  const covered = (n: number) =>
-    !hasSingles && rows.some((r) => exact(r) && r.covers_from! <= n && n <= r.covers_to!);
+  const covered = (n: number) => !hasSingles && rows.some((r) => exact(r) && r.covers_from! <= n && n <= r.covers_to!);
   const used = new Set(rows.map((r) => r.isbn).filter(Boolean));
   // A hit that looks like another book with the same name (see strayIsbns) is skipped.
   const stray = (hit: { number: number; isbn: string | null; releaseDate: string | null }) =>

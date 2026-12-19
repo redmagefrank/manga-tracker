@@ -40,6 +40,9 @@ import {
 } from '@/lib/data';
 import { normalizeTitle } from '@/lib/titles';
 
+import { seriesCoverSources, volumeCoverSources } from '@/lib/covers';
+import { needsVolumeSync, syncEnglishVolumes } from '@/lib/volumes';
+
 type EditionGrid = {
   edition: string;
   volumes: GridVolume[];
@@ -48,8 +51,6 @@ type EditionGrid = {
   /** Volumes two books of the line share ("Vol. 8 is split between Deluxe 2 and 3"). */
   shared: { number: number; books: string }[];
 };
-import { seriesCoverSources, volumeCoverSources } from '@/lib/covers';
-import { needsVolumeSync, syncEnglishVolumes } from '@/lib/volumes';
 
 const EDITION_TITLE: Record<string, string> = {
   omnibus: 'Omnibus editions',
