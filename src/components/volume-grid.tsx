@@ -24,6 +24,8 @@ export type GridVolume = {
   read: boolean;
   /** Read because the omnibus that collects it is marked read. */
   readViaOmnibus?: boolean;
+  /** You own some of the books that share this volume, not all ("Deluxe 2" of Deluxe 2 and 3). */
+  partial?: { owned: string[]; missing: string[] } | null;
   /** An edition whose volumes are all read already: which ones ("vol. 1", "vols. 1–2"). */
   readViaVolumes?: string | null;
   wishlist: boolean;
@@ -188,7 +190,9 @@ export function VolumeGrid({
               ? v.omnibusLabel === 'Special edition'
                 ? 'Special edition'
                 : `In ${v.omnibusLabel ?? 'omnibus'}`
-              : STATE_LABEL[v.state];
+              : v.partial
+                ? `Part in ${v.partial.owned.join(', ')}`
+                : STATE_LABEL[v.state];
         return (
           <View key={v.id} style={styles.tile}>
             <Pressable
@@ -196,7 +200,7 @@ export function VolumeGrid({
               accessibilityState={{
                 checked: v.state === 'upcoming' ? v.preordered : v.state === 'owned',
               }}
-              accessibilityLabel={`${isCollected(v.edition) ? `${editionLabel(v.edition)} ${v.number}` : `Volume ${v.number}`}, ${v.viaOmnibus ? `Owned in ${v.omnibusLabel ?? 'omnibus'}` : STATE_LABEL[v.state]}${v.dateLabel ? ` ${v.dateLabel}` : ''}${v.preordered ? ', preordered' : ''}`}
+              accessibilityLabel={`${isCollected(v.edition) ? `${editionLabel(v.edition)} ${v.number}` : `Volume ${v.number}`}, ${v.viaOmnibus ? `Owned in ${v.omnibusLabel ?? 'omnibus'}` : v.partial ? `Partly owned: you have ${v.partial.owned.join(', ')}, not ${v.partial.missing.join(', ')}` : STATE_LABEL[v.state]}${v.dateLabel ? ` ${v.dateLabel}` : ''}${v.preordered ? ', preordered' : ''}`}
               accessibilityHint={
                 v.state === 'upcoming'
                   ? 'Toggles preordered'

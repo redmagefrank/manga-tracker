@@ -13,6 +13,8 @@ import { Colors, Spacing, scale } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
   classifyVolumes,
+  inexactLines,
+  sharedVolumes,
   publicationStatus,
   editionLabel,
   formatDate,
@@ -37,8 +39,18 @@ import {
   type UserVolume,
 } from '@/lib/data';
 import { normalizeTitle } from '@/lib/titles';
+
 import { seriesCoverSources, volumeCoverSources } from '@/lib/covers';
 import { needsVolumeSync, syncEnglishVolumes } from '@/lib/volumes';
+
+type EditionGrid = {
+  edition: string;
+  volumes: GridVolume[];
+  /** Every book of the line says exactly which volumes it holds. */
+  exact: boolean;
+  /** Volumes two books of the line share ("Vol. 8 is split between Deluxe 2 and 3"). */
+  shared: { number: number; books: string }[];
+};
 
 const EDITION_TITLE: Record<string, string> = {
   omnibus: 'Omnibus editions',
@@ -174,7 +186,7 @@ export default function SeriesScreen() {
   const follow = detail?.follow ?? null;
 
   const { grid, editionGrids } = useMemo(() => {
-    if (!detail) return { grid: [] as GridVolume[], editionGrids: [] as { edition: string; volumes: GridVolume[] }[] };
+    if (!detail) return { grid: [] as GridVolume[], editionGrids: [] as EditionGrid[] };
     const byKey = new Map(detail.volumes.map((v) => [`${v.number}|${v.edition}`, v]));
     const views = classifyVolumes(toVolumeInputs(detail), today).map((cv): GridVolume & { unit: boolean } => {
       const v = byKey.get(`${cv.number}|${cv.edition}`)!;
@@ -208,6 +220,7 @@ export default function SeriesScreen() {
         state: !follow && (cv.state === 'missing' || cv.state === 'missing-gap') ? 'optional' : cv.state,
         viaOmnibus: cv.viaOmnibus,
         omnibusLabel: cv.omnibusLabel,
+        partial: follow ? (cv.partial ?? null) : null,
         read: cv.read,
         readViaOmnibus: cv.readViaOmnibus,
         readViaVolumes: cv.readViaVolumes
@@ -226,9 +239,17 @@ export default function SeriesScreen() {
     // each other line of collected editions gets its own row.
     const others = views.filter((v) => !v.unit && isCollected(v.edition));
     const editions = [...new Set(others.map((v) => v.edition))];
+    const inputs = toVolumeInputs(detail);
+    const loose = inexactLines(inputs);
+    const shared = sharedVolumes(inputs);
     return {
       grid: views.filter((v) => v.unit),
-      editionGrids: editions.map((edition) => ({ edition, volumes: others.filter((v) => v.edition === edition) })),
+      editionGrids: editions.map((edition) => ({
+        edition,
+        volumes: others.filter((v) => v.edition === edition),
+        exact: !loose.has(edition),
+        shared: shared.filter((s) => s.edition === edition),
+      })),
     };
   }, [detail, follow, today]);
 
@@ -481,16 +502,23 @@ export default function SeriesScreen() {
                 onToggleRead={(v) => (follow ? flip(v.id, 'read') : undefined)}
                 onFixCover={(v, reasons) => setFixing(fixTarget(v, reasons))}
               />
-              {editionGrids.map(({ edition, volumes }) => (
+              {editionGrids.map(({ edition, volumes, exact, shared }) => (
                 <View key={edition} style={{ gap: Spacing.two }}>
                   <T weight="600" style={{ marginTop: Spacing.two }}>
                     {EDITION_TITLE[edition] ?? editionLabel(edition) ?? 'Other editions'}
                   </T>
                   <T size={13} secondary>
-                    {edition === 'special'
-                      ? 'One-off printings, like anniversary editions. Owning one counts that volume as owned.'
-                      : 'Owning one counts the volumes inside it as owned.'}
+                    {!exact
+                      ? "Which volumes are inside these books isn't known exactly, so owning one doesn't mark the single volumes."
+                      : edition === 'special'
+                        ? 'One-off printings, like anniversary editions. Owning one counts that volume as owned.'
+                        : 'Owning one counts the volumes inside it as owned.'}
                   </T>
+                  {shared.map((s) => (
+                    <T key={s.number} size={13} color={theme.gap}>
+                      Vol. {s.number} is split between {s.books}: own both to count it as owned.
+                    </T>
+                  ))}
                   <VolumeGrid
                     volumes={volumes}
                     onPressCover={(v) =>

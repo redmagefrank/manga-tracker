@@ -5,6 +5,16 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 19, 2026
 
+- Owning a collected book marks single volumes owned only when the book's list of volumes is
+  exact: entered by hand from the publisher's listing, or a plain 2-in-1 / 3-in-1 run where
+  book 5 holds vols. 9–10. Books whose ranges were guessed, or that are numbered another way
+  than the singles (Ranma ½'s 2-in-1s follow the 38 Japanese volumes; Dragon Ball's 3-in-1s run
+  on through Dragon Ball Z), still show in their own section but no longer mark singles.
+  The sweep uses the same rule, so a later refresh can't hide or clear a single on a guess.
+- A volume split between two books (Hellsing Deluxe 2 and 3 both hold part of vol. 8) counts
+  as owned only when you own both. With one of them it shows "Part in Deluxe 2", and the
+  section notes which volume the books share.
+
 - Ranma ½ gets its 2-in-1 Edition: all 19 VIZ omnibus books (2014–2017), each with the two
   volumes VIZ prints on it. They had never been found by the lookup.
 

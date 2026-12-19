@@ -17,6 +17,7 @@ export function toVolumeInputs(entry: Pick<LibraryEntry, 'volumes'>) {
     releaseDate: v.release_date,
     coversFrom: v.covers_from,
     coversTo: v.covers_to,
+    source: v.source,
     ...userVolume(v),
   }));
 }

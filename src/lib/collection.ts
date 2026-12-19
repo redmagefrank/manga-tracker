@@ -1,5 +1,7 @@
 // Physical collection logic: owned / read / missing per volume and per-series totals.
-// Pure functions with no imports so they can be unit tested with plain Node.
+// Pure functions (importing only other pure files) so they can be unit tested with plain Node.
+
+import { exactContents } from './exact-contents.ts';
 
 export type VolumeInput = {
   number: number;
@@ -13,6 +15,8 @@ export type VolumeInput = {
   /** Omnibus editions: the single volumes collected in it. */
   coversFrom?: number | null;
   coversTo?: number | null;
+  /** 'manual' when entered by hand from a publisher's listing (see exact-contents). */
+  source?: string | null;
 };
 
 /**
@@ -35,6 +39,11 @@ export type VolumeView = VolumeInput & {
   omnibusLabel?: string;
   /** Read because the owned omnibus that collects it is marked read. */
   readViaOmnibus: boolean;
+  /**
+   * Not owned yet, but part of it is: you own some, not all, of the books that share it
+   * ("Deluxe 2" of Hellsing Deluxe 2 and 3, which each hold part of vol. 8).
+   */
+  partial?: { owned: string[]; missing: string[] };
   /**
    * A collected or special edition whose volumes are all read already (as single volumes or in
    * another edition): the same story, so it isn't a second unread book.
@@ -135,23 +144,114 @@ function unitOf(volumes: VolumeInput[]): (v: VolumeInput) => boolean {
   return singles * 2 < coveredByMain ? (v) => v.edition === main : isStandard;
 }
 
+/** "Deluxe 2", "Special edition": a collected book's short name. */
+export function bookName(v: Pick<VolumeInput, 'edition' | 'number'>): string {
+  return v.edition === 'special' ? 'Special edition' : `${editionLabel(v.edition) ?? 'Omnibus'} ${v.number}`;
+}
+
+/** "Deluxe 2 and 3", "Omnibus 1, 2 and 3": books of one line, named together. */
+export function bookNames(books: Pick<VolumeInput, 'edition' | 'number'>[]): string {
+  if (books.length === 1) return bookName(books[0]);
+  const label = books[0].edition === 'special' ? 'Special edition' : (editionLabel(books[0].edition) ?? 'Omnibus');
+  const nums = books.map((b) => String(b.number));
+  return `${label} ${nums.slice(0, -1).join(', ')} and ${nums[nums.length - 1]}`;
+}
+
+type Holding = { books: VolumeInput[]; owned: boolean; partly: boolean; read: boolean };
+
+/**
+ * For each single-volume number, the books of each collected line that hold it, counting only
+ * books whose volume list is exact (see exact-contents). A volume held by two books of a line
+ * is owned through that line only when both are owned.
+ */
+function holdings(volumes: VolumeInput[]): Map<number, Holding[]> {
+  const rows = volumes.map((v) => ({
+    v,
+    number: v.number,
+    edition: v.edition ?? 'standard',
+    source: v.source ?? null,
+    covers_from: v.coversFrom ?? null,
+    covers_to: v.coversTo ?? null,
+  }));
+  const exact = exactContents(rows);
+  const byNumberLine = new Map<number, Map<string, VolumeInput[]>>();
+  for (const r of rows) {
+    if (!isOmnibus(r.v) || !exact(r)) continue;
+    for (let n = r.covers_from!; n <= r.covers_to!; n++) {
+      const lines = byNumberLine.get(n) ?? byNumberLine.set(n, new Map()).get(n)!;
+      (lines.get(r.edition) ?? lines.set(r.edition, []).get(r.edition)!).push(r.v);
+    }
+  }
+  const out = new Map<number, Holding[]>();
+  for (const [n, lines] of byNumberLine)
+    out.set(
+      n,
+      [...lines.values()].map((books) => {
+        books.sort((a, b) => a.number - b.number);
+        return {
+          books,
+          owned: books.every((b) => b.owned),
+          partly: books.some((b) => b.owned) && !books.every((b) => b.owned),
+          read: books.every((b) => b.read),
+        };
+      }),
+    );
+  return out;
+}
+
+/**
+ * Volumes two books of the same line share ("vol. 8 is in Deluxe 2 and 3"), for a note on the
+ * series page. Only books with exact volume lists count.
+ */
+export function sharedVolumes(volumes: VolumeInput[]): { number: number; edition: string; books: string }[] {
+  const out: { number: number; edition: string; books: string }[] = [];
+  for (const [n, hs] of holdings(volumes))
+    for (const h of hs)
+      if (h.books.length > 1) out.push({ number: n, edition: h.books[0].edition ?? '', books: bookNames(h.books) });
+  return out.sort((a, b) => a.number - b.number);
+}
+
+/**
+ * Lines of collected books whose books don't stand for the singles: their volume lists are
+ * missing, worked out rather than stated, or numbered another way than the singles.
+ */
+export function inexactLines(volumes: VolumeInput[]): Set<string> {
+  const held = new Set<string>();
+  for (const hs of holdings(volumes).values()) for (const h of hs) held.add(h.books[0].edition ?? '');
+  return new Set(volumes.filter((v) => isOmnibus(v) && !held.has(v.edition ?? '')).map((v) => v.edition ?? ''));
+}
+
 export function classifyVolumes(volumes: VolumeInput[], today: string): VolumeView[] {
   const isUnit = unitOf(volumes);
-  // Singles collected in an owned omnibus count as owned, and as read once it's read.
+  // Singles collected in owned books count as owned, and as read once those are read: only books
+  // whose volume lists are exact, and only when every book of the line holding that volume is
+  // owned (two books sharing a volume each hold only part of it).
+  const held = holdings(volumes);
   const covered = new Map<number, { label: string; read: boolean }>();
-  for (const o of volumes) {
-    if (isOmnibus(o) && o.owned && o.coversFrom != null && o.coversTo != null) {
-      const label = o.edition === 'special' ? 'Special edition' : `${editionLabel(o.edition) ?? 'Omnibus'} ${o.number}`;
-      for (let n = o.coversFrom; n <= o.coversTo; n++)
-        if (!covered.get(n)?.read) covered.set(n, { label, read: o.read });
+  const partly = new Map<number, { owned: string[]; missing: string[] }>();
+  for (const [n, hs] of held) {
+    const whole = hs.filter((h) => h.owned);
+    if (whole.length) {
+      const pick = whole.find((h) => h.read) ?? whole[0];
+      const label = pick.books[0].edition === 'special' ? 'Special edition' : bookNames(pick.books);
+      covered.set(n, { label, read: pick.read });
+      continue;
     }
+    const part = hs.find((h) => h.partly);
+    if (part)
+      partly.set(n, {
+        owned: part.books.filter((b) => b.owned).map(bookName),
+        missing: part.books.filter((b) => !b.owned).map(bookName),
+      });
   }
   // Single volumes read, themselves or inside a read edition.
   const readSingles = new Set(volumes.filter((v) => isStandard(v) && v.read).map((v) => v.number));
   for (const [n, c] of covered) if (c.read) readSingles.add(n);
+  const exactBooks = new Set<VolumeInput>();
+  for (const hs of held.values()) for (const h of hs) for (const b of h.books) exactBooks.add(b);
   const contentsRead = (v: VolumeInput) => {
-    if (!isOmnibus(v) || v.read || v.coversFrom == null || v.coversTo == null) return false;
-    for (let n = v.coversFrom; n <= v.coversTo; n++) if (!readSingles.has(n)) return false;
+    if (!isOmnibus(v) || v.read || !exactBooks.has(v)) return false;
+    for (let n = v.coversFrom!; n <= v.coversTo!; n++) if (!readSingles.has(n)) return false;
     return true;
   };
   const ownedUnit = (v: VolumeInput) => v.owned || (isStandard(v) && covered.has(v.number));
@@ -181,6 +281,7 @@ export function classifyVolumes(volumes: VolumeInput[], today: string): VolumeVi
         readViaOmnibus,
         readViaVolumes: contentsRead(v),
         ...(viaOmnibus ? { omnibusLabel: via!.label } : {}),
+        ...(isStandard(v) && !v.owned && !via && partly.has(v.number) ? { partial: partly.get(v.number)! } : {}),
       };
     });
 }
