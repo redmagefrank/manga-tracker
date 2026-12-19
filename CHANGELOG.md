@@ -9,6 +9,9 @@ version line (☰ menu) shows once that change has reached your phone.
   books: Owned, Read, Wishlist and Preordered on every volume and edition, read chapters, and
   alerts not yet sent. Adding the series again starts fresh instead of bringing the old marks
   back. Marks left behind by earlier removals are cleared too.
+  If you own any of its books, Remove first says what will be cleared ("You own 12 books in
+  this series. Removing it clears your marks on it: Owned on 12 books, Read on 8 …") and asks
+  before going ahead. With nothing owned it removes right away, as before.
 
 - "Own all" buttons on a series page: one for the regular volumes and one for each edition
   section ("Own all Deluxe"). Each marks every released book in that section owned. When

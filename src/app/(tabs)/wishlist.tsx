@@ -2,6 +2,7 @@ import { useFocusEffect, router } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, Share, View } from 'react-native';
 
+import { RemovalWarning } from '@/components/removal-warning';
 import { SeriesCover } from '@/components/series-cover';
 import { toVolumeInputs } from '@/components/series-card';
 import { FilterButton } from '@/components/filter-sheet';
@@ -16,6 +17,7 @@ import {
   isCollected,
   matchesStatus,
   publicationStatus,
+  removalWarning,
   seriesTotals,
   STATUS_FILTERS,
   todayIso,
@@ -29,6 +31,7 @@ import {
   removeFromLibrary,
   startCollecting,
   updateFollow,
+  userVolume,
   type LibraryEntry,
 } from '@/lib/data';
 
@@ -238,6 +241,9 @@ function WishCard({
   const [note, setNote] = useState(entry.notes ?? '');
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  // Showing the warning before Remove (you own books in this series).
+  const [asking, setAsking] = useState(false);
+  const removeWarning = removalWarning(entry.volumes.map(userVolume));
   const s = entry.series;
   const finished = s.status === 'FINISHED';
   const volumes = totals.releasedCount
@@ -320,14 +326,27 @@ function WishCard({
               })
             }
           />
-          <Button
-            small
-            kind="secondary"
-            label="Remove"
-            busy={busy === 'remove'}
-            onPress={() => void run('remove', () => removeFromLibrary(entry.series_id))}
-          />
+          {!asking ? (
+            <Button
+              small
+              kind="secondary"
+              label="Remove"
+              busy={busy === 'remove'}
+              onPress={() =>
+                removeWarning ? setAsking(true) : void run('remove', () => removeFromLibrary(entry.series_id))
+              }
+            />
+          ) : null}
         </View>
+        {asking && removeWarning ? (
+          <RemovalWarning
+            text={removeWarning}
+            confirmLabel="Remove from wishlist"
+            busy={busy === 'remove'}
+            onConfirm={() => void run('remove', () => removeFromLibrary(entry.series_id))}
+            onCancel={() => setAsking(false)}
+          />
+        ) : null}
       </View>
     </Card>
   );

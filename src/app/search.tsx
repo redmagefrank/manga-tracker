@@ -37,12 +37,14 @@ import {
   indexedFirstIsbns,
   coverIndexProgress,
   saveFoundCovers,
+  userVolume,
   type CoverVolume,
   type LibraryEntry,
 } from '@/lib/data';
 import { seriesCoverSources } from '@/lib/covers';
 import { rankByQuery, titleKeys } from '@/lib/titles';
-import { publicationStatus } from '@/lib/collection';
+import { publicationStatus, removalWarning } from '@/lib/collection';
+import { RemovalWarning } from '@/components/removal-warning';
 import { loadSettings } from '@/lib/settings';
 import { useLibrary } from '@/lib/use-library';
 
@@ -546,8 +548,13 @@ function ResultCard({
   // The wishlisted series' id while it's on the wishlist (tapping the star again takes it off).
   const [wished, setWished] = useState<string | null>(null);
   const wishedId = wished ?? onWishlist?.series_id ?? null;
+  // Starring a series here marks nothing, so only one that was already on the wishlist can
+  // hold owned books: ask before taking it off then.
+  const unwishWarning = !wished && onWishlist ? removalWarning(onWishlist.volumes.map(userVolume)) : null;
+  const [unwishAsk, setUnwishAsk] = useState(false);
   async function unwish() {
     if (!wishedId) return;
+    setUnwishAsk(false);
     setAdding(true);
     try {
       await removeFromLibrary(wishedId);
@@ -617,13 +624,27 @@ function ResultCard({
             <>
               <Button label="Add to my library" small onPress={() => void add()} busy={adding} />
               {wishedId ? (
-                <Button label="★ On your wishlist" kind="secondary" small onPress={() => void unwish()} />
+                <Button
+                  label="★ On your wishlist"
+                  kind="secondary"
+                  small
+                  onPress={() => (unwishWarning ? setUnwishAsk(true) : void unwish())}
+                />
               ) : (
                 <Button label="☆ Wishlist" kind="secondary" small onPress={() => void add(true)} />
               )}
             </>
           )}
         </View>
+        {unwishAsk && unwishWarning && !inLibrary ? (
+          <RemovalWarning
+            text={unwishWarning}
+            confirmLabel="Remove from wishlist"
+            busy={adding}
+            onConfirm={() => void unwish()}
+            onCancel={() => setUnwishAsk(false)}
+          />
+        ) : null}
       </View>
     </Card>
   );

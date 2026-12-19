@@ -513,3 +513,26 @@ export function ownAllWarning(section: string, overlaps: SectionOverlap[]): stri
   );
   return `Some of these volumes are also in ${parts.join(' and ')}. Owning all ${sectionName(section)} may mean owning the same volumes twice.`;
 }
+
+/**
+ * The warning shown before removing a series from your library or wishlist, when you own any of
+ * its books: removing it clears every mark on them (the database does it, see
+ * 20261234800000_library_removal_clears_marks.sql). Null when you own none of them, so removing
+ * goes ahead without asking.
+ */
+export function removalWarning(marks: { owned: boolean; read: boolean; preordered?: boolean }[]): string | null {
+  const owned = marks.filter((m) => m.owned).length;
+  if (!owned) return null;
+  const read = marks.filter((m) => m.read).length;
+  const preordered = marks.filter((m) => m.preordered).length;
+  const books = (n: number) => `${n} ${n === 1 ? 'book' : 'books'}`;
+  const cleared = [`Owned on ${books(owned)}`];
+  if (read) cleared.push(`Read on ${read}`);
+  if (preordered) cleared.push(`Preordered on ${preordered}`);
+  const list =
+    cleared.length > 1 ? `${cleared.slice(0, -1).join(', ')} and ${cleared[cleared.length - 1]}` : cleared[0];
+  return (
+    `You own ${books(owned)} in this series. Removing it clears your marks on it: ${list}, ` +
+    'plus any chapters you marked read. If you add it back later, it starts with nothing marked.'
+  );
+}
