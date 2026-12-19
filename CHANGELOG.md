@@ -5,6 +5,11 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 19, 2026
 
+- Removing a series from your library or wishlist now also clears what you marked on its
+  books: Owned, Read, Wishlist and Preordered on every volume and edition, read chapters, and
+  alerts not yet sent. Adding the series again starts fresh instead of bringing the old marks
+  back. Marks left behind by earlier removals are cleared too.
+
 - "Own all" buttons on a series page: one for the regular volumes and one for each edition
   section ("Own all Deluxe"). Each marks every released book in that section owned. When
   another section holds some of the same volumes, it first says so ("Some of these volumes
