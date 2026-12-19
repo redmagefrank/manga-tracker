@@ -3,6 +3,11 @@
 What changed in Manga Tracker, newest first. The label in quotes is what the app's
 version line (☰ menu) shows once that change has reached your phone.
 
+## December 19, 2026
+
+- Ranma ½ gets its 2-in-1 Edition: all 19 VIZ omnibus books (2014–2017), each with the two
+  volumes VIZ prints on it. They had never been found by the lookup.
+
 ## December 18, 2026
 
 - Books flagged "ISBN from a different publisher than the volumes around it" were checked by
