@@ -427,3 +427,89 @@ export function titleSortKey(title: string): string {
 export function compareTitles(a: string, b: string): number {
   return titleSortKey(a).localeCompare(titleSortKey(b), undefined, { sensitivity: 'base' });
 }
+
+/** The section a volume is shown in on the series page: 'standard' or its edition line. */
+export const sectionOf = (v: VolumeInput) => (isStandard(v) ? 'standard' : (v.edition ?? 'standard'));
+
+/** "regular volumes", "Omnibus", "Deluxe": a section's name in a sentence. */
+export function sectionName(section: string): string {
+  return section === 'standard'
+    ? 'regular volumes'
+    : section === 'special'
+      ? 'special editions'
+      : (editionLabel(section) ?? 'editions');
+}
+
+export type SectionOverlap = {
+  section: string;
+  /** Books of that section you own, of how many. */
+  owned: number;
+  total: number;
+  /** The single volumes both sections hold, as a list ("vols. 1–27"). */
+  volumes: number[];
+};
+
+/**
+ * What "Own all" would do in one section of a series: the released books in it you don't own
+ * yet, and the other sections holding some of the same volumes (only books whose volume lists
+ * are exact count; see exact-contents). Upcoming books aren't included: they toggle Preordered.
+ */
+export function ownAllPlan<V extends VolumeInput>(
+  volumes: V[],
+  section: string,
+  today: string,
+): { toOwn: V[]; overlaps: SectionOverlap[] } {
+  const inSection = volumes.filter((v) => sectionOf(v) === section);
+  const toOwn = inSection.filter((v) => !v.owned && isReleased(v.releaseDate, today));
+  const rows = volumes.map((v) => ({
+    v,
+    number: v.number,
+    edition: v.edition ?? 'standard',
+    source: v.source ?? null,
+    covers_from: v.coversFrom ?? null,
+    covers_to: v.coversTo ?? null,
+  }));
+  const exact = exactContents(rows);
+  const heldBy = (s: string) => {
+    const out = new Set<number>();
+    for (const r of rows) {
+      if (sectionOf(r.v) !== s) continue;
+      if (s === 'standard') out.add(r.number);
+      else if (exact(r)) for (let n = r.covers_from!; n <= r.covers_to!; n++) out.add(n);
+    }
+    return out;
+  };
+  const mine = heldBy(section);
+  const overlaps: SectionOverlap[] = [];
+  for (const other of new Set(volumes.map(sectionOf))) {
+    if (other === section) continue;
+    const theirs = heldBy(other);
+    const shared = [...mine].filter((n) => theirs.has(n)).sort((a, b) => a - b);
+    if (!shared.length) continue;
+    const books = volumes.filter((v) => sectionOf(v) === other);
+    overlaps.push({ section: other, owned: books.filter((v) => v.owned).length, total: books.length, volumes: shared });
+  }
+  return { toOwn, overlaps };
+}
+
+/** "vols. 1–3, 5": a list of volume numbers, runs joined. */
+export function volumeRuns(numbers: number[]): string {
+  const runs: string[] = [];
+  for (let i = 0; i < numbers.length; ) {
+    let j = i;
+    while (j + 1 < numbers.length && numbers[j + 1] === numbers[j] + 1) j++;
+    runs.push(i === j ? `${numbers[i]}` : `${numbers[i]}–${numbers[j]}`);
+    i = j + 1;
+  }
+  return `${numbers.length === 1 ? 'vol.' : 'vols.'} ${runs.join(', ')}`;
+}
+
+/** The warning shown before "Own all" when other sections hold the same volumes. */
+export function ownAllWarning(section: string, overlaps: SectionOverlap[]): string | null {
+  if (!overlaps.length) return null;
+  const parts = overlaps.map(
+    (o) =>
+      `${o.section === 'standard' ? 'Regular volumes' : sectionName(o.section)} (${volumeRuns(o.volumes)}; you own ${o.owned} of ${o.total})`,
+  );
+  return `Some of these volumes are also in ${parts.join(' and ')}. Owning all ${sectionName(section)} may mean owning the same volumes twice.`;
+}

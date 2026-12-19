@@ -2,6 +2,11 @@
 
 Things to build later. Nothing here is started.
 
+## Revisit the "Own all" overlap warning (later)
+Frank asked to look at it again down the line: the warning shown before "Own all" when another
+section holds the same volumes ("Some of these volumes are also in Deluxe…") could be removed,
+shrunk to one short line, or reworded. Built in PR 46 (`ownAllWarning` in src/lib/collection.ts).
+
 ## Owner stats on the desktop (later)
 Not an in-app screen. If wanted, a private page for the computer that shows in one place:
 sign-ups and active users (from admin.usage_summary), emails sent against Resend's free limit

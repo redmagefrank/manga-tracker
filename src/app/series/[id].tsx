@@ -14,6 +14,9 @@ import { useTheme } from '@/hooks/use-theme';
 import {
   classifyVolumes,
   inexactLines,
+  ownAllPlan,
+  ownAllWarning,
+  sectionName,
   sharedVolumes,
   publicationStatus,
   editionLabel,
@@ -90,6 +93,13 @@ export default function SeriesScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  // "Own all": the section whose warning is showing, and the last one done (for Undo).
+  const [ownAllAsk, setOwnAllAsk] = useState<string | null>(null);
+  const [ownAllDone, setOwnAllDone] = useState<{
+    section: string;
+    count: number;
+    before: Map<string, UserVolume>;
+  } | null>(null);
   // Set when lookup settings change: look volumes up again once the new settings are loaded.
   const syncAfterReload = useRef(false);
   const autoSynced = useRef(false);
@@ -327,6 +337,104 @@ export default function SeriesScreen() {
     );
   };
 
+  /** "Own all" in one section: its released books you don't own yet. */
+  const ownAllFor = (section: string) => {
+    const inputs = toVolumeInputs(detail).map((v, i) => ({ ...v, volume: detail.volumes[i] }));
+    const plan = ownAllPlan(inputs, section, today);
+    return { volumes: plan.toOwn.map((v) => v.volume), warning: ownAllWarning(section, plan.overlaps) };
+  };
+
+  const ownAll = (section: string) => {
+    const { volumes: changes } = ownAllFor(section);
+    if (!changes.length) return;
+    const before = new Map(changes.map((v) => [v.id, userVolume(v)]));
+    setOwnAllAsk(null);
+    setDetail((d) =>
+      d
+        ? {
+            ...d,
+            volumes: d.volumes.map((v) =>
+              before.has(v.id)
+                ? { ...v, user_volumes: [{ ...userVolume(v), owned: true, wishlist: false, preordered: false }] }
+                : v,
+            ),
+          }
+        : d,
+    );
+    setOwnAllDone({ section, count: changes.length, before });
+    setVolumeFlags(changes, { owned: true }).catch(async (e) => {
+      setError(e instanceof Error ? e.message : String(e));
+      await reload();
+    });
+  };
+
+  /** Puts back what "Own all" changed, each book as it was. */
+  const undoOwnAll = () => {
+    if (!ownAllDone) return;
+    const { before } = ownAllDone;
+    setOwnAllDone(null);
+    const changed = detail.volumes.filter((v) => before.has(v.id));
+    setDetail((d) =>
+      d
+        ? { ...d, volumes: d.volumes.map((v) => (before.has(v.id) ? { ...v, user_volumes: [before.get(v.id)!] } : v)) }
+        : d,
+    );
+    Promise.all(changed.map((v) => setVolumeFlags([v], before.get(v.id)!))).catch(async (e) => {
+      setError(e instanceof Error ? e.message : String(e));
+      await reload();
+    });
+  };
+
+  /** The "Own all" button for a section, with its warning and its undo line. */
+  const ownAllBar = (section: string) => {
+    if (!follow || follow.wishlist) return null;
+    const { volumes: todo, warning } = ownAllFor(section);
+    const asking = ownAllAsk === section;
+    const done = ownAllDone?.section === section ? ownAllDone : null;
+    return (
+      <View style={{ gap: Spacing.one }}>
+        {todo.length && !asking ? (
+          <View style={{ flexDirection: 'row' }}>
+            <Button
+              small
+              kind="secondary"
+              label={`Own all ${sectionName(section)} (${todo.length})`}
+              onPress={() => (warning ? setOwnAllAsk(section) : ownAll(section))}
+            />
+          </View>
+        ) : null}
+        {asking && warning ? (
+          <View
+            style={{
+              gap: Spacing.two,
+              padding: Spacing.two,
+              borderRadius: 10,
+              borderWidth: 1,
+              borderColor: theme.gap,
+              backgroundColor: theme.gapSoft,
+            }}
+          >
+            <T size={13} color={theme.gap} weight="600">
+              {warning}
+            </T>
+            <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
+              <Button small label={`Own all ${todo.length}`} onPress={() => ownAll(section)} />
+              <Button small kind="secondary" label="Cancel" onPress={() => setOwnAllAsk(null)} />
+            </View>
+          </View>
+        ) : null}
+        {done ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two }}>
+            <T size={12} secondary>
+              Marked {done.count} owned.
+            </T>
+            <Button small kind="secondary" label="Undo" onPress={undoOwnAll} />
+          </View>
+        ) : null}
+      </View>
+    );
+  };
+
   return (
     <Screen>
       <Stack.Screen options={{ title: series.title_display }} />
@@ -496,6 +604,7 @@ export default function SeriesScreen() {
                   ? 'Tap a cover to add it to or remove it from your collection (upcoming ones toggle Preordered). Press and hold to see it larger, or to report a wrong cover.'
                   : 'Press and hold a cover to see it larger, or to report a wrong cover.'}
               </T>
+              {ownAllBar(grid[0]?.edition ?? 'standard')}
               <VolumeGrid
                 volumes={grid}
                 onPressCover={(v) => (follow ? flip(v.id, v.state === 'upcoming' ? 'preordered' : 'owned') : undefined)}
@@ -514,6 +623,7 @@ export default function SeriesScreen() {
                         ? 'One-off printings, like anniversary editions. Owning one counts that volume as owned.'
                         : 'Owning one counts the volumes inside it as owned.'}
                   </T>
+                  {ownAllBar(edition)}
                   {shared.map((s) => (
                     <T key={s.number} size={13} color={theme.gap}>
                       Vol. {s.number} is split between {s.books}: own both to count it as owned.
