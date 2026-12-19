@@ -2,6 +2,7 @@ import { useFocusEffect, router } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, Share, View } from 'react-native';
 
+import { RemovalWarning } from '@/components/removal-warning';
 import { SeriesCover } from '@/components/series-cover';
 import { toVolumeInputs } from '@/components/series-card';
 import { FilterButton } from '@/components/filter-sheet';
@@ -16,6 +17,7 @@ import {
   isCollected,
   matchesStatus,
   publicationStatus,
+  removalWarning,
   seriesTotals,
   STATUS_FILTERS,
   todayIso,
@@ -29,6 +31,7 @@ import {
   removeFromLibrary,
   startCollecting,
   updateFollow,
+  userVolume,
   type LibraryEntry,
 } from '@/lib/data';
 
@@ -238,6 +241,9 @@ function WishCard({
   const [note, setNote] = useState(entry.notes ?? '');
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  // Showing the warning before Remove (you own books in this series).
+  const [asking, setAsking] = useState(false);
+  const removeWarning = removalWarning(entry.volumes.map(userVolume));
   const s = entry.series;
   const finished = s.status === 'FINISHED';
   const volumes = totals.releasedCount
@@ -257,78 +263,94 @@ function WishCard({
   };
 
   return (
-    <Card style={{ flexDirection: 'row', gap: Spacing.three }}>
-      <Pressable
-        onPress={() => router.push({ pathname: '/series/[id]', params: { id: entry.series_id } })}
-        style={{
-          width: scale(92),
-          aspectRatio: 2 / 3,
-          borderRadius: 10,
-          overflow: 'hidden',
-          backgroundColor: s.cover_color ?? theme.backgroundSelected,
-        }}
-      >
-        <SeriesCover sources={seriesCoverSources(s, entry.volumes)} />
-      </Pressable>
-      <View style={{ flex: 1, gap: Spacing.one }}>
-        <Pressable onPress={() => router.push({ pathname: '/series/[id]', params: { id: entry.series_id } })}>
-          <T size={17} weight="700">
-            {s.title_display}
-          </T>
+    <Card style={{ gap: Spacing.three }}>
+      <View style={{ flexDirection: 'row', gap: Spacing.three }}>
+        <Pressable
+          onPress={() => router.push({ pathname: '/series/[id]', params: { id: entry.series_id } })}
+          style={{
+            width: scale(92),
+            aspectRatio: 2 / 3,
+            borderRadius: 10,
+            overflow: 'hidden',
+            backgroundColor: s.cover_color ?? theme.backgroundSelected,
+          }}
+        >
+          <SeriesCover sources={seriesCoverSources(s, entry.volumes)} />
         </Pressable>
-        <T size={13}>
-          {volumes}
-          {statusLabel ? (
-            <T size={13} weight="600" color={STATUS_COLOR[s.status ?? ''] ?? theme.textSecondary}>
-              {` · ${statusLabel}`}
-            </T>
-          ) : null}
-        </T>
-        {totals.nextVolume ? (
-          <T size={13} secondary>
-            Next: {totals.unitLabel} {totals.nextVolume.number}
-            {totals.nextVolume.releaseDate ? ` · ${formatDate(totals.nextVolume.releaseDate)}` : ''}
-          </T>
-        ) : null}
-        {editing ? (
-          <Field
-            placeholder="A note, like “start with the box set”"
-            value={note}
-            onChangeText={setNote}
-            autoFocus
-            onBlur={() => {
-              setEditing(false);
-              if (note !== (entry.notes ?? '')) void run('note', () => updateFollow(entry.series_id, { notes: note }));
-            }}
-          />
-        ) : (
-          <Pressable onPress={() => setEditing(true)} accessibilityRole="button">
-            <T size={13} secondary={!note} style={note ? { fontStyle: 'italic' } : undefined}>
-              {note ? `“${note}”` : '+ Add a note'}
+        <View style={{ flex: 1, gap: Spacing.one }}>
+          <Pressable onPress={() => router.push({ pathname: '/series/[id]', params: { id: entry.series_id } })}>
+            <T size={17} weight="700">
+              {s.title_display}
             </T>
           </Pressable>
-        )}
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.one }}>
-          <Button
-            small
-            label="Start collecting"
-            busy={busy === 'start'}
-            onPress={() =>
-              void run('start', async () => {
-                await startCollecting(entry.series_id);
-                router.push({ pathname: '/series/[id]', params: { id: entry.series_id } });
-              })
-            }
-          />
-          <Button
-            small
-            kind="secondary"
-            label="Remove"
-            busy={busy === 'remove'}
-            onPress={() => void run('remove', () => removeFromLibrary(entry.series_id))}
-          />
+          <T size={13}>
+            {volumes}
+            {statusLabel ? (
+              <T size={13} weight="600" color={STATUS_COLOR[s.status ?? ''] ?? theme.textSecondary}>
+                {` · ${statusLabel}`}
+              </T>
+            ) : null}
+          </T>
+          {totals.nextVolume ? (
+            <T size={13} secondary>
+              Next: {totals.unitLabel} {totals.nextVolume.number}
+              {totals.nextVolume.releaseDate ? ` · ${formatDate(totals.nextVolume.releaseDate)}` : ''}
+            </T>
+          ) : null}
+          {editing ? (
+            <Field
+              placeholder="A note, like “start with the box set”"
+              value={note}
+              onChangeText={setNote}
+              autoFocus
+              onBlur={() => {
+                setEditing(false);
+                if (note !== (entry.notes ?? ''))
+                  void run('note', () => updateFollow(entry.series_id, { notes: note }));
+              }}
+            />
+          ) : (
+            <Pressable onPress={() => setEditing(true)} accessibilityRole="button">
+              <T size={13} secondary={!note} style={note ? { fontStyle: 'italic' } : undefined}>
+                {note ? `“${note}”` : '+ Add a note'}
+              </T>
+            </Pressable>
+          )}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.one }}>
+            <Button
+              small
+              label="Start collecting"
+              busy={busy === 'start'}
+              onPress={() =>
+                void run('start', async () => {
+                  await startCollecting(entry.series_id);
+                  router.push({ pathname: '/series/[id]', params: { id: entry.series_id } });
+                })
+              }
+            />
+            {!asking ? (
+              <Button
+                small
+                kind="secondary"
+                label="Remove"
+                busy={busy === 'remove'}
+                onPress={() =>
+                  removeWarning ? setAsking(true) : void run('remove', () => removeFromLibrary(entry.series_id))
+                }
+              />
+            ) : null}
+          </View>
         </View>
       </View>
+      {asking && removeWarning ? (
+        <RemovalWarning
+          text={removeWarning}
+          confirmLabel="Remove from wishlist"
+          busy={busy === 'remove'}
+          onConfirm={() => void run('remove', () => removeFromLibrary(entry.series_id))}
+          onCancel={() => setAsking(false)}
+        />
+      ) : null}
     </Card>
   );
 }

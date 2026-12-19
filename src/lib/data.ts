@@ -5,6 +5,7 @@ import type { AniListManga } from './anilist';
 import { displayTitle, genresAndTags } from './anilist';
 import { buildTitleEntries, likeFragment, titleKeys } from './titles';
 import { withCombinedBooks } from './combined-books';
+import { exactContents } from './exact-contents';
 import { supabase } from './supabase';
 import { logUsage } from './usage';
 import { immediateProblems, stillProblems } from '@shared/health.ts';
@@ -122,10 +123,13 @@ async function selectVolumes(
  * for the contents of a collected edition: for a
  * series published in English only as 2-in-1s (Vinland Saga), the 2-in-1s are the books on
  * the shelf, and these rows have no ISBN or cover of their own. Rows you entered by hand or
- * have marked (owned, read, wishlist, preordered) are kept.
+ * have marked (owned, read, wishlist, preordered) are kept. Only a collected book whose volume
+ * list is exact (see exact-contents) hides a single: one whose range was worked out, or that is
+ * numbered another way (Ranma ½'s 2-in-1s), leaves the singles showing.
  */
 export function withoutHollowSingles(volumes: Volume[]): Volume[] {
-  const books = volumes.filter((v) => v.edition !== 'standard' && v.covers_from != null);
+  const exact = exactContents(volumes);
+  const books = volumes.filter(exact);
   // The newest single with real English details. Empty singles after it are Japanese volumes
   // not published in English yet (e.g. Shield Hero 28–30), picked up from stray listings.
   const lastReal = Math.max(

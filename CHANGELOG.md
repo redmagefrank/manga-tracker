@@ -11,6 +11,30 @@ version line (☰ menu) shows once that change has reached your phone.
   Witch Hat Atelier Grimoire Edition and others. Owning one of them now counts the volumes
   inside it.
 
+- Removing a series from your library or wishlist now also clears what you marked on its
+  books: Owned, Read, Wishlist and Preordered on every volume and edition, read chapters, and
+  alerts not yet sent. Adding the series again starts fresh instead of bringing the old marks
+  back. Marks left behind by earlier removals are cleared too.
+  If you own any of its books, Remove first says what will be cleared ("You own 12 books in
+  this series. Removing it clears your marks on it: Owned on 12 books, Read on 8 …") and asks
+  before going ahead. With nothing owned it removes right away, as before.
+
+- "Own all" buttons on a series page: one for the regular volumes and one for each edition
+  section ("Own all Deluxe"). Each marks every released book in that section owned. When
+  another section holds some of the same volumes, it first says so ("Some of these volumes
+  are also in Deluxe (vols. 1–10; you own 1 of 3)") and asks before going ahead. An Undo
+  puts every book back as it was.
+
+- Owning a collected book marks single volumes owned only when the book's list of volumes is
+  exact: entered by hand from the publisher's listing, or a plain 2-in-1 / 3-in-1 run where
+  book 5 holds vols. 9–10. Books whose ranges were guessed, or that are numbered another way
+  than the singles (Ranma ½'s 2-in-1s follow the 38 Japanese volumes; Dragon Ball's 3-in-1s run
+  on through Dragon Ball Z), still show in their own section but no longer mark singles.
+  The sweep uses the same rule, so a later refresh can't hide or clear a single on a guess.
+- A volume split between two books (Hellsing Deluxe 2 and 3 both hold part of vol. 8) counts
+  as owned only when you own both. With one of them it shows "Part in Deluxe 2", and the
+  section notes which volume the books share.
+
 - Ranma ½ gets its 2-in-1 Edition: all 19 VIZ omnibus books (2014–2017), each with the two
   volumes VIZ prints on it. They had never been found by the lookup.
 

@@ -3,6 +3,7 @@
 # tests/rbac/checks.sql as an admin and as a regular user (regular users are locked out of
 # direct catalog writes since stage 4).
 # tests/rbac/functions.sql then checks the checked catalog functions (stage 3) both ways.
+# tests/rbac/library-removal.sql checks that removing a series clears that person's marks on it.
 #
 #   PSQL="psql -h 127.0.0.1 -U postgres" scripts/ci/rbac-check.sh
 set -euo pipefail
@@ -20,4 +21,5 @@ done
 run -d "$DB" < tests/rbac/checks.sql
 run -d "$DB" < tests/rbac/functions.sql
 run -d "$DB" < tests/rbac/server-log.sql
+run -d "$DB" < tests/rbac/library-removal.sql
 run -d postgres -c "drop database $DB"

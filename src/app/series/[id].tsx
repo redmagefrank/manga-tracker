@@ -8,11 +8,18 @@ import { toVolumeInputs } from '@/components/series-card';
 import { CoverFix, type CoverFixTarget } from '@/components/cover-fix';
 import { LookupSettings } from '@/components/lookup-settings';
 import { ReadingCard } from '@/components/reading-card';
+import { RemovalWarning } from '@/components/removal-warning';
 import { GridLegend, VolumeGrid, type GridVolume } from '@/components/volume-grid';
 import { Colors, Spacing, scale } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
   classifyVolumes,
+  inexactLines,
+  ownAllPlan,
+  ownAllWarning,
+  removalWarning,
+  sectionName,
+  sharedVolumes,
   publicationStatus,
   editionLabel,
   formatDate,
@@ -37,8 +44,18 @@ import {
   type UserVolume,
 } from '@/lib/data';
 import { normalizeTitle } from '@/lib/titles';
+
 import { seriesCoverSources, volumeCoverSources } from '@/lib/covers';
 import { needsVolumeSync, syncEnglishVolumes } from '@/lib/volumes';
+
+type EditionGrid = {
+  edition: string;
+  volumes: GridVolume[];
+  /** Every book of the line says exactly which volumes it holds. */
+  exact: boolean;
+  /** Volumes two books of the line share ("Vol. 8 is split between Deluxe 2 and 3"). */
+  shared: { number: number; books: string }[];
+};
 
 const EDITION_TITLE: Record<string, string> = {
   omnibus: 'Omnibus editions',
@@ -78,6 +95,15 @@ export default function SeriesScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  // Which remove button's warning is showing (you own books in the series).
+  const [removeAsk, setRemoveAsk] = useState<'unwish' | 'remove' | null>(null);
+  // "Own all": the section whose warning is showing, and the last one done (for Undo).
+  const [ownAllAsk, setOwnAllAsk] = useState<string | null>(null);
+  const [ownAllDone, setOwnAllDone] = useState<{
+    section: string;
+    count: number;
+    before: Map<string, UserVolume>;
+  } | null>(null);
   // Set when lookup settings change: look volumes up again once the new settings are loaded.
   const syncAfterReload = useRef(false);
   const autoSynced = useRef(false);
@@ -174,7 +200,7 @@ export default function SeriesScreen() {
   const follow = detail?.follow ?? null;
 
   const { grid, editionGrids } = useMemo(() => {
-    if (!detail) return { grid: [] as GridVolume[], editionGrids: [] as { edition: string; volumes: GridVolume[] }[] };
+    if (!detail) return { grid: [] as GridVolume[], editionGrids: [] as EditionGrid[] };
     const byKey = new Map(detail.volumes.map((v) => [`${v.number}|${v.edition}`, v]));
     const views = classifyVolumes(toVolumeInputs(detail), today).map((cv): GridVolume & { unit: boolean } => {
       const v = byKey.get(`${cv.number}|${cv.edition}`)!;
@@ -208,6 +234,7 @@ export default function SeriesScreen() {
         state: !follow && (cv.state === 'missing' || cv.state === 'missing-gap') ? 'optional' : cv.state,
         viaOmnibus: cv.viaOmnibus,
         omnibusLabel: cv.omnibusLabel,
+        partial: follow ? (cv.partial ?? null) : null,
         read: cv.read,
         readViaOmnibus: cv.readViaOmnibus,
         readViaVolumes: cv.readViaVolumes
@@ -226,9 +253,17 @@ export default function SeriesScreen() {
     // each other line of collected editions gets its own row.
     const others = views.filter((v) => !v.unit && isCollected(v.edition));
     const editions = [...new Set(others.map((v) => v.edition))];
+    const inputs = toVolumeInputs(detail);
+    const loose = inexactLines(inputs);
+    const shared = sharedVolumes(inputs);
     return {
       grid: views.filter((v) => v.unit),
-      editionGrids: editions.map((edition) => ({ edition, volumes: others.filter((v) => v.edition === edition) })),
+      editionGrids: editions.map((edition) => ({
+        edition,
+        volumes: others.filter((v) => v.edition === edition),
+        exact: !loose.has(edition),
+        shared: shared.filter((s) => s.edition === edition),
+      })),
     };
   }, [detail, follow, today]);
 
@@ -306,6 +341,115 @@ export default function SeriesScreen() {
     );
   };
 
+  /** Removes the series (and, in the database, every mark on its books), then goes back. */
+  const removeSeries = (key: 'unwish' | 'remove') =>
+    run(key, async () => {
+      await removeFromLibrary(series.id);
+      setRemoveAsk(null);
+      router.back();
+    });
+  const removeWarning = removalWarning(detail.volumes.map(userVolume));
+  /** Asks first when you own any of its books; otherwise removes right away. */
+  const askRemove = (key: 'unwish' | 'remove') => (removeWarning ? setRemoveAsk(key) : removeSeries(key));
+
+  /** "Own all" in one section: its released books you don't own yet. */
+  const ownAllFor = (section: string) => {
+    const inputs = toVolumeInputs(detail).map((v, i) => ({ ...v, volume: detail.volumes[i] }));
+    const plan = ownAllPlan(inputs, section, today);
+    return { volumes: plan.toOwn.map((v) => v.volume), warning: ownAllWarning(section, plan.overlaps) };
+  };
+
+  const ownAll = (section: string) => {
+    const { volumes: changes } = ownAllFor(section);
+    if (!changes.length) return;
+    const before = new Map(changes.map((v) => [v.id, userVolume(v)]));
+    setOwnAllAsk(null);
+    setDetail((d) =>
+      d
+        ? {
+            ...d,
+            volumes: d.volumes.map((v) =>
+              before.has(v.id)
+                ? { ...v, user_volumes: [{ ...userVolume(v), owned: true, wishlist: false, preordered: false }] }
+                : v,
+            ),
+          }
+        : d,
+    );
+    setOwnAllDone({ section, count: changes.length, before });
+    setVolumeFlags(changes, { owned: true }).catch(async (e) => {
+      setError(e instanceof Error ? e.message : String(e));
+      await reload();
+    });
+  };
+
+  /** Puts back what "Own all" changed, each book as it was. */
+  const undoOwnAll = () => {
+    if (!ownAllDone) return;
+    const { before } = ownAllDone;
+    setOwnAllDone(null);
+    const changed = detail.volumes.filter((v) => before.has(v.id));
+    setDetail((d) =>
+      d
+        ? { ...d, volumes: d.volumes.map((v) => (before.has(v.id) ? { ...v, user_volumes: [before.get(v.id)!] } : v)) }
+        : d,
+    );
+    Promise.all(changed.map((v) => setVolumeFlags([v], before.get(v.id)!))).catch(async (e) => {
+      setError(e instanceof Error ? e.message : String(e));
+      await reload();
+    });
+  };
+
+  /** The "Own all" button for a section, with its warning and its undo line. */
+  const ownAllBar = (section: string) => {
+    if (!follow || follow.wishlist) return null;
+    const { volumes: todo, warning } = ownAllFor(section);
+    const asking = ownAllAsk === section;
+    const done = ownAllDone?.section === section ? ownAllDone : null;
+    return (
+      <View style={{ gap: Spacing.one }}>
+        {todo.length && !asking ? (
+          <View style={{ flexDirection: 'row' }}>
+            <Button
+              small
+              kind="secondary"
+              label={`Own all ${sectionName(section)} (${todo.length})`}
+              onPress={() => (warning ? setOwnAllAsk(section) : ownAll(section))}
+            />
+          </View>
+        ) : null}
+        {asking && warning ? (
+          <View
+            style={{
+              gap: Spacing.two,
+              padding: Spacing.two,
+              borderRadius: 10,
+              borderWidth: 1,
+              borderColor: theme.gap,
+              backgroundColor: theme.gapSoft,
+            }}
+          >
+            <T size={13} color={theme.gap} weight="600">
+              {warning}
+            </T>
+            <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
+              <Button small label={`Own all ${todo.length}`} onPress={() => ownAll(section)} />
+              <Button small kind="secondary" label="Cancel" onPress={() => setOwnAllAsk(null)} />
+            </View>
+          </View>
+        ) : null}
+        {done ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two }}>
+            <T size={12} secondary>
+              Marked {done.count} owned.
+            </T>
+            <Button small kind="secondary" label="Undo" onPress={undoOwnAll} />
+          </View>
+        ) : null}
+      </View>
+    );
+  };
+
   return (
     <Screen>
       <Stack.Screen options={{ title: series.title_display }} />
@@ -363,18 +507,24 @@ export default function SeriesScreen() {
                   busy={busy === 'start'}
                   onPress={() => run('start', () => startCollecting(series.id))}
                 />
-                <Button
-                  label="★ Remove from wishlist"
-                  kind="secondary"
-                  busy={busy === 'unwish'}
-                  onPress={() =>
-                    run('unwish', async () => {
-                      await removeFromLibrary(series.id);
-                      router.back();
-                    })
-                  }
-                />
+                {removeAsk !== 'unwish' ? (
+                  <Button
+                    label="★ Remove from wishlist"
+                    kind="secondary"
+                    busy={busy === 'unwish'}
+                    onPress={() => askRemove('unwish')}
+                  />
+                ) : null}
               </View>
+              {removeAsk === 'unwish' && removeWarning ? (
+                <RemovalWarning
+                  text={removeWarning}
+                  confirmLabel="Remove from wishlist"
+                  busy={busy === 'unwish'}
+                  onConfirm={() => removeSeries('unwish')}
+                  onCancel={() => setRemoveAsk(null)}
+                />
+              ) : null}
             </Card>
           ) : null}
           {/* Status */}
@@ -475,22 +625,31 @@ export default function SeriesScreen() {
                   ? 'Tap a cover to add it to or remove it from your collection (upcoming ones toggle Preordered). Press and hold to see it larger, or to report a wrong cover.'
                   : 'Press and hold a cover to see it larger, or to report a wrong cover.'}
               </T>
+              {ownAllBar(grid[0]?.edition ?? 'standard')}
               <VolumeGrid
                 volumes={grid}
                 onPressCover={(v) => (follow ? flip(v.id, v.state === 'upcoming' ? 'preordered' : 'owned') : undefined)}
                 onToggleRead={(v) => (follow ? flip(v.id, 'read') : undefined)}
                 onFixCover={(v, reasons) => setFixing(fixTarget(v, reasons))}
               />
-              {editionGrids.map(({ edition, volumes }) => (
+              {editionGrids.map(({ edition, volumes, exact, shared }) => (
                 <View key={edition} style={{ gap: Spacing.two }}>
                   <T weight="600" style={{ marginTop: Spacing.two }}>
                     {EDITION_TITLE[edition] ?? editionLabel(edition) ?? 'Other editions'}
                   </T>
                   <T size={13} secondary>
-                    {edition === 'special'
-                      ? 'One-off printings, like anniversary editions. Owning one counts that volume as owned.'
-                      : 'Owning one counts the volumes inside it as owned.'}
+                    {!exact
+                      ? "Which volumes are inside these books isn't known exactly, so owning one doesn't mark the single volumes."
+                      : edition === 'special'
+                        ? 'One-off printings, like anniversary editions. Owning one counts that volume as owned.'
+                        : 'Owning one counts the volumes inside it as owned.'}
                   </T>
+                  {ownAllBar(edition)}
+                  {shared.map((s) => (
+                    <T key={s.number} size={13} color={theme.gap}>
+                      Vol. {s.number} is split between {s.books}: own both to count it as owned.
+                    </T>
+                  ))}
                   <VolumeGrid
                     volumes={volumes}
                     onPressCover={(v) =>
@@ -512,17 +671,22 @@ export default function SeriesScreen() {
 
       {follow ? (
         <>
-          <Button
-            kind="danger"
-            label={follow.wishlist ? 'Remove from my wishlist' : 'Remove from my library'}
-            busy={busy === 'remove'}
-            onPress={() =>
-              run('remove', async () => {
-                await removeFromLibrary(series.id);
-                router.back();
-              })
-            }
-          />
+          {removeAsk === 'remove' && removeWarning ? (
+            <RemovalWarning
+              text={removeWarning}
+              confirmLabel={follow.wishlist ? 'Remove from wishlist' : 'Remove from library'}
+              busy={busy === 'remove'}
+              onConfirm={() => removeSeries('remove')}
+              onCancel={() => setRemoveAsk(null)}
+            />
+          ) : (
+            <Button
+              kind="danger"
+              label={follow.wishlist ? 'Remove from my wishlist' : 'Remove from my library'}
+              busy={busy === 'remove'}
+              onPress={() => askRemove('remove')}
+            />
+          )}
         </>
       ) : null}
       <CoverFix key={fixing?.volumeId ?? 'closed'} target={fixing} onClose={() => setFixing(null)} />
