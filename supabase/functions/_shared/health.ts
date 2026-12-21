@@ -76,9 +76,8 @@ export function healthProblems({ volumes, englishVolumes, today, digitalOnly, li
     }
     noRange.sort((a, b) => a - b);
   }
-  // Books a collected line should have but no book was found for, in every numbered line
-  // (omnibus, Deluxe, Collector's, named lines; see lineGaps). In a regular N-in-1 line (One
-  // Piece's 3-in-1s) the last, still partial book isn't counted: it may not be printed yet.
+  // Books missing from the middle of a collected line (omnibus, Deluxe, Collector's, named
+  // lines): only numbers below its highest book that exists or is announced (missingLineBooks).
   const missingBooks = new Map<string, number[]>();
   for (const g of missingLineBooks(volumes, today, digitalOnly ?? [], lineEnds ?? []).filter((g) => !g.hasIsbn))
     missingBooks.set(g.edition, [...(missingBooks.get(g.edition) ?? []), g.number]);
@@ -125,17 +124,12 @@ export function immediateProblems(volumes: Pick<HealthVolume, 'isbn' | 'source'>
   return volumes.length && !volumes.some((v) => v.isbn || v.source === 'manual') ? ['No English volumes found'] : [];
 }
 
-/** Days after its newest known book that a collected line counts as still coming out. */
-export const LINE_RUNNING_DAYS = 365;
-
 /**
- * The books a collected line is missing (see lineGaps), less the ones it simply hasn't reached
- * yet. A gap below the line's newest known book is always missing. A gap past it is missing
- * only when that book came out over a year ago (or has no date), so the line looks stopped
- * (Negima!'s omnibus stopped at 9 in print, years ago). While a line is still coming out, its
- * later books aren't announced yet: Monster Musume Deluxe 3 is due June 2027, so Deluxe 4–7
- * aren't missing, nor are Dai Dark Deluxe 3 or Hunter x Hunter omnibus 12. The last, partial
- * book of a regular line is never counted.
+ * The books a collected line is missing (see lineGaps), going only by books that exist or are
+ * announced: a number below the line's highest known book with no book of its own. Nothing is
+ * guessed past that book, whether the line looks finished or still running (Frank, Dec 21):
+ * Monster Musume Deluxe 3 (due June 2027) is the last known, so Deluxe 4–7 aren't missing, and
+ * neither is a line that stopped (Slime's omnibus 3, Negima!'s 9 in print).
  */
 export function missingLineBooks(
   volumes: HealthVolume[],
@@ -143,20 +137,13 @@ export function missingLineBooks(
   digitalOnly: readonly string[] = [],
   lineEnds: readonly string[] = [],
 ): LineGap[] {
-  const lineState = (edition: string) => {
-    const known = volumes.filter((v) => v.edition === edition && v.isbn);
-    const newest = known.reduce<HealthVolume | null>((a, v) => (!a || v.number > a.number ? v : a), null);
-    if (!newest?.release_date) return { highest: newest?.number ?? 0, running: false };
-    const since = (Date.parse(today) - Date.parse(newest.release_date)) / 864e5;
-    return { highest: newest.number, running: since < LINE_RUNNING_DAYS };
-  };
-  const lines = new Map<string, { highest: number; running: boolean }>();
-  return lineGaps(shelf(volumes), today, digitalOnly, lineEnds).filter((g) => {
-    if (!fullBook(g)) return false;
-    if (!lines.has(g.edition)) lines.set(g.edition, lineState(g.edition));
-    const line = lines.get(g.edition)!;
-    return g.number < line.highest || !line.running;
-  });
+  const highest = new Map<string, number>();
+  for (const v of volumes)
+    if (v.edition !== 'standard' && (v.isbn || v.source === 'manual'))
+      highest.set(v.edition, Math.max(highest.get(v.edition) ?? 0, v.number));
+  return lineGaps(shelf(volumes), today, digitalOnly, lineEnds).filter(
+    (g) => fullBook(g) && g.number < (highest.get(g.edition) ?? 0),
+  );
 }
 
 /** [1,2,3,5] → "1–3, 5": books of a collected line, which aren't singles. */

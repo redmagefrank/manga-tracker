@@ -266,7 +266,7 @@ test('a collected line still coming out is not missing books it has not reached 
   // A gap below the newest known book is still missing, named by book, not by single.
   const gap = [...singles, deluxe[0], deluxe[2]];
   assert.deepEqual(healthProblems({ volumes: gap, today }), ['Missing Deluxe Edition books for Deluxe Edition 2']);
-  // A line whose newest book is over a year old looks stopped: the books after it are asked about.
+  // Nothing is guessed past the last known book, even when the line stopped years ago.
   const stopped = [...singles, book(1, 'deluxe', '1', '2019-01-01', 1), book(2, 'deluxe', '2', '2019-06-01', 4)];
-  assert.deepEqual(healthProblems({ volumes: stopped, today }), ['Missing Deluxe Edition books for Deluxe Edition 3–7']);
+  assert.deepEqual(healthProblems({ volumes: stopped, today }), []);
 });
