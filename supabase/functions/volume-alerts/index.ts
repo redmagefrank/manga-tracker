@@ -658,10 +658,14 @@ async function healthVolumes(db: Client, seriesId: string) {
   return (data ?? []) as HealthVolume[];
 }
 
-/** Collected books the series has only as ebooks (series.digital_only_books): never missing. */
-async function digitalOnlyBooks(db: Client, seriesId: string): Promise<string[]> {
-  const { data } = await db.from('series').select('digital_only_books').eq('id', seriesId).maybeSingle();
-  return (data as { digital_only_books?: string[] | null } | null)?.digital_only_books ?? [];
+/**
+ * Collected books that are never missing: ones the series has only as ebooks
+ * (series.digital_only_books) and ones past the end of a line that ended (series.line_ends).
+ */
+async function unprintedBooks(db: Client, seriesId: string): Promise<{ digitalOnly: string[]; lineEnds: string[] }> {
+  const { data } = await db.from('series').select('digital_only_books, line_ends').eq('id', seriesId).maybeSingle();
+  const row = data as { digital_only_books?: string[] | null; line_ends?: string[] | null } | null;
+  return { digitalOnly: row?.digital_only_books ?? [], lineEnds: row?.line_ends ?? [] };
 }
 
 /**
@@ -676,14 +680,15 @@ async function saveHealth(
   swept = true,
 ): Promise<string[]> {
   const volumes = await healthVolumes(db, s.id);
-  const digitalOnly = await digitalOnlyBooks(db, s.id);
+  const { digitalOnly, lineEnds } = await unprintedBooks(db, s.id);
   const problems = healthProblems({
     volumes,
     englishVolumes: typeof mangaUpdates === 'number' ? mangaUpdates : null,
     today: today(),
     digitalOnly,
+    lineEnds,
   });
-  const score = completeness(volumes, today(), digitalOnly).score;
+  const score = completeness(volumes, today(), digitalOnly, lineEnds).score;
   const patch: Record<string, unknown> = {
     health_problems: problems,
     health_checked_at: new Date().toISOString(),
@@ -742,7 +747,7 @@ async function health(db: Client, dry: boolean, summary: Summary) {
         report[s.title_display] = healthProblems({
           volumes: await healthVolumes(db, s.id),
           today: today(),
-          digitalOnly: await digitalOnlyBooks(db, s.id),
+          ...(await unprintedBooks(db, s.id)),
         });
         continue;
       }

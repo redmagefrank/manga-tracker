@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 21, 2026
 
+- Needs attention no longer lists Fairy Tail Omnibus 4 and later, or Master's Edition 6 and
+  later, as missing: Kodansha printed 3 omnibuses and 5 Master's Editions, and both lines ended.
+
 - Manga Tracker now lists printed books only: volumes and series that came out in English only
   as ebooks are left out everywhere. Ebook ISBNs (Kodansha's digital imprint) are never taken
   from any catalogue, Wikipedia notes saying a list's dates and ISBNs are the digital release's

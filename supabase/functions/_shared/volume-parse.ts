@@ -1522,9 +1522,16 @@ export function lineGaps(
   today: string,
   /** Collected books that came out in English only as ebooks ("omnibus:10", series.digital_only_books). */
   digitalOnly: readonly string[] = [],
+  /** Lines that ended at a given book ("omnibus:3", series.line_ends): no book past it is missing. */
+  lineEnds: readonly string[] = [],
 ): LineGap[] {
   const skip = new Set(digitalOnly);
-  return allLineGaps(rows, today).filter((g) => !skip.has(`${g.edition}:${g.number}`));
+  const ends = new Map(
+    lineEnds.map((e) => [e.slice(0, e.lastIndexOf(':')), Number(e.slice(e.lastIndexOf(':') + 1))] as const),
+  );
+  return allLineGaps(rows, today).filter(
+    (g) => !skip.has(`${g.edition}:${g.number}`) && !(g.number > (ends.get(g.edition) ?? Infinity)),
+  );
 }
 
 function allLineGaps(rows: ShelfRow[], today: string): LineGap[] {

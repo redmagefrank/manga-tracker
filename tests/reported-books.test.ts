@@ -957,4 +957,11 @@ test('reported: digital-only books are never listed or warned about (Dec 2026)',
   assert.deepEqual(lineGaps(volumes2, '2026-12-21', digitalOnly), []);
   assert.ok(healthProblems({ volumes: volumes2, today: '2026-12-21' }).some((p) => p.startsWith('Missing omnibus')));
   assert.deepEqual(healthProblems({ volumes: volumes2, today: '2026-12-21', digitalOnly }), []);
+  // A line that ended (Fairy Tail's omnibus stopped at 3): nothing past it is missing.
+  assert.deepEqual(lineGaps(volumes2, '2026-12-21', [], ['omnibus:9']), []);
+  assert.deepEqual(
+    lineGaps(volumes2, '2026-12-21', [], ['omnibus:11']).map((g) => g.number),
+    [10, 11],
+  );
+  assert.deepEqual(healthProblems({ volumes: volumes2, today: '2026-12-21', lineEnds: ['omnibus:9'] }), []);
 });

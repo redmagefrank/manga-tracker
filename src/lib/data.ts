@@ -36,6 +36,8 @@ export type Series = {
   health_problems?: string[] | null;
   /** Collected books that came out in English only as ebooks ("omnibus:10"): never shown as missing. */
   digital_only_books?: string[] | null;
+  /** Collected lines that ended at a given book ("omnibus:3"): no book past it is shown as missing. */
+  line_ends?: string[] | null;
   health_requested_at?: string | null;
   /** Books and covers found, 0-100, from the catalog sweep; null before its first check. */
   completeness?: number | null;
@@ -489,6 +491,7 @@ function withCurrentProblems(series: Series, volumes: Volume[]): Series {
   const current = stillProblems(stored, {
     today,
     digitalOnly: series.digital_only_books ?? [],
+    lineEnds: series.line_ends ?? [],
     volumes: volumes.map((v) => ({
       number: v.number,
       edition: v.edition,
