@@ -149,10 +149,28 @@ from (values
 ) as k(series_id, number)
 where v.series_id = k.series_id and v.edition = 'standard' and v.number = k.number and v.isbn is not null;
 
--- 5. Ask for a fresh health check on every series touched, so stale warnings clear.
+-- 5. Collected books from the PR 44 leftovers. Planetes Deluxe Edition Book 1 had no ISBN (Dark
+--    Horse's listing on ANN gives it). Chobits 20th Anniversary Edition 1-4 were saved as holding
+--    one volume each, which made owning one mark that single owned; they are 300-350-page
+--    hardcovers over eight volumes, and no listing says which volumes each holds, so the ranges
+--    are cleared until one does.
+insert into public.volumes as v (series_id, edition, number, isbn, source)
+values ('3dc7745d-8890-4743-9e73-7b538dd3c60c', 'deluxe', 1, '9781506750149', 'manual')
+on conflict (series_id, number, edition) do update
+set isbn = excluded.isbn, source = 'manual', cover_url = null, cover_path = null, cover_link = null,
+    cover_checked_at = null, release_date = null
+where v.isbn is distinct from excluded.isbn;
+
+update public.volumes
+set covers_from = null, covers_to = null
+where series_id = '6cd84f4a-d9bc-4341-a40d-b41d1d29219d' and edition = 'special'
+  and source <> 'manual' and covers_from = number and covers_to = number;
+
+-- 6. Ask for a fresh health check on every series touched, so stale warnings clear.
 update public.series
 set health_requested_at = now()
 where id in ('b1709da6-1495-4c64-80bf-79033b76138d', 'c9b74e25-2249-4be5-8b93-0ad1973a7d84', 'a467b9ef-d87c-4e20-9dbf-2962ee59155e', '6c498af6-2f1d-4bfe-a1b4-34a8095199d3', 'ed296cc7-09cf-46fd-8bca-c3ab54458b69', '536efc05-e313-4da2-afb6-70fbe71d4d04', 'baedd092-e353-439a-985e-37e50ebc04bb', '8536cf83-01c2-4d34-9550-fb1cd040968e', 'eed76347-c917-44e1-a358-efda3186e8a8', '2f832efc-1af4-4095-bae7-2672d33755a5', 'abe4f9de-9857-476b-9c6a-d2fef6998f9a',
              'df5309c3-07f2-424d-aa4b-520aec8c0b2b', '8fa22e4e-f2a9-4895-a234-6e6a347bd90c', 'bd29fb32-c057-4d96-a557-74b97ae347d0', '9804890f-6804-4603-b11b-c96cb36aeb32',
              'fe154adf-ebb4-4f17-ba38-932b86f7e8cd', '78c46116-1da6-4d28-a0d7-cad0cde7c6ac',
-             '182ddf4d-97e8-41ba-8d18-663670ae6eea');
+             '182ddf4d-97e8-41ba-8d18-663670ae6eea', '3dc7745d-8890-4743-9e73-7b538dd3c60c',
+             '6cd84f4a-d9bc-4341-a40d-b41d1d29219d');

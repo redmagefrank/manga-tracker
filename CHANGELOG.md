@@ -15,7 +15,9 @@ version line (☰ menu) shows once that change has reached your phone.
   main Negima! books, and Pokémon Adventures: Black & White held the small "Pokémon Black and
   White" books from vol. 10 on. Those volumes are gone where nobody had marked them. Books that
   were right (another VIZ printing of X 9-11, for example) are kept as entered, so they are no
-  longer flagged. Everything anyone marked stays marked.
+  longer flagged. Everything anyone marked stays marked. Planetes Deluxe Edition Book 1 now has
+  its ISBN, and owning a Chobits 20th Anniversary Edition book no longer marks one single owned
+  (each holds two of the eight volumes, and no listing yet says which).
 
 - A collected line numbered its own way, such as Ranma ½'s 2-in-1s (they follow the 38 Japanese
   volumes; VIZ's singles stop at 36), now says so on the series page and shows as a set of its
