@@ -143,6 +143,7 @@ select pg_temp.expect('You Were Experienced, I Was Not: Our Dating Story', 1, '9
 select pg_temp.expect('You Were Experienced, I Was Not: Our Dating Story', 9, '9781804914755');
 
 select pg_temp.expect('Perfect World', 1, '9781632368119');
+select pg_temp.expect('Perfect World', 12, '9781646514045');
 select pg_temp.expect('Roses and Champagne', 1, '9798893738162');
 select pg_temp.expect('Death Note Short Stories', 1, '9781974730735');
 select pg_temp.expect_numbers('Death Note Short Stories', 'standard', '{1}');

@@ -166,6 +166,8 @@ begin
   s := pg_temp.series('The Slime Diaries: That Time I Got Reincarnated as a Slime');
   perform pg_temp.vol(s, 1, '9781642129687');
   perform pg_temp.vol(s, 5, '9781636992457');
+  -- Perfect World 12 under its ebook ISBN (the print one is entered by hand).
+  perform pg_temp.vol((select id from public.series where title_display = 'Perfect World'), 12, '9781684913114');
   s := pg_temp.series('The Drops of God');
   perform pg_temp.vol(s, 1, '9781646590001');
 end $$;

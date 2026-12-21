@@ -14,7 +14,8 @@ version line (☰ menu) shows once that change has reached your phone.
   Kodansha's 44 digital volumes of The Drops of God (Vertical's printed books are a separate
   edition), and Kodansha's digital-only volumes of ALIVE (9-21), Nodame Cantabile (17-25),
   Princess Resurrection (8-20), Suzuka (16-18) and Yozakura Quartet (6-34). Negima! Omnibus 10-12, which came out only as
-  ebooks, no longer show as missing in Needs attention. Nothing anyone marked was removed.
+  ebooks, no longer show as missing in Needs attention. Perfect World 2-12 now use the printed
+  books' ISBNs and sharper print covers (same art). Nothing anyone marked was removed.
 
 ## December 19, 2026
 

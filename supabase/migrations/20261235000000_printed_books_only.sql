@@ -9,7 +9,7 @@
 --    16-18 and Yozakura Quartet 6-26 (Kodansha's digital-only continuations of Del Rey's print
 --    runs), DAYS 1-22, Fairy Tail: City Hero 1-4, The Slime Diaries 1-4 and The Drops of God
 --    1-44 (Kodansha's ComiXology release; Vertical's printed books are a different edition).
---    Perfect World 2-9 carry such ISBNs too, but they are marked, so they stay for now.
+--    Perfect World 2-9 carry such ISBNs too; they get their print ISBNs in step 5.
 delete from public.volumes v
 where v.isbn ~ '^978(168233|164212|164659)'
   and v.source <> 'manual'
@@ -51,3 +51,23 @@ update public.series s
 set volumes_synced_at = null
 where s.anilist_id in (32060, 30219, 30419, 30424, 30430, 33964)
   and s.volumes_synced_at is not null;
+
+-- 5. Perfect World 2-12 (marked owned) carried the ebook ISBNs. Kodansha printed the same
+--    volumes, with the same cover art, in 2020-22 under these ISBNs (Open Library; Penguin
+--    Random House has each cover). Entered as by hand, so the sweep keeps them; the cover is
+--    fetched again from the print ISBN. Marks are untouched (they are on the volume row).
+with books(number, isbn) as (
+  values
+    (2, '9781632369949'), (3, '9781632369956'), (4, '9781646510580'), (5, '9781646510597'),
+    (6, '9781646511068'), (7, '9781646511075'), (8, '9781646511082'), (9, '9781646511099'),
+    (10, '9781646511334'), (11, '9781646512980'), (12, '9781646514045')
+)
+update public.volumes v
+set isbn = b.isbn, source = 'manual', cover_url = null, cover_path = null, cover_checked_at = null,
+    cover_link = null
+from books b, public.series s
+where s.id = v.series_id
+  and (s.anilist_id = 93433 or s.title_display = 'Perfect World')
+  and v.edition = 'standard'
+  and v.number = b.number
+  and v.isbn is distinct from b.isbn;
