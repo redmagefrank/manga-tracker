@@ -822,10 +822,15 @@ export async function fillCollectedBooks(
     .eq('series_id', seriesId);
   if (error || !data) return 0;
   const rows = data as (ShelfRow & { id: string; source: string })[];
-  // Collected books that came out only as ebooks aren't searched for.
-  const { data: own } = await db.from('series').select('digital_only_books').eq('id', seriesId);
-  const digitalOnly = ((own ?? []) as { digital_only_books?: string[] | null }[])[0]?.digital_only_books ?? [];
-  const gaps = lineGaps(rows, new Date().toISOString().slice(0, 10), digitalOnly);
+  // Collected books that came out only as ebooks, or past the end of a line, aren't searched for.
+  const { data: own } = await db.from('series').select('digital_only_books, line_ends').eq('id', seriesId);
+  const ownRow = ((own ?? []) as { digital_only_books?: string[] | null; line_ends?: string[] | null }[])[0];
+  const gaps = lineGaps(
+    rows,
+    new Date().toISOString().slice(0, 10),
+    ownRow?.digital_only_books ?? [],
+    ownRow?.line_ends ?? [],
+  );
   if (!gaps.length) return 0;
   const name = searchNames(names)[0];
   if (!name) return 0;

@@ -178,6 +178,12 @@ end $$;
 select pg_temp.expect_numbers('Yozakura Quartet', 'standard', '{5}');
 select pg_temp.expect_numbers('ALIVE: The Final Evolution', 'standard', '{8}');
 select pg_temp.expect_numbers('The Drops of God', 'standard', '{}');
+do $$ begin
+  if not exists (select 1 from public.series where title_display = 'Fairy Tail'
+                 and line_ends = array['omnibus:3', 'named:Master''s Edition:5']) then
+    insert into failures values ('Fairy Tail', 'omnibus and Master''s Edition lines not marked as ended');
+  end if;
+end $$;
 select pg_temp.expect('Tail of the Moon: The Other Hanzo(u)', 1, '9781421530536');
 select pg_temp.expect_numbers('Fairy Tail', 'standard', '{1}');
 select pg_temp.expect('Higurashi WHEN THEY CRY: Abducted by Demons Arc', 1, '9780759529830');
