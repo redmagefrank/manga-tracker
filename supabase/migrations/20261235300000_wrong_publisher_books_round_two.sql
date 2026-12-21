@@ -152,7 +152,9 @@ where v.series_id = k.series_id and v.edition = 'standard' and v.number = k.numb
 -- 5. Collected books from the PR 44 leftovers.
 --    Planetes Deluxe Edition Book 1 had no ISBN (Dark Horse's listing on ANN gives it).
 insert into public.volumes as v (series_id, edition, number, isbn, source)
-values ('3dc7745d-8890-4743-9e73-7b538dd3c60c', 'deluxe', 1, '9781506750149', 'manual')
+select s.id, 'deluxe', 1, '9781506750149', 'manual'
+from public.series s
+where s.id = '3dc7745d-8890-4743-9e73-7b538dd3c60c'
 on conflict (series_id, number, edition) do update
 set isbn = excluded.isbn, source = 'manual', cover_url = null, cover_path = null, cover_link = null,
     cover_checked_at = null, release_date = null
