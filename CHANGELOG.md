@@ -3,6 +3,18 @@
 What changed in Manga Tracker, newest first. The label in quotes is what the app's
 version line (☰ menu) shows once that change has reached your phone.
 
+## December 21, 2026
+
+- Manga Tracker now lists printed books only: volumes and series that came out in English only
+  as ebooks are left out everywhere. Ebook ISBNs (Kodansha's digital imprint) are never taken
+  from any catalogue, Wikipedia notes saying a list's dates and ISBNs are the digital release's
+  are read, articles saying an English edition went digital-only end the printed list there,
+  and digital-only publishers no longer count toward MangaUpdates' English volume count.
+  Removed: DAYS and Fairy Tail: City Hero (never printed in English), and Kodansha's
+  digital-only volumes of ALIVE (9-21), Nodame Cantabile (17-25), Princess Resurrection (8-20),
+  Suzuka (16-18) and Yozakura Quartet (6-34). Negima! Omnibus 10-12, which came out only as
+  ebooks, no longer show as missing in Needs attention. Nothing anyone marked was removed.
+
 ## December 19, 2026
 
 - 76 more collected books now say which volumes they hold, checked by hand book by book:

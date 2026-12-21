@@ -502,16 +502,19 @@ export function openLibraryListings(docs: OpenLibraryDoc[]): BookListing[] {
   for (const d of all) {
     if (!d.title) continue;
     const isbns = (d.isbn ?? []).filter((i) => i.length === 13);
+    // An ebook's record (every ISBN an ebook's, see isDigitalIsbn): no shelf copy, so no listing.
+    if (isbns.length && isbns.every((i) => isDigitalIsbn(i))) continue;
     out.push({
       title: d.title,
       subtitle: d.subtitle,
       language: d.language?.includes('eng') ? 'en' : d.language?.length ? d.language[0] : null,
       publishedDate: openLibraryDate(d.publish_date),
       // The publisher's own edition before a library rebind of it.
+      // Never an ebook's ISBN, which Open Library may file beside the print one.
       isbn13:
-        isbns.find((i) => ENGLISH_ISBN.test(i) && !isRebindIsbn(i)) ??
-        isbns.find((i) => ENGLISH_ISBN.test(i)) ??
-        isbns[0] ??
+        isbns.find((i) => ENGLISH_ISBN.test(i) && !isRebindIsbn(i) && !isDigitalIsbn(i)) ??
+        isbns.find((i) => ENGLISH_ISBN.test(i) && !isDigitalIsbn(i)) ??
+        isbns.find((i) => !isDigitalIsbn(i)) ??
         null,
       // Open Library merges editions in several languages; its cover is only safe for English-only records.
       thumbnail:
@@ -664,10 +667,12 @@ export function shelfIsbn(main: string | undefined, note: string | undefined): s
     .split(/<br\s*\/?>|\n/i)
     .filter((l) => isbn13(l));
   const printed = segments.find((l) => /\b(?:print|physical|paperback|hardcover|omnibus)\b/i.test(l));
-  if (printed) return isbn13(printed);
+  if (printed && !isDigitalIsbn(isbn13(printed))) return isbn13(printed);
   // Only a digital ISBN ("978-1-64212-515-3 (digital)"): there is no printed book.
   if (segments.length && segments.every((l) => DIGITAL_ONLY.test(l))) return null;
-  return isbn13(main);
+  // An ebook's ISBN with no note (Perfect World lists Kodansha's digital ones): no print ISBN known.
+  const isbn = isbn13(main);
+  return isDigitalIsbn(isbn) ? null : isbn;
 }
 
 const PART_OF = /\b(?:part of|included in|collected in|contained in)\b[^)]*\b(?:omnibus|vol(?:ume)?\.?|book|edition)/i;
@@ -677,6 +682,37 @@ const NOT_RELEASED = /^\s*(?:[-—–]|n\/?a|tba|tbd|none|unreleased)?\s*$/i;
 /** Digital-only stores and wording (not the print publisher Digital Manga). The app lists printed English books only. */
 export const DIGITAL_ONLY =
   /\b(?:digital(?:ly)?(?!\s+manga)|comixology|kindle|e-?books?|webtoons?|k manga|manga plus|mangaplus|inkypen|book ?walker|azuki|izneo|mangamo|online)\b/i;
+
+/**
+ * ISBN blocks that only ever hold ebooks: Kodansha USA's digital imprint (978-1-68233,
+ * 978-1-64212, 978-1-64659), used for its digital-only runs (DAYS, Yozakura Quartet 6-26,
+ * Beck 13-34, Initial D 48) and for the digital release of books printed later under other
+ * ISBNs (Perfect World). Penguin Random House, which carries every Kodansha print book, has
+ * only its "Cover Coming Soon" stand-in for each of them. The app lists printed books only, so
+ * such an ISBN is never saved.
+ */
+const DIGITAL_ISBN = /^978(?:168233|164212|164659)/;
+
+/** Whether an ISBN belongs to an ebook (see DIGITAL_ISBN). */
+export function isDigitalIsbn(isbn: string | null | undefined): boolean {
+  return Boolean(isbn && DIGITAL_ISBN.test(isbn.replace(/[^\dX]/gi, '')));
+}
+
+/** English publishers that only sell digital books (their entries often have no notes). */
+export const DIGITAL_PUBLISHERS =
+  /\b(?:renta|coolmic|comikey|lezhin|tapas|tappytoon|pocket comics|inkr|futekiya|emaqi|toomics|manta|manga up|mangamo|azuki|j-novel|cmoa|manga\.club|honto|ebookjapan|kodansha us(?:a)? digital|line manga|piccoma|mangaplaza|medibang|sb creative|digital manga guild|dmg)\b/i;
+
+/**
+ * Whether one of a series' MangaUpdates publisher entries is a printed edition: its notes
+ * don't say digital only ("Digital", "Webtoon Version") and the publisher doesn't only sell
+ * ebooks. Notes that name print ("Print & Digital") count as printed; no notes at all count
+ * too (most print entries just say "27 Vols - Complete").
+ */
+export function printedPublisher(p: { publisher_name?: string; notes?: string }): boolean {
+  const text = `${p.publisher_name ?? ''} ${p.notes ?? ''}`;
+  if (/\bprint/i.test(text)) return true;
+  return !DIGITAL_ONLY.test(text) && !DIGITAL_PUBLISHERS.test(p.publisher_name ?? '');
+}
 
 /**
  * An English release that was digital only: every release line names a digital store
@@ -710,11 +746,40 @@ function markDigitalReleaseRefs(wikitext: string): string {
     .join('\n');
 }
 
+const NOTE = /\{\{\s*(?:efn|refn)\s*\|([^{}]*)\}\}/gi;
+const noteName = (body: string) =>
+  body
+    .match(/\bname\s*=\s*"?([^|"}]+)"?/i)?.[1]
+    ?.trim()
+    .toLowerCase();
+const noteText = (body: string) => body.replace(/\bname\s*=\s*"?[^|"}]+"?\s*\|?/i, '');
+
+/**
+ * Names of the article's notes ({{efn}}) that say a volume's English date and ISBN are the
+ * digital release's ("English release dates and ISBN numbers represent the digital release",
+ * Perfect World, which was printed later under other ISBNs). Later volumes cite such a note by
+ * name alone ({{efn|name=digital}}).
+ */
+function digitalNoteNames(wikitext: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of wikitext.matchAll(NOTE)) {
+    const name = noteName(m[1]);
+    if (name && DIGITAL_ONLY.test(noteText(m[1]))) out.add(name);
+  }
+  return out;
+}
+
+/** Whether a volume's entry cites a note saying its date and ISBN are the digital release's. */
+function citesDigitalNote(entry: string, names: Set<string>): boolean {
+  return [...entry.matchAll(NOTE)].some((m) => names.has(noteName(m[1]) ?? '') || DIGITAL_ONLY.test(noteText(m[1])));
+}
+
 /**
  * Reads every {{Graphic novel list}} in an article and groups the English volumes by
  * the section they sit in. Volumes with no English release date or ISBN are left out.
  */
 export function wikiSections(wikitext: string): WikiSection[] {
+  const digitalNotes = digitalNoteNames(wikitext);
   const text = stripRefs(markDigitalReleaseRefs(wikitext));
   const headings: { at: number; level: number; title: string }[] = [];
   for (const m of text.matchAll(/^(={2,6})\s*(.+?)\s*\1\s*$/gm))
@@ -726,15 +791,18 @@ export function wikiSections(wikitext: string): WikiSection[] {
     const params = templateParams(text.slice(m.index! + 2, end - 2));
     const number = Number((params.volumenumber ?? '').replace(/\{\{[^}]*\}\}|<[^>]+>/g, '').match(/\d+/)?.[0]);
     if (!Number.isFinite(number) || number <= 0) continue;
-    const rel = params.licensedreldate ?? '';
-    const isbn = shelfIsbn(params.licensedisbn, params.licensedisbn_note);
+    // A date and ISBN that a note says are the digital release's: the volume was printed (or
+    // its date would say digital only), but on a date and under an ISBN the list doesn't give.
+    const digitalListing = citesDigitalNote(text.slice(m.index!, end), digitalNotes);
+    const rel = digitalListing ? '' : (params.licensedreldate ?? '');
+    const isbn = digitalListing ? null : shelfIsbn(params.licensedisbn, params.licensedisbn_note);
     const relText = rel
       .replace(/\{\{\s*(?:start date|dts|date)[^}]*\}\}/gi, 'DATE')
       .replace(/<[^>]+>|\{\{[^}]*\}\}/g, '');
     // A volume printed inside the previous one's English book ("N/A (Part of omnibus volume
     // 1)", Karneval's 2-in-1s): it shares that book's ISBN and date, which marks the omnibus.
     const partOf = !isbn && PART_OF.test(relText);
-    if (NOT_RELEASED.test(relText) && !isbn && !partOf) continue;
+    if (NOT_RELEASED.test(relText) && !isbn && !partOf && !digitalListing) continue;
     // Section path: the nearest heading of each level above this template.
     const above = headings.filter((h) => h.at < m.index!);
     const path: string[] = [];
@@ -752,8 +820,11 @@ export function wikiSections(wikitext: string): WikiSection[] {
       sec = { heading: path[path.length - 1] ?? '', path, volumes: [], digital: [] };
       sections.set(headAt, sec);
     }
-    // Only sold as an ebook: remembered, so a store's ebook listing doesn't bring it back.
-    if (digitalOnlyRelease(rel, isbn)) {
+    // Only sold as an ebook: remembered, so a store's ebook listing doesn't bring it back. That
+    // includes a volume whose only ISBN is an ebook's (see isDigitalIsbn): the list would give
+    // the print one if there were one (Yozakura Quartet 6-26, ALIVE 9-21).
+    const ebookIsbn = !isbn && !digitalListing && isDigitalIsbn(isbn13(params.licensedisbn));
+    if (digitalOnlyRelease(rel, isbn) || ebookIsbn) {
       if (!sec.digital.includes(number)) sec.digital.push(number);
       continue;
     }
@@ -808,8 +879,26 @@ function wikiChosen(
   if (!chosen.length) chosen = sections.filter((s) => !s.path.some(isWorkTitle));
   const byNumber = new Map<number, ParsedVolume>();
   for (const s of chosen) for (const v of s.volumes) if (!byNumber.has(v.number)) byNumber.set(v.number, v);
-  const digital = [...new Set(chosen.flatMap((s) => s.digital))].filter((n) => !byNumber.has(n)).sort((a, b) => a - b);
+  const ebooks = [...new Set(chosen.flatMap((s) => s.digital))].sort((a, b) => a - b);
+  const digital = ebooks.filter((n) => !byNumber.has(n));
+  // The article says the English edition went digital-only ("Kodansha USA publishes the manga in
+  // a digital-only format", DAYS; "revived ... as a digital-only series", Yozakura Quartet): every
+  // volume from the first digital one on is digital too, whatever ISBN the list gives it.
+  if (!namedOnly && ebooks.length && DIGITAL_ONLY_LEAD.test(articleLead(wikitext))) {
+    for (const n of [...byNumber.keys()].filter((n) => n >= ebooks[0])) {
+      byNumber.delete(n);
+      digital.push(n);
+    }
+    digital.sort((a, b) => a - b);
+  }
   return { volumes: [...byNumber.values()].sort((a, b) => a.number - b.number), digital };
+}
+
+const DIGITAL_ONLY_LEAD = /\bdigital[- ]only\b/i;
+
+/** An article's opening text, before its first section heading, without footnotes. */
+function articleLead(wikitext: string): string {
+  return stripRefs(wikitext.split(/^==[^=]/m)[0] ?? '');
 }
 
 /** The series name a "List of … chapters" article is about, for matching it to a series. */
@@ -1428,7 +1517,17 @@ export type LineGap = {
  * Immortal Deluxe 6 holds vols. 16-19, so the line isn't regular, but book 5 can still be
  * missing). One-off printings (special, all-in-one) aren't numbered runs and aren't checked.
  */
-export function lineGaps(rows: ShelfRow[], today: string): LineGap[] {
+export function lineGaps(
+  rows: ShelfRow[],
+  today: string,
+  /** Collected books that came out in English only as ebooks ("omnibus:10", series.digital_only_books). */
+  digitalOnly: readonly string[] = [],
+): LineGap[] {
+  const skip = new Set(digitalOnly);
+  return allLineGaps(rows, today).filter((g) => !skip.has(`${g.edition}:${g.number}`));
+}
+
+function allLineGaps(rows: ShelfRow[], today: string): LineGap[] {
   const out: LineGap[] = [];
   const editions = new Set(
     rows.map((r) => r.edition).filter((e) => e !== 'standard' && e !== 'special' && e !== 'allinone'),

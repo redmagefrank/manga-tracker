@@ -986,7 +986,9 @@ test('volumes printed two to a book (print ISBN in a note) become 2-in-1s', asyn
     shelfIsbn('978-1-64212-515-3', '(digital)<br />{{ISBNT|978-1-63858-571-8}} (physical)'),
     '9781638585718',
   );
-  assert.equal(shelfIsbn('978-1-64212-515-3', undefined), '9781642125153');
+  // Kodansha's digital-imprint ISBN alone: an ebook, so no print ISBN is known.
+  assert.equal(shelfIsbn('978-1-64212-515-3', undefined), null);
+  assert.equal(shelfIsbn('978-1-63858-571-8', undefined), '9781638585718');
   const { volumes, omnibuses } = wikiEditions(text, ['Tokyo Revengers']);
   assert.equal(volumes.length, 0);
   assert.deepEqual(

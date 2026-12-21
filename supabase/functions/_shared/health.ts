@@ -28,10 +28,12 @@ export type HealthInput = {
   /** English volumes MangaUpdates lists, when it gives a count. */
   englishVolumes?: number | null;
   today: string;
+  /** Collected books that came out in English only as ebooks ("omnibus:10"): never missing. */
+  digitalOnly?: readonly string[] | null;
 };
 
 /** What's wrong with a series' list, or [] when it looks fine. */
-export function healthProblems({ volumes, englishVolumes, today }: HealthInput): string[] {
+export function healthProblems({ volumes, englishVolumes, today, digitalOnly }: HealthInput): string[] {
   const out: string[] = [];
   const books = volumes.filter((v) => v.isbn || v.source === 'manual');
   if (!books.length) {
@@ -73,7 +75,7 @@ export function healthProblems({ volumes, englishVolumes, today }: HealthInput):
   // (omnibus, Deluxe, Collector's, named lines; see lineGaps). In a regular N-in-1 line (One
   // Piece's 3-in-1s) the last, still partial book isn't counted: it may not be printed yet.
   const missingBooks = new Map<string, number[]>();
-  for (const g of lineGaps(shelf(volumes), today).filter((g) => !g.hasIsbn && fullBook(g)))
+  for (const g of lineGaps(shelf(volumes), today, digitalOnly ?? []).filter((g) => !g.hasIsbn && fullBook(g)))
     missingBooks.set(g.edition, [...(missingBooks.get(g.edition) ?? []), g.number]);
   for (const [edition, numbers] of missingBooks) {
     const name = edition === 'omnibus' ? 'omnibus' : lineSearchName(edition);
@@ -169,7 +171,7 @@ export type Completeness = {
  * highest found and every known collected book should have a book (ISBN) and a cover.
  * Missing books a collected line should have (see lineGaps) count as expected but not found.
  */
-export function completeness(volumes: HealthVolume[], today: string): Completeness {
+export function completeness(volumes: HealthVolume[], today: string, digitalOnly: readonly string[] = []): Completeness {
   const isBook = (v: HealthVolume) => Boolean(v.isbn) || v.source === 'manual';
   const released = (v: HealthVolume) => !v.release_date || v.release_date <= today;
   const standard = volumes.filter((v) => v.edition === 'standard');
@@ -180,7 +182,7 @@ export function completeness(volumes: HealthVolume[], today: string): Completene
     ...standard.filter((v) => v.number <= highest && released(v) && (isBook(v) || !inCollected(v.number))),
     ...volumes.filter((v) => v.edition !== 'standard' && released(v)),
   ];
-  const missingOmnibus = lineGaps(shelf(volumes), today).filter((g) => !g.hasRow && fullBook(g)).length;
+  const missingOmnibus = lineGaps(shelf(volumes), today, digitalOnly).filter((g) => !g.hasRow && fullBook(g)).length;
   const expected = wanted.length + missingOmnibus;
   if (!expected) return { score: 0, expected: 0, books: 0, covers: 0 };
   const books = wanted.filter(isBook).length;

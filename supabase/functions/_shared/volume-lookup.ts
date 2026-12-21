@@ -11,6 +11,7 @@ import { exactContents } from './exact-contents.ts';
 import { mangaUpdatesInfo } from './mangaupdates.ts';
 import { wikipediaVolumes } from './wikipedia.ts';
 import {
+  isDigitalIsbn,
   mergeOmnibuses,
   ownNames,
   OPEN_LIBRARY_FIELDS,
@@ -121,13 +122,16 @@ async function fetchListings(
       if (!v?.title) continue;
       // An ebook edition has its own ISBN, which no shelf copy carries (and cover sites rarely have).
       if (it.saleInfo?.isEbook) continue;
+      const isbn13 = v.industryIdentifiers?.find((i) => i.type === 'ISBN_13')?.identifier ?? null;
+      // Google doesn't always mark an ebook as one; its ISBN does (see isDigitalIsbn).
+      if (isDigitalIsbn(isbn13)) continue;
       out.push({
         title: v.title,
         subtitle: v.subtitle,
         language: v.language,
         publisher: v.publisher,
         publishedDate: v.publishedDate,
-        isbn13: v.industryIdentifiers?.find((i) => i.type === 'ISBN_13')?.identifier ?? null,
+        isbn13,
         thumbnail:
           (v.imageLinks?.thumbnail ?? v.imageLinks?.smallThumbnail ?? null)?.replace(/^http:/, 'https:') ?? null,
       });
@@ -267,7 +271,7 @@ async function fetchOpenLibrary(
  * series' next open in the app and by the hourly job (oldest first), so a fix reaches every
  * series without opening each one.
  */
-export const LIST_RULES_UPDATED_AT = Date.parse('2026-12-17T19:00:00Z');
+export const LIST_RULES_UPDATED_AT = Date.parse('2026-12-21T01:00:00Z');
 
 export type EnglishEditions = {
   volumes: ParsedVolume[];
@@ -474,6 +478,8 @@ async function saveEdition(
   fillOnly = false,
 ): Promise<{ added: number; updated: number }> {
   if (!found.length) return { added: 0, updated: 0 };
+  // Printed books only: an ebook's ISBN (and the cover that came with it) is never saved.
+  found = found.map((v) => (isDigitalIsbn(v.isbn) ? { ...v, isbn: null, coverUrl: null } : v));
   const columns =
     edition !== 'standard'
       ? 'id, number, source, release_date, isbn, cover_url, covers_from, covers_to'
@@ -596,6 +602,41 @@ async function dropDigitalSingles(db: Db, seriesId: string, numbers: number[]) {
   const keep = new Set(((marked ?? []) as { volume_id: string }[]).map((r) => r.volume_id));
   const drop = ids.filter((id) => !keep.has(id));
   if (drop.length) await db.from('volumes').delete().in('id', drop);
+}
+
+/**
+ * Books saved under an ebook's ISBN (see isDigitalIsbn) before such ISBNs were left out. Past
+ * the last printed book of its line, the row goes (a digital-only run, Yozakura Quartet 6-26).
+ * Below it, the volume was most likely printed under another ISBN: only the ebook's ISBN and
+ * cover are cleared, so the volume is looked up again. Rows entered by hand stay, and so do
+ * rows a reader marked, whose mark would go with them: those are left for a person to decide.
+ */
+async function dropDigitalIsbns(db: Db, seriesId: string) {
+  const { data } = await db.from('volumes').select('id, number, edition, isbn, source').eq('series_id', seriesId);
+  const rows = (data ?? []) as { id: string; number: number; edition: string; isbn: string | null; source: string }[];
+  const digital = rows.filter((r) => r.source !== 'manual' && isDigitalIsbn(r.isbn));
+  if (!digital.length) return;
+  const { data: marked } = await db
+    .from('user_volumes')
+    .select('volume_id')
+    .in('volume_id', digital.map((r) => r.id));
+  const keep = new Set(((marked ?? []) as { volume_id: string }[]).map((r) => r.volume_id));
+  const lastPrinted = (edition: string) =>
+    Math.max(
+      0,
+      ...rows
+        .filter((r) => r.edition === edition && (r.source === 'manual' || (r.isbn && !isDigitalIsbn(r.isbn))))
+        .map((r) => r.number),
+    );
+  const todo = digital.filter((r) => !keep.has(r.id));
+  const drop = todo.filter((r) => r.number > lastPrinted(r.edition)).map((r) => r.id);
+  const clear = todo.filter((r) => r.number < lastPrinted(r.edition)).map((r) => r.id);
+  if (drop.length) await db.from('volumes').delete().in('id', drop);
+  if (clear.length)
+    await db
+      .from('volumes')
+      .update({ isbn: null, cover_url: null, cover_path: null, cover_checked_at: null, source: 'inferred' })
+      .in('id', clear);
 }
 
 async function dropStrayIsbns(db: Db, seriesId: string) {
@@ -781,7 +822,10 @@ export async function fillCollectedBooks(
     .eq('series_id', seriesId);
   if (error || !data) return 0;
   const rows = data as (ShelfRow & { id: string; source: string })[];
-  const gaps = lineGaps(rows, new Date().toISOString().slice(0, 10));
+  // Collected books that came out only as ebooks aren't searched for.
+  const { data: own } = await db.from('series').select('digital_only_books').eq('id', seriesId);
+  const digitalOnly = ((own ?? []) as { digital_only_books?: string[] | null }[])[0]?.digital_only_books ?? [];
+  const gaps = lineGaps(rows, new Date().toISOString().slice(0, 10), digitalOnly);
   if (!gaps.length) return 0;
   const name = searchNames(names)[0];
   if (!name) return 0;
@@ -929,7 +973,9 @@ export async function syncEnglishVolumes(
     mu.englishVolumes > highest &&
     !series.publisher_en
   )
-    for (let n = highest + 1; n <= Math.min(mu.englishVolumes, highest + 60); n++)
+    for (let n = highest + 1; n <= Math.min(mu.englishVolumes, highest + 60); n++) {
+      // Not one Wikipedia says came out in English only as an ebook.
+      if (digital?.includes(n)) continue;
       volumes.push({
         number: n,
         releaseDate: null,
@@ -938,6 +984,7 @@ export async function syncEnglishVolumes(
         coverUrl: null,
         inferred: true,
       });
+    }
   const fillOnly = Boolean(wikipediaFailed);
   const a = await saveEdition(db, series.id, 'standard', volumes, fillOnly);
   // Wikipedia's list ends here: numbers past it with no book (digital-only volumes, like
@@ -955,6 +1002,8 @@ export async function syncEnglishVolumes(
   // (Initial D 34-48, one with the ebook's ISBN): removed, unless entered by hand or marked by
   // a reader, whose mark would go with it.
   if (digital?.length && !wikipediaFailed) await dropDigitalSingles(db, series.id, digital);
+  // Books saved earlier under an ebook's ISBN, from any source (see dropDigitalIsbns).
+  await dropDigitalIsbns(db, series.id);
   let b = { added: 0, updated: 0 };
   let omnibusError: Error | null = null;
   try {

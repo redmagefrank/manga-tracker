@@ -658,6 +658,12 @@ async function healthVolumes(db: Client, seriesId: string) {
   return (data ?? []) as HealthVolume[];
 }
 
+/** Collected books the series has only as ebooks (series.digital_only_books): never missing. */
+async function digitalOnlyBooks(db: Client, seriesId: string): Promise<string[]> {
+  const { data } = await db.from('series').select('digital_only_books').eq('id', seriesId).maybeSingle();
+  return (data as { digital_only_books?: string[] | null } | null)?.digital_only_books ?? [];
+}
+
 /**
  * After a series was looked up again: works out what still looks wrong and how complete it is,
  * and saves that for Needs attention, counting checks in a row that found something wrong.
@@ -670,12 +676,14 @@ async function saveHealth(
   swept = true,
 ): Promise<string[]> {
   const volumes = await healthVolumes(db, s.id);
+  const digitalOnly = await digitalOnlyBooks(db, s.id);
   const problems = healthProblems({
     volumes,
     englishVolumes: typeof mangaUpdates === 'number' ? mangaUpdates : null,
     today: today(),
+    digitalOnly,
   });
-  const score = completeness(volumes, today()).score;
+  const score = completeness(volumes, today(), digitalOnly).score;
   const patch: Record<string, unknown> = {
     health_problems: problems,
     health_checked_at: new Date().toISOString(),
@@ -731,7 +739,11 @@ async function health(db: Client, dry: boolean, summary: Summary) {
   for (const s of picked) {
     try {
       if (dry) {
-        report[s.title_display] = healthProblems({ volumes: await healthVolumes(db, s.id), today: today() });
+        report[s.title_display] = healthProblems({
+          volumes: await healthVolumes(db, s.id),
+          today: today(),
+          digitalOnly: await digitalOnlyBooks(db, s.id),
+        });
         continue;
       }
       // Look the series up again (the retry), with MangaUpdates for its English volume count,

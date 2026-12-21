@@ -873,3 +873,86 @@ test('reported: a series AniList splits into an entry per book shows as one resu
   assert.equal(mainAniListId(87306), 86649);
   assert.equal(mainAniListId(30598), 30598);
 });
+
+// Digital only (Dec 21): the app tracks printed books only. Kodansha's digital imprint ISBNs
+// (DAYS, Yozakura Quartet 6-26, Nodame Cantabile 17-25) are never taken from any source, a
+// Wikipedia note saying a list's ISBNs are the digital release's (Perfect World) keeps the
+// volume but not that ISBN, digital-only publishers don't count on MangaUpdates, and a collected
+// book that only came out as an ebook (Negima! Omnibus 10-12) is never reported missing.
+test('reported: digital-only books are never listed or warned about (Dec 2026)', async () => {
+  const { isDigitalIsbn, openLibraryListings, wikiEditions, printedPublisher, lineGaps } = await import(
+    '../supabase/functions/_shared/volume-parse.ts'
+  );
+  const { englishVolumes } = await import('../supabase/functions/_shared/mangaupdates.ts');
+  const { healthProblems } = await import('../supabase/functions/_shared/health.ts');
+
+  for (const isbn of ['9781682336847', '978-1-64212-008-0', '9781646590001']) assert.equal(isDigitalIsbn(isbn), true);
+  for (const isbn of ['9781646516544', '9781632364999', '9798888778470', null]) assert.equal(isDigitalIsbn(isbn), false);
+
+  // Open Library: an ebook-only record is dropped; a record with both keeps the print ISBN.
+  const listings = openLibraryListings([
+    { title: 'Days 1', language: ['eng'], isbn: ['9781682336847'] },
+    { title: 'Blue Lock 1', language: ['eng'], isbn: ['9781646590018', '9781646516544'] },
+  ] as never);
+  assert.deepEqual(
+    listings.map((l) => [l.title, l.isbn13]),
+    [['Blue Lock 1', '9781646516544']],
+  );
+
+  // Perfect World: the note says the dates and ISBNs are the digital release's.
+  const row = (n: number, note: string, isbn: string) =>
+    `{{Graphic novel list\n|VolumeNumber = ${n}\n|LicensedRelDate = May 15, 2018<ref>{{cite web|url=https://kodansha.us/volume/perfect-world-${n}/}}</ref>${note}\n|LicensedISBN = ${isbn}\n}}\n`;
+  const text =
+    '==Volume list==\n' +
+    row(1, '{{efn|name=digital|English release dates and ISBN numbers represent the digital release}}', '978-1-64-212190-2') +
+    row(2, '{{efn|name=digital}}', '978-1-64-212238-1') +
+    row(3, '', '978-1-64651-111-1');
+  const { volumes, digital } = wikiEditions(text, ['Perfect World']);
+  assert.deepEqual(
+    volumes.map((v) => [v.number, v.isbn, v.releaseDate]),
+    [
+      [1, null, null],
+      [2, null, null],
+      [3, '9781646511111', '2018-05-15'],
+    ],
+  );
+  assert.deepEqual(digital, []);
+
+  // MangaUpdates: a digital-only publisher's count doesn't count, even with no "Digital" note.
+  assert.equal(printedPublisher({ publisher_name: 'Azuki', notes: '40 Volumes' }), false);
+  assert.equal(printedPublisher({ publisher_name: 'Yen Press', notes: 'Print & Digital' }), true);
+  assert.equal(
+    englishVolumes({
+      publishers: [
+        { publisher_name: 'Kodansha USA', type: 'English', notes: '12 Volumes' },
+        { publisher_name: 'Azuki', type: 'English', notes: '40 Volumes' },
+      ],
+    }),
+    12,
+  );
+
+  // Negima!: 3-in-1 omnibuses printed up to 9, 10-12 only as ebooks.
+  const vol = (edition: string, number: number, isbn: string | null, from?: number) => ({
+    number,
+    edition,
+    isbn,
+    source: 'imported',
+    release_date: '2015-01-01',
+    cover_path: 'x',
+    cover_checked_at: null,
+    covers_from: from ?? null,
+    covers_to: from ? from + 2 : null,
+  });
+  const volumes2 = [
+    ...Array.from({ length: 36 }, (_, i) => vol('standard', i + 1, `97816123${String(i).padStart(5, '0')}`)),
+    ...Array.from({ length: 9 }, (_, i) => vol('omnibus', i + 1, `97816124${String(i).padStart(5, '0')}`, i * 3 + 1)),
+  ];
+  assert.deepEqual(
+    lineGaps(volumes2, '2026-12-21').map((g) => g.number),
+    [10, 11, 12],
+  );
+  const digitalOnly = ['omnibus:10', 'omnibus:11', 'omnibus:12'];
+  assert.deepEqual(lineGaps(volumes2, '2026-12-21', digitalOnly), []);
+  assert.ok(healthProblems({ volumes: volumes2, today: '2026-12-21' }).some((p) => p.startsWith('Missing omnibus')));
+  assert.deepEqual(healthProblems({ volumes: volumes2, today: '2026-12-21', digitalOnly }), []);
+});

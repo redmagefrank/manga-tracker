@@ -44,7 +44,8 @@ export function coverCandidates(v: { cover_url: string | null; isbn: string | nu
   if (isbn) out.push(`https://images.penguinrandomhouse.com/cover/${isbn}`);
   if (isbn10) out.push(`https://m.media-amazon.com/images/P/${isbn10}.01._SCLZZZZZZZ_.jpg`);
   // Google Books last: the book listing's own thumbnail, then Google's picture by ISBN. Needed
-  // for ebook-only ISBNs (979-8…), which Amazon and Penguin Random House don't have.
+  // for 979-8 ISBNs, which have no ISBN-10 for Amazon, when Penguin Random House doesn't carry
+  // the book. (979-8 books are printed too: ebook ISBNs are never saved, see isDigitalIsbn.)
   if (v.cover_url && v.source !== 'manual' && v.cover_url.includes('books.google'))
     out.push(cleanGoogleCover(v.cover_url));
   if (isbn)

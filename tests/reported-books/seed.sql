@@ -152,4 +152,15 @@ begin
   perform pg_temp.vol(s, 1, '9781421586977', 'omnibus');
   s := pg_temp.series('Don''t Be Cruel : 2-In-1 Edition');
   perform pg_temp.vol(s, 1, '9781421586977', 'omnibus');
+  -- Digital only (Dec 21): Kodansha's digital-only runs saved under the ebooks' ISBNs.
+  s := pg_temp.series('DAYS');
+  perform pg_temp.vol(s, 1, '9781682336847');
+  perform pg_temp.vol(s, 23, '9781636990613');
+  s := pg_temp.series('Yozakura Quartet');
+  perform pg_temp.vol(s, 5, '9780345516343');
+  perform pg_temp.vol(s, 6, '9781682334690');
+  perform pg_temp.vol(s, 27, '9781636990491');
+  s := pg_temp.series('ALIVE: The Final Evolution');
+  perform pg_temp.vol(s, 8, '9780345500830');
+  perform pg_temp.vol(s, 9, '9781682334393');
 end $$;
