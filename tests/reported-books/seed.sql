@@ -170,4 +170,26 @@ begin
   perform pg_temp.vol((select id from public.series where title_display = 'Perfect World'), 12, '9781684913114');
   s := pg_temp.series('The Drops of God');
   perform pg_temp.vol(s, 1, '9781646590001');
+  -- Negima! (Dec 21): the second omnibus line the sweep added back after it was removed.
+  insert into public.series (id, title_display, title_english)
+  values ('cca39f05-ed15-41f8-a0a3-7fd283d51c84', 'Negima! Magister Negi Magi', 'Negima! Magister Negi Magi')
+  on conflict (id) do nothing;
+  s := 'cca39f05-ed15-41f8-a0a3-7fd283d51c84';
+  perform pg_temp.vol(s, 1, '9780307291103', 'omnibus', 'manual');
+  perform pg_temp.vol(s, 1, '9780307291103', 'named:Negima Magister Negi Magi Omnibus', 'imported');
+  perform pg_temp.vol(s, 3, null, 'named:Negima Magister Negi Magi Omnibus', 'inferred');
+  -- Classmates (Dec 21): Wikipedia's Japanese count saved Seven Seas' Vol. 5 and 6 as "omnibus
+  -- 1 and 2" and Vol. 7 as single 7 and 9; vol. 1 had Ten Count's ISBN.
+  insert into public.series (id, title_display, title_english)
+  values ('36cf3e59-2efe-466f-944d-0526cbc75e8f', 'Classmates', 'Classmates')
+  on conflict (id) do nothing;
+  s := '36cf3e59-2efe-466f-944d-0526cbc75e8f';
+  perform pg_temp.vol(s, 1, '9781421588025');
+  perform pg_temp.vol(s, 5, '9781648276545');
+  perform pg_temp.vol(s, 6, null, 'standard', 'inferred');
+  perform pg_temp.vol(s, 7, '9798893739732');
+  perform pg_temp.vol(s, 8, null, 'standard', 'inferred');
+  perform pg_temp.vol(s, 9, '9798893739732');
+  perform pg_temp.vol(s, 1, '9781648276545', 'omnibus');
+  perform pg_temp.vol(s, 2, '9781685793234', 'omnibus');
 end $$;

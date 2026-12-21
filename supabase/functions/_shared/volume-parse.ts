@@ -220,6 +220,26 @@ export function isbnPublisher(isbn: string): string {
 }
 
 /**
+ * An ISBN for volume `number` from another publisher than the nearest volumes on both sides of
+ * it, when those two agree (the same rule as the "different publisher" health check). A refill
+ * like that was another book with the same name: Vampire Hunter D's manga (Digital Manga,
+ * 978-1-56970) got Dark Horse's novels (978-1-59582) in its gaps. A run that moves to a new
+ * publisher prefix isn't affected, since the volumes on either side then differ.
+ */
+export function oddPublisherIsbn(
+  singles: readonly { number: number; isbn: string | null }[],
+  number: number,
+  isbn: string,
+): boolean {
+  const known = singles.filter((s) => s.isbn && s.number !== number);
+  const before = known.filter((s) => s.number < number).sort((a, b) => b.number - a.number)[0];
+  const after = known.filter((s) => s.number > number).sort((a, b) => a.number - b.number)[0];
+  if (!before || !after) return false;
+  const p = isbnPublisher(before.isbn!);
+  return isbnPublisher(after.isbn!) === p && isbnPublisher(isbn) !== p;
+}
+
+/**
  * Library-binding reprints (Turtleback, Paw Prints and the like): the same book rebound for
  * libraries under the rebinder's own ISBN, which cover sites rarely have a picture for.
  */
@@ -462,6 +482,10 @@ export type OpenLibraryDoc = {
   isbn?: string[];
   language?: string[];
   cover_i?: number;
+  publisher?: string[];
+  format?: string[];
+  /** On the work: its subjects, which tag the kind of book ("series:オーバーロード (light novel)"). */
+  subject?: string[];
   // The edition that best matches the search. Its subtitle often carries the volume
   // ("the Manga - Anthology, Vol. 2") when the work record has only the bare title.
   editions?: { docs?: OpenLibraryDoc[] };
@@ -469,8 +493,44 @@ export type OpenLibraryDoc = {
 
 /** Open Library search fields: the work, plus its best-matching edition (needs `key`). */
 export const OPEN_LIBRARY_FIELDS =
-  'key,title,subtitle,publish_date,isbn,language,cover_i,' +
-  'editions,editions.key,editions.title,editions.subtitle,editions.isbn,editions.language,editions.publish_date,editions.cover_i';
+  'key,title,subtitle,publish_date,isbn,language,cover_i,subject,' +
+  'editions,editions.key,editions.title,editions.subtitle,editions.isbn,editions.language,editions.publish_date,editions.cover_i,' +
+  'editions.publisher,editions.format';
+
+/**
+ * Imprints that print only light novels or audiobooks, never manga: Yen On and Yen Audio (Yen
+ * Press' novel and audio lines), Airship (Seven Seas' novels), J-Novel Club, and the audiobook
+ * houses. Overlord's manga row held Yen On hardcovers and Yen Audio books; Mushoku Tensei's
+ * held Airship's novels.
+ */
+const NOVEL_OR_AUDIO_PUBLISHER =
+  /^(?:yen on|yen audio|airship|j-novel club|j-novel heart|tantor(?: media| audio)?|recorded books|dreamscape(?: media)?|podium(?: audio| publishing)?|audible(?: studios)?|blackstone(?: audio| publishing)?|brilliance(?: audio| publishing)?|hachette audio|random house audio|penguin random house audio|listening library|macmillan audio|harperaudio|simon & schuster audio|oasis audio|graphic audio|graphicaudio)\b/i;
+/** A book's kind, as a catalogue tags it: a (light) novel or an audiobook. */
+const NOVEL_TAG = /\blight novels?\b|\((?:light )?novel\)|^novels?$/i;
+const AUDIO_FORMAT = /\baudio|\bmp3\b|\bcd\b|\bcassette\b/i;
+
+/**
+ * A light novel, prose novel or audiobook rather than manga, going by what the catalogue says
+ * about the book itself (not its title, which often reads the same: Yen Press calls both the
+ * Overlord manga and its novels "Overlord, Vol. 1"): its publisher is a novel or audio imprint,
+ * its format is audio, or Open Library's work is tagged as a novel series. Comic and manga tags
+ * win, since a work record sometimes merges both ("Comics & graphic novels" is not a novel).
+ */
+export function notMangaBook(book: {
+  publisher?: string | string[] | null;
+  format?: string[] | null;
+  subject?: string[] | null;
+  workTitle?: string | null;
+}): boolean {
+  const publishers = (Array.isArray(book.publisher) ? book.publisher : book.publisher ? [book.publisher] : []).map(
+    (p) => p.trim(),
+  );
+  if (publishers.length && publishers.every((p) => NOVEL_OR_AUDIO_PUBLISHER.test(p))) return true;
+  if (book.format?.length && book.format.every((f) => AUDIO_FORMAT.test(f))) return true;
+  const tags = [...(book.subject ?? []), book.workTitle ?? ''].filter(Boolean);
+  const manga = tags.some((t) => /\((?:manga|comic)\)|^series:.*\bmanga\b/i.test(t));
+  return !manga && tags.some((t) => NOVEL_TAG.test(t.trim()));
+}
 
 /** Open Library dates come as "2023-11-28", "Nov 28, 2023", "May 2004" or "2023". Keeps the earliest, preferring full dates. */
 export function openLibraryDate(dates: string[] | undefined): string | null {
@@ -496,6 +556,9 @@ export function openLibraryListings(docs: OpenLibraryDoc[]): BookListing[] {
   const out: BookListing[] = [];
   const all = docs.flatMap((d) => {
     const e = d.editions?.docs?.[0];
+    // A light novel or audiobook (the whole work, or the edition that answered the search).
+    if (notMangaBook({ subject: d.subject, workTitle: d.title })) return [];
+    if (e && notMangaBook({ publisher: e.publisher, format: e.format })) return [];
     const differs = e?.title && (e.title !== d.title || (e.subtitle ?? '') !== (d.subtitle ?? ''));
     return differs ? [d, e] : [d];
   });
@@ -950,6 +1013,25 @@ export function ownNames(mainTitles: (string | null | undefined)[], otherNames: 
 }
 
 const SUBTITLE_SEP = /\s*[:\u2013\u2014]\s*|\s+-\s+|\s*\(/;
+
+/**
+ * Other names that are the leading words of this series' own name, cut short before the end of
+ * the part before any subtitle ("Negima!?" for "Negima!? Neo: Magister Negi Magi", "Moriarty"
+ * for "Moriarty the Patriot"). Usually a nickname, but when another series in the catalogue
+ * goes by it, it is that series' name, and a search for it finds the parent's books (Neo's
+ * 3-38 were filled with Negima! volumes). The sync drops those (see withoutParentNames).
+ */
+export function shortenedNames(mainTitles: (string | null | undefined)[], otherNames: string[]): string[] {
+  const titles = mainTitles.filter((t): t is string => Boolean(t));
+  const mains = titles.map(nameKey);
+  const cores = titles.map((t) => nameKey(t.split(SUBTITLE_SEP)[0]));
+  return otherNames.filter((n) => {
+    const name = nameKey(n);
+    // One of its own main names ("Full Moon"), however another title starts.
+    if (!name || mains.includes(name)) return false;
+    return cores.some((c) => c.startsWith(`${name} `));
+  });
+}
 const LATIN_NAME = /^[\p{Script=Latin}\p{N}\p{P}\p{S}\s]+$/u;
 
 /**
@@ -1187,7 +1269,8 @@ function numberLine(line: CollectedEdition, list: ParsedOmnibus[]): ParsedOmnibu
     have.isbn ??= o.isbn;
     have.coverUrl ??= o.coverUrl;
     have.releaseDate ??= o.releaseDate;
-    if (have.coversFrom === null && o.coversFrom !== null) [have.coversFrom, have.coversTo] = [o.coversFrom, o.coversTo];
+    if (have.coversFrom === null && o.coversFrom !== null)
+      [have.coversFrom, have.coversTo] = [o.coversFrom, o.coversTo];
   }
   const highest = Math.max(0, ...out.keys());
   for (let n = 1; n < highest; n++) {
