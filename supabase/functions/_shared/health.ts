@@ -80,12 +80,13 @@ export function healthProblems({ volumes, englishVolumes, today, digitalOnly, li
   // (omnibus, Deluxe, Collector's, named lines; see lineGaps). In a regular N-in-1 line (One
   // Piece's 3-in-1s) the last, still partial book isn't counted: it may not be printed yet.
   const missingBooks = new Map<string, number[]>();
-  const shelfGaps = lineGaps(shelf(volumes), today, digitalOnly ?? [], lineEnds ?? []);
-  for (const g of shelfGaps.filter((g) => !g.hasIsbn && fullBook(g)))
+  for (const g of missingLineBooks(volumes, today, digitalOnly ?? [], lineEnds ?? []).filter((g) => !g.hasIsbn))
     missingBooks.set(g.edition, [...(missingBooks.get(g.edition) ?? []), g.number]);
   for (const [edition, numbers] of missingBooks) {
+    // Named by book, not by single: "Deluxe Edition 4–7" (Monster Musume's books 4–7 would hold
+    // vols. 10–21; "vol. 4–7" read as the singles inside Deluxe 2 and 3).
     const name = edition === 'omnibus' ? 'omnibus' : lineSearchName(edition);
-    out.push(`Missing ${name} books for ${volumeList(numbers.sort((a, b) => a - b))}`);
+    out.push(`Missing ${name} books for ${name} ${bookList(numbers.sort((a, b) => a - b))}`);
   }
   if (noRange.length) out.push(`Not known which volumes are inside the collected books, for ${volumeList(noRange)}`);
   // A single whose ISBN comes from another publisher than the volumes on both sides of it, when
@@ -123,6 +124,43 @@ export function healthProblems({ volumes, englishVolumes, today, digitalOnly, li
 export function immediateProblems(volumes: Pick<HealthVolume, 'isbn' | 'source'>[]): string[] {
   return volumes.length && !volumes.some((v) => v.isbn || v.source === 'manual') ? ['No English volumes found'] : [];
 }
+
+/** Days after its newest known book that a collected line counts as still coming out. */
+export const LINE_RUNNING_DAYS = 365;
+
+/**
+ * The books a collected line is missing (see lineGaps), less the ones it simply hasn't reached
+ * yet. A gap below the line's newest known book is always missing. A gap past it is missing
+ * only when that book came out over a year ago (or has no date), so the line looks stopped
+ * (Negima!'s omnibus stopped at 9 in print, years ago). While a line is still coming out, its
+ * later books aren't announced yet: Monster Musume Deluxe 3 is due June 2027, so Deluxe 4–7
+ * aren't missing, nor are Dai Dark Deluxe 3 or Hunter x Hunter omnibus 12. The last, partial
+ * book of a regular line is never counted.
+ */
+export function missingLineBooks(
+  volumes: HealthVolume[],
+  today: string,
+  digitalOnly: readonly string[] = [],
+  lineEnds: readonly string[] = [],
+): LineGap[] {
+  const lineState = (edition: string) => {
+    const known = volumes.filter((v) => v.edition === edition && v.isbn);
+    const newest = known.reduce<HealthVolume | null>((a, v) => (!a || v.number > a.number ? v : a), null);
+    if (!newest?.release_date) return { highest: newest?.number ?? 0, running: false };
+    const since = (Date.parse(today) - Date.parse(newest.release_date)) / 864e5;
+    return { highest: newest.number, running: since < LINE_RUNNING_DAYS };
+  };
+  const lines = new Map<string, { highest: number; running: boolean }>();
+  return lineGaps(shelf(volumes), today, digitalOnly, lineEnds).filter((g) => {
+    if (!fullBook(g)) return false;
+    if (!lines.has(g.edition)) lines.set(g.edition, lineState(g.edition));
+    const line = lines.get(g.edition)!;
+    return g.number < line.highest || !line.running;
+  });
+}
+
+/** [1,2,3,5] → "1–3, 5": books of a collected line, which aren't singles. */
+const bookList = (numbers: number[]) => volumeList(numbers).replace(/^vol\. /, '');
 
 /** A book of an irregular line, or a full (not the final, partial) book of a regular one. */
 const fullBook = (g: LineGap) => !g.size || g.to! - g.from! + 1 === g.size;
@@ -193,9 +231,7 @@ export function completeness(
     ...standard.filter((v) => v.number <= highest && released(v) && (isBook(v) || !inCollected(v.number))),
     ...volumes.filter((v) => v.edition !== 'standard' && released(v)),
   ];
-  const missingOmnibus = lineGaps(shelf(volumes), today, digitalOnly, lineEnds).filter(
-    (g) => !g.hasRow && fullBook(g),
-  ).length;
+  const missingOmnibus = missingLineBooks(volumes, today, digitalOnly, lineEnds).filter((g) => !g.hasRow).length;
   const expected = wanted.length + missingOmnibus;
   if (!expected) return { score: 0, expected: 0, books: 0, covers: 0 };
   const books = wanted.filter(isBook).length;

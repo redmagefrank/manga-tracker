@@ -755,7 +755,7 @@ test('reported: missing books of any collected line are found and searched (Blad
   );
   assert.ok(
     healthProblems({ volumes: rows.map((r) => ({ ...r, cover_path: 'x' })), today: '2026-12-18' }).includes(
-      'Missing Deluxe Edition books for vol. 5, 8–9',
+      'Missing Deluxe Edition books for Deluxe Edition 5, 8–9',
     ),
   );
 

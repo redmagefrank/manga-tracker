@@ -184,6 +184,12 @@ do $$ begin
     insert into failures values ('Fairy Tail', 'omnibus and Master''s Edition lines not marked as ended');
   end if;
 end $$;
+do $$ begin
+  if not exists (select 1 from public.series where title_display = 'Demon Sacred'
+                 and 'standard:4' = any(line_ends)) then
+    insert into failures values ('Demon Sacred', 'line not marked as ended at vol. 4, so the sync adds 5 and 6 back');
+  end if;
+end $$;
 select pg_temp.expect('Tail of the Moon: The Other Hanzo(u)', 1, '9781421530536');
 select pg_temp.expect_numbers('Fairy Tail', 'standard', '{1}');
 select pg_temp.expect('Higurashi WHEN THEY CRY: Abducted by Demons Arc', 1, '9780759529830');
