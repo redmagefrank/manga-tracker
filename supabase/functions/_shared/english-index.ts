@@ -5,7 +5,7 @@
 // helpers, tested on their own; the job itself is in volume-alerts.
 
 import { buildTitleEntries, type TitleEntry } from './titles.ts';
-import { DIGITAL_ONLY, matchKey } from './volume-parse.ts';
+import { matchKey, printedPublisher } from './volume-parse.ts';
 
 /**
  * MangaUpdates types that count, with the countries their AniList entry may be from. Korean
@@ -24,10 +24,6 @@ export const ENGLISH_INDEX_FIRST_YEAR = 1950;
 
 export type MuPublisher = { publisher_name?: string; type?: string; notes?: string };
 
-/** English publishers that only sell digital books (their entries often have no notes). */
-const DIGITAL_PUBLISHERS =
-  /\b(?:renta|coolmic|comikey|lezhin|tapas|tappytoon|pocket comics|inkr|futekiya|emaqi|toomics|manta|manga up|mangamo|azuki|j-novel|cmoa|manga\.club|honto|ebookjapan|kodansha us(?:a)? digital|line manga|piccoma|mangaplaza|medibang|sb creative|digital manga guild|dmg)\b/i;
-
 /**
  * Names to search AniList by, best first: the series' own, then its other Latin-script names
  * (an English title often finds what a long romaji one doesn't). At most three.
@@ -40,16 +36,11 @@ export function searchNames(title: string, names: string[]): string[] {
 
 /**
  * Whether a series has a printed English edition, from its MangaUpdates publishers: an
- * English publisher whose notes don't say digital only ("Digital", "Webtoon Version").
- * Notes that name print ("Print & Digital") count as printed; no notes at all count too
- * (most print entries just say "27 Vols - Complete").
+ * English publisher entry that is a printed edition (see printedPublisher).
  */
 export function printedInEnglish(publishers: MuPublisher[] | undefined): boolean {
   return (publishers ?? []).some((p) => {
-    if (!/english/i.test(p.type ?? '')) return false;
-    const text = `${p.publisher_name ?? ''} ${p.notes ?? ''}`;
-    if (/\bprint/i.test(text)) return true;
-    return !DIGITAL_ONLY.test(text) && !DIGITAL_PUBLISHERS.test(p.publisher_name ?? '');
+    return /english/i.test(p.type ?? '') && printedPublisher(p);
   });
 }
 

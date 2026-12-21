@@ -34,6 +34,8 @@ export type Series = {
   tags?: string[] | null;
   /** What the weekly health check couldn't fix ("No book found for vol. 3"); [] when fine. */
   health_problems?: string[] | null;
+  /** Collected books that came out in English only as ebooks ("omnibus:10"): never shown as missing. */
+  digital_only_books?: string[] | null;
   health_requested_at?: string | null;
   /** Books and covers found, 0-100, from the catalog sweep; null before its first check. */
   completeness?: number | null;
@@ -486,6 +488,7 @@ function withCurrentProblems(series: Series, volumes: Volume[]): Series {
   const today = new Date().toISOString().slice(0, 10);
   const current = stillProblems(stored, {
     today,
+    digitalOnly: series.digital_only_books ?? [],
     volumes: volumes.map((v) => ({
       number: v.number,
       edition: v.edition,

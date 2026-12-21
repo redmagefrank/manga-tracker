@@ -5,7 +5,7 @@
 // file under a plain name: One Piece 3-in-1 no. 9 is listed as "One Piece, Vol. 9", which a
 // search for "One Piece Omnibus 9" never matches.
 
-import { type BookListing, type ParsedVolume, parseOmnibuses, parseVolumes } from './volume-parse.ts';
+import { type BookListing, isDigitalIsbn, type ParsedVolume, parseOmnibuses, parseVolumes } from './volume-parse.ts';
 
 /** ISBNs looked up at most between two neighbours: a wider gap isn't one run of books. */
 export const NEIGHBOUR_MAX_STEPS = 12;
@@ -58,7 +58,8 @@ export function neighbourIsbns(
   if (!below || !above) return [];
   const between = isbnsBetween(below.isbn!, above.isbn!, maxSteps);
   if (between.length < above.number - below.number - 1) return [];
-  return between.filter((i) => !used.has(i));
+  // An ebook's ISBN can sit between two print ones (see isDigitalIsbn): never a shelf copy.
+  return between.filter((i) => !used.has(i) && !isDigitalIsbn(i));
 }
 
 /**

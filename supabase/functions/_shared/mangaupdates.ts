@@ -2,7 +2,7 @@
 // its English edition has. Its API is meant for servers (it turns browsers away), so only the
 // alert job uses it. Never throws: anything unexpected just means no extra data.
 
-import { DIGITAL_ONLY, matchKey, wantedKeys } from './volume-parse.ts';
+import { matchKey, printedPublisher, wantedKeys } from './volume-parse.ts';
 
 const API = 'https://api.mangaupdates.com/v1';
 const LATIN = /^[\p{Script=Latin}\p{N}\p{P}\p{S}\s]+$/u;
@@ -35,8 +35,9 @@ export function volumesInNote(note: string | undefined): number | null {
 export function englishVolumes(detail: Detail): number | null {
   const counts = (detail.publishers ?? [])
     .filter((p) => /english/i.test(p.type ?? ''))
-    // Printed editions only: a digital edition ("34 Volumes (Complete) - Digital") isn't on a shelf.
-    .filter((p) => !DIGITAL_ONLY.test(`${p.publisher_name ?? ''} ${p.notes ?? ''}`))
+    // Printed editions only: a digital edition ("34 Volumes (Complete) - Digital", or any from a
+    // publisher that only sells ebooks) isn't on a shelf.
+    .filter(printedPublisher)
     .map((p) => volumesInNote(p.notes))
     .filter((n): n is number => n !== null);
   return counts.length ? Math.max(...counts) : null;
@@ -47,14 +48,14 @@ export function englishComplete(detail: Detail): boolean {
     (p) =>
       /english/i.test(p.type ?? '') &&
       /\bcomplete/i.test(p.notes ?? '') &&
-      !DIGITAL_ONLY.test(`${p.publisher_name ?? ''} ${p.notes ?? ''}`),
+      printedPublisher(p),
   );
 }
 
 export function englishPublishers(detail: Detail): string[] {
   return (detail.publishers ?? [])
     .filter((p) => /english/i.test(p.type ?? '') && p.publisher_name)
-    .filter((p) => !DIGITAL_ONLY.test(`${p.publisher_name ?? ''} ${p.notes ?? ''}`))
+    .filter(printedPublisher)
     .map((p) => p.publisher_name!.trim());
 }
 

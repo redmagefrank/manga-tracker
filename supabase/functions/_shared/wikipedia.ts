@@ -101,18 +101,18 @@ export async function wikipediaVolumes(names: string[]): Promise<WikiEditions> {
       const parts = await listParts(list);
       const texts = await Promise.all(parts.slice(0, 15).map(wikitext));
       const eds = wikiEditions(texts.join('\n'), names);
-      if (eds.volumes.length || eds.omnibuses.length) return eds;
+      if (eds.volumes.length || eds.omnibuses.length || eds.digital.length) return eds;
     }
     // The series' article can have a word in brackets that the search never turns up:
     // searching "Barrage" finds "Barrage (artillery)", not "Barrage (manga)". Asked for by name.
     if (!articles.length) articles.push(...queries.slice(0, 2).map((q) => `${q} (manga)`));
     for (const article of articles.slice(0, 2)) {
       const eds = wikiEditions(await wikitext(article), names);
-      if (eds.volumes.length || eds.omnibuses.length) return eds;
+      if (eds.volumes.length || eds.omnibuses.length || eds.digital.length) return eds;
     }
     for (const list of related.slice(0, 3)) {
       const eds = wikiEditions(await wikitext(list), names, true);
-      if (eds.volumes.length || eds.omnibuses.length) return eds;
+      if (eds.volumes.length || eds.omnibuses.length || eds.digital.length) return eds;
     }
   } catch {
     // Wikipedia couldn't be reached; the other sources still apply.
