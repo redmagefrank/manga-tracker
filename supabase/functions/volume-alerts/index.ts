@@ -75,7 +75,10 @@ import {
   completeness,
   healthProblems,
   needsPerson,
+  savedEnglishCount,
+  staleHealth,
   sweepDue,
+  SWEEP_RETRY_HOURS,
   type HealthVolume,
   type SweepSeries,
 } from '../_shared/health.ts';
@@ -155,6 +158,11 @@ async function refresh(db: Client, batch: number, dry: boolean, summary: Summary
         { google: false, mangaUpdates: true },
       );
       refreshed.push(title);
+      // The same lookup the health check makes: save what still looks wrong now, so Needs
+      // attention follows the list just read instead of waiting for its own turn. Not when a
+      // catalogue was down, which the health check retries.
+      if ('health_problems' in s && !res.wikipediaFailed && !res.problems?.length)
+        await saveHealth(db, s as never, res.mangaUpdates, 'health_misses' in s);
     } catch (e) {
       failed.push(`${title}: ${e instanceof Error ? e.message : e}`);
     }
@@ -678,6 +686,8 @@ async function saveHealth(
   s: SweepSeries & { id: string },
   mangaUpdates: unknown,
   swept = true,
+  /** false: worked out again from the saved books, not a new lookup, so not a check in a row. */
+  lookedUp = true,
 ): Promise<string[]> {
   const volumes = await healthVolumes(db, s.id);
   const { digitalOnly, lineEnds } = await unprintedBooks(db, s.id);
@@ -695,12 +705,18 @@ async function saveHealth(
     health_requested_at: null,
   };
   // Before the sweep migration has run, only the health columns are written.
-  if (swept) Object.assign(patch, { completeness: score, health_misses: problems.length ? (s.health_misses ?? 0) + 1 : 0 });
+  if (swept) {
+    patch.completeness = score;
+    if (lookedUp || !problems.length) patch.health_misses = problems.length ? (s.health_misses ?? 0) + 1 : 0;
+  }
+  if ('health_retry_after' in s) patch.health_retry_after = null;
   await db.from('series').update(patch).eq('id', s.id);
   return problems.length ? [`${score}% complete`, ...problems] : [];
 }
 
 const HEALTH_BATCH = 4; // series looked over per hourly run (a retry is a full lookup)
+// Series whose problems are worked out again from saved books per run (no lookups: cheap).
+const HEALTH_CATCH_UP = 40;
 // Hard cases: a series the sweep already missed once (Open Library, Wikipedia and MangaUpdates
 // found nothing more) is looked up with Google Books too, one series every few hours. A lookup
 // with Google is at most about 50 requests, so this is at most about 300 a day, which with the
@@ -764,8 +780,15 @@ async function health(db: Client, dry: boolean, summary: Summary) {
       );
       // A catalogue was down or limiting requests: try again next hour rather than report
       // problems that are really an outage.
+      // It waits a few hours (health_retry_after), so an outage that lasts doesn't take this
+      // place every hour.
       if (res.wikipediaFailed || res.problems?.length) {
         report[s.title_display] = [`retry later (${(res.problems ?? []).join('; ') || 'Wikipedia unreachable'})`];
+        if ('health_retry_after' in s)
+          await db
+            .from('series')
+            .update({ health_retry_after: new Date(Date.now() + SWEEP_RETRY_HOURS * 3600e3).toISOString() })
+            .eq('id', s.id);
         continue;
       }
       report[s.title_display] = await saveHealth(db, s, res.mangaUpdates, swept);
@@ -773,9 +796,27 @@ async function health(db: Client, dry: boolean, summary: Summary) {
       report[s.title_display] = [`check failed: ${e instanceof Error ? e.message : e}`];
     }
   }
+  // Series whose list was read again after their last check (by the hourly re-read): their
+  // problems are worked out again from the books now saved, without another lookup, so
+  // Needs attention isn't left showing an older list. MangaUpdates' count is the one the last
+  // check read.
+  const caughtUp: string[] = [];
+  if (!dry)
+    for (const s of staleHealth(all as (S & { volumes_synced_at?: string | null })[], LIST_RULES_UPDATED_AT)
+      .filter((s) => !picked.includes(s))
+      .slice(0, HEALTH_CATCH_UP)) {
+      try {
+        await saveHealth(db, s, savedEnglishCount(s.health_problems), swept, false);
+        caughtUp.push(s.title_display);
+      } catch {
+        // Picked up again next hour.
+      }
+    }
   const { count } = await db.from('series').select('id', { count: 'exact', head: true }).neq('health_problems', '{}');
   summary.health = {
     checked: report,
+    caughtUp: caughtUp.length,
+    stale: staleHealth(all as (S & { volumes_synced_at?: string | null })[], LIST_RULES_UPDATED_AT).length - caughtUp.length,
     needsAttention: count ?? 0,
     needsPerson: all.filter(needsPerson).length,
     followed: all.length,

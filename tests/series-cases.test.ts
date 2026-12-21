@@ -202,9 +202,22 @@ test('Pretty Guardian Sailor Moon: the 12-volume Kodansha edition is offered and
   assert.equal(edition?.isbns.length, 12);
   assert.equal(edition?.isbns[0], '9781935429746');
   assert.equal(edition?.status, 'FINISHED'); // so a full shelf shows Complete, not Caught up
-  // Saved as a list of ISBNs, it is never looked up again (so the 1990s Mixx edition can't mix in).
+  // Saved as a list of ISBNs, it is never looked up again (so the 1990s Mixx edition can't mix in),
+  // but it is stamped as read, so the hourly re-read doesn't pick it again every run.
   const seen = fakeWeb({});
-  const db = { from: () => assert.fail('nothing should be saved') };
+  const writes: unknown[] = [];
+  const db = {
+    from: (table: string) => {
+      assert.equal(table, 'series', 'no books should be saved');
+      return {
+        update: (patch: Record<string, unknown>) => {
+          assert.deepEqual(Object.keys(patch), ['volumes_synced_at']);
+          writes.push(patch);
+          return { eq: async () => ({ error: null }) };
+        },
+      };
+    },
+  };
   const r = await syncEnglishVolumes(db, {
     id: 'x',
     title_english: 'Pretty Guardian Sailor Moon',
@@ -214,6 +227,7 @@ test('Pretty Guardian Sailor Moon: the 12-volume Kodansha edition is offered and
   });
   assert.equal(r.found, 0);
   assert.deepEqual(seen, []);
+  assert.equal(writes.length, 1);
 });
 
 test('Tokyo Revengers: printed two volumes to a book, shown as 2-in-1s with the print ISBNs', async () => {
