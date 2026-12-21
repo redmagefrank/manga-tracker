@@ -22,8 +22,7 @@ version line (☰ menu) shows once that change has reached your phone.
   Collected books whose publisher doesn't list the volumes inside (Tokyo Babylon, Planetes,
   Chobits, Astro Boy, Kizuna, Silent Möbius) stay uncounted on purpose and no longer show in Needs
   attention. Tokyo Babylon gains Yen Press's 7-volume CLAMP Premium Collection as its own
-  line; owning one counts the matching volume, after checking each against the single of the
-  same number (same stories, matching page counts). Goong 19–28, which came out in English only as ebooks, are gone.
+  line. It counts no single volumes, since nothing yet confirms which volume each one holds. Goong 19–28, which came out in English only as ebooks, are gone.
 
 - A collected line numbered its own way, such as Ranma ½'s 2-in-1s (they follow the 38 Japanese
   volumes; VIZ's singles stop at 36), now says so on the series page and shows as a set of its

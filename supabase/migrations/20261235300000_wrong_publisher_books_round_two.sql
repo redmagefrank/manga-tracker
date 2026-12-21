@@ -195,23 +195,20 @@ set isbn = excluded.isbn,
     cover_checked_at = case when v.isbn is distinct from excluded.isbn then null else v.cover_checked_at end,
     release_date = case when v.isbn is distinct from excluded.isbn then null else v.release_date end;
 
---    Tokyo Babylon: Yen Press's CLAMP Premium Collection (2023-2025), a 7-volume reprint of the
---    seven volumes, one each (Frank, Dec 21; ISBNs checked as print). A line of its own; the
---    original singles and Dark Horse's two omnibuses stay as they are. Frank asked that each be
---    linked only once it's confirmed to match the single of the same number: the publisher
---    summaries of vols. 2-7 tell the same cases as Tokyopop's vols. 2-7 (Mitsuki's dream, the
---    prank calls, the shrine and the Inugami, the old man, Seishirou's eye and Yuuya, the bet),
---    and page counts track volume by volume (Premium 150/166/150/174/174/166/158 against
---    Tokyopop 160/168/160/184/176/176/160). Vol. 1 is the remaining opening volume of both.
+--    Tokyo Babylon: Yen Press's CLAMP Premium Collection (2023-2025), 7 volumes (Frank, Dec 21;
+--    ISBNs checked as print). A line of its own; the original singles and Dark Horse's two
+--    omnibuses stay as they are. Frank, Dec 21: a book counts a single only when its contents are
+--    confirmed to match, not judged from summaries or page counts. Nothing confirms that here, so
+--    the books are set by hand with no range and mark no singles.
 with books (series_id, edition, number, isbn, covers_from, covers_to) as (
   values
-    ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 1, '9781975373252', 1, 1),
-    ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 2, '9781975373276', 2, 2),
-    ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 3, '9781975373290', 3, 3),
-    ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 4, '9781975373313', 4, 4),
-    ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 5, '9781975373337', 5, 5),
-    ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 6, '9781975373351', 6, 6),
-    ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 7, '9781975373375', 7, 7)
+    ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 1, '9781975373252', null::int, null::int),
+    ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 2, '9781975373276', null::int, null::int),
+    ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 3, '9781975373290', null::int, null::int),
+    ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 4, '9781975373313', null::int, null::int),
+    ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 5, '9781975373337', null::int, null::int),
+    ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 6, '9781975373351', null::int, null::int),
+    ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 7, '9781975373375', null::int, null::int)
 )
 insert into public.volumes as v (series_id, edition, number, isbn, covers_from, covers_to, source)
 select b.series_id, b.edition, b.number, b.isbn, b.covers_from, b.covers_to, 'manual'
