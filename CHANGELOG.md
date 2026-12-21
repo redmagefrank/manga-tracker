@@ -5,6 +5,29 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 21, 2026
 
+- Books flagged "ISBN from a different publisher than the volumes around it" were checked by
+  hand again, along with the rest of each series. 81 books were replaced with the printed book
+  or filled in. Most were ebook ISBNs (Crossplay Love, The Ancient Magus' Bride, The Legend of
+  Dororo and Hyakkimaru, Glasses With a Chance of Delinquent, He's My Only Vampire, Goong,
+  Ani-Imo), and some were library rebinds (YO-KAI WATCH 15 and 17). Four series held other
+  books altogether: Mushoku Tensei and Overlord held the light novels (Overlord's as
+  audiobooks), Vampire Hunter D held the novels after its 8 manga volumes, Negima!? Neo held the
+  main Negima! books, and Pokémon Adventures: Black & White held the small "Pokémon Black and
+  White" books from vol. 10 on. Those volumes are gone where nobody had marked them. Books that
+  were right (another VIZ printing of X 9-11, for example) are kept as entered, so they are no
+  longer flagged. Everything anyone marked stays marked. Planetes Deluxe Edition Book 1 now has
+  its ISBN, and owning a Chobits 20th Anniversary Edition book no longer marks one single owned
+  (each holds two of the eight volumes, and no listing yet says which). Love Hina's five
+  omnibuses and RG Veda's three now say which volumes they hold, so owning one counts them.
+  Collected books whose publisher doesn't list the volumes inside (Tokyo Babylon, Planetes,
+  Chobits, Astro Boy, Kizuna, Silent Möbius) stay uncounted on purpose and no longer show in Needs
+  attention. Tokyo Babylon gains Yen Press's 7-volume CLAMP Premium Collection as its own
+  line. It counts no single volumes, since nothing yet confirms which volume each one holds. Goong 19–28, which came out in English only as ebooks, are gone.
+
+- A collected line numbered its own way, such as Ranma ½'s 2-in-1s (they follow the 38 Japanese
+  volumes; VIZ's singles stop at 36), now says so on the series page and shows as a set of its
+  own, instead of saying its contents aren't known. Owned single volumes stay owned.
+
 - Needs attention no longer lists Fairy Tail Omnibus 4 and later, or Master's Edition 6 and
   later, as missing: Kodansha printed 3 omnibuses and 5 Master's Editions, and both lines ended.
 

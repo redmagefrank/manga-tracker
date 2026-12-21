@@ -1,7 +1,7 @@
 // Physical collection logic: owned / read / missing per volume and per-series totals.
 // Pure functions (importing only other pure files) so they can be unit tested with plain Node.
 
-import { exactContents } from './exact-contents.ts';
+import { exactContents, lineMismatch } from './exact-contents.ts';
 
 export type VolumeInput = {
   number: number;
@@ -219,6 +219,27 @@ export function inexactLines(volumes: VolumeInput[]): Set<string> {
   const held = new Set<string>();
   for (const hs of holdings(volumes).values()) for (const h of hs) held.add(h.books[0].edition ?? '');
   return new Set(volumes.filter((v) => isOmnibus(v) && !held.has(v.edition ?? '')).map((v) => v.edition ?? ''));
+}
+
+/**
+ * Lines of collected books numbered another way than the singles: they reach past the last
+ * single (Ranma ½'s 2-in-1s follow the 38 Japanese volumes, VIZ's singles stop at 36). Each maps
+ * to how far the line and the singles go, for the series page to show the line as a set of its
+ * own rather than as volumes it can't place.
+ */
+export function apartLines(volumes: VolumeInput[]): Map<string, { reach: number; lastSingle: number }> {
+  const rows = volumes.map((v) => ({
+    number: v.number,
+    edition: v.edition ?? 'standard',
+    covers_from: v.coversFrom ?? null,
+    covers_to: v.coversTo ?? null,
+  }));
+  const out = new Map<string, { reach: number; lastSingle: number }>();
+  for (const edition of new Set(rows.filter((r) => isCollected(r.edition)).map((r) => r.edition))) {
+    const why = lineMismatch(rows, edition)?.match(/vol\. (\d+), past the last single \(vol\. (\d+)\)/);
+    if (why) out.set(edition, { reach: Number(why[1]), lastSingle: Number(why[2]) });
+  }
+  return out;
 }
 
 export function classifyVolumes(volumes: VolumeInput[], today: string): VolumeView[] {

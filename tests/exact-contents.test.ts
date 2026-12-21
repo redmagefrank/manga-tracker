@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { classifyVolumes, inexactLines, seriesTotals, sharedVolumes, type VolumeInput } from '../src/lib/collection.ts';
+import {
+  apartLines,
+  classifyVolumes,
+  inexactLines,
+  seriesTotals,
+  sharedVolumes,
+  type VolumeInput,
+} from '../src/lib/collection.ts';
 import { exactContents } from '../src/lib/exact-contents.ts';
 
 const today = '2026-12-19';
@@ -159,4 +166,20 @@ test('Own all: no warning when no other section holds the same volumes', () => {
   const plan = ownAllPlan(vs, 'named:Fullmetal Edition', today);
   assert.equal(plan.toOwn.length, 1);
   assert.equal(ownAllWarning('named:Fullmetal Edition', plan.overlaps), null);
+});
+
+test('Ranma ½ 2-in-1s run past the last single: shown as a set of their own, singles kept', () => {
+  // VIZ's singles stop at 36; the 2-in-1s follow the 38 Japanese volumes.
+  const vs = [
+    ...singles(36, [1, 2]),
+    ...Array.from({ length: 19 }, (_, i) =>
+      book('omnibus', i + 1, i * 2 + 1, i * 2 + 2, { source: 'manual', owned: i === 0 }),
+    ),
+  ];
+  assert.deepEqual([...apartLines(vs)], [['omnibus', { reach: 38, lastSingle: 36 }]]);
+  // Owned singles stay owned; owning 2-in-1 no. 1 marks nothing else.
+  assert.equal(single(vs, 1).state, 'owned');
+  assert.equal(single(vs, 3).state, 'missing');
+  // A line within the singles is not set apart.
+  assert.equal(apartLines([...singles(31), book('omnibus', 1, 1, 2)]).size, 0);
 });

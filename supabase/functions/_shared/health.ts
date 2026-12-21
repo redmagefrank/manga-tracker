@@ -63,11 +63,14 @@ export function healthProblems({ volumes, englishVolumes, today, digitalOnly, li
   // a lone collector's or anniversary edition, Naruto's), or a line with more books than could
   // each hold two of these singles (Rozen Maiden's seven Collector's Editions gather a revised,
   // longer run than Tokyopop's eight volumes): neither is a set of omnibuses of these singles.
+  // Nor a book checked by hand (source 'manual') and left without volumes: its publisher doesn't
+  // list them and no other source was found, so it stays uncounted on purpose (Frank, Dec 21:
+  // Tokyo Babylon's and Planetes' omnibuses don't say which volumes they hold).
   const noRange: number[] = [];
   if (standard.length) {
     for (const edition of new Set(volumes.filter((v) => v.edition !== 'standard').map((v) => v.edition))) {
       const line = volumes.filter((v) => v.edition === edition);
-      const missing = line.filter((v) => v.covers_from == null);
+      const missing = line.filter((v) => v.covers_from == null && v.source !== 'manual');
       if (!missing.length || line.length < 2 || line.length * 2 > standard.length) continue;
       noRange.push(...missing.map((v) => v.number));
     }

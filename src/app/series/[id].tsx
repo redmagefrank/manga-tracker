@@ -13,6 +13,7 @@ import { GridLegend, VolumeGrid, type GridVolume } from '@/components/volume-gri
 import { Colors, Spacing, scale } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
+  apartLines,
   classifyVolumes,
   inexactLines,
   ownAllPlan,
@@ -53,6 +54,8 @@ type EditionGrid = {
   volumes: GridVolume[];
   /** Every book of the line says exactly which volumes it holds. */
   exact: boolean;
+  /** The line runs past the last single (numbered its own way): how far each goes. */
+  apart: { reach: number; lastSingle: number } | null;
   /** Volumes two books of the line share ("Vol. 8 is split between Deluxe 2 and 3"). */
   shared: { number: number; books: string }[];
 };
@@ -255,6 +258,7 @@ export default function SeriesScreen() {
     const editions = [...new Set(others.map((v) => v.edition))];
     const inputs = toVolumeInputs(detail);
     const loose = inexactLines(inputs);
+    const apart = apartLines(inputs);
     const shared = sharedVolumes(inputs);
     return {
       grid: views.filter((v) => v.unit),
@@ -262,6 +266,7 @@ export default function SeriesScreen() {
         edition,
         volumes: others.filter((v) => v.edition === edition),
         exact: !loose.has(edition),
+        apart: apart.get(edition) ?? null,
         shared: shared.filter((s) => s.edition === edition),
       })),
     };
@@ -632,17 +637,19 @@ export default function SeriesScreen() {
                 onToggleRead={(v) => (follow ? flip(v.id, 'read') : undefined)}
                 onFixCover={(v, reasons) => setFixing(fixTarget(v, reasons))}
               />
-              {editionGrids.map(({ edition, volumes, exact, shared }) => (
+              {editionGrids.map(({ edition, volumes, exact, apart, shared }) => (
                 <View key={edition} style={{ gap: Spacing.two }}>
                   <T weight="600" style={{ marginTop: Spacing.two }}>
                     {EDITION_TITLE[edition] ?? editionLabel(edition) ?? 'Other editions'}
                   </T>
                   <T size={13} secondary>
-                    {!exact
-                      ? "Which volumes are inside these books isn't known exactly, so owning one doesn't mark the single volumes."
-                      : edition === 'special'
-                        ? 'One-off printings, like anniversary editions. Owning one counts that volume as owned.'
-                        : 'Owning one counts the volumes inside it as owned.'}
+                    {apart
+                      ? `Numbered their own way: these books run to vol. ${apart.reach}, and the single volumes stop at vol. ${apart.lastSingle}. They're tracked as a set of their own, so owning one doesn't mark the single volumes.`
+                      : !exact
+                        ? "Which volumes are inside these books isn't known exactly, so owning one doesn't mark the single volumes."
+                        : edition === 'special'
+                          ? 'One-off printings, like anniversary editions. Owning one counts that volume as owned.'
+                          : 'Owning one counts the volumes inside it as owned.'}
                   </T>
                   {ownAllBar(edition)}
                   {shared.map((s) => (
