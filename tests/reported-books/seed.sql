@@ -163,4 +163,9 @@ begin
   s := pg_temp.series('ALIVE: The Final Evolution');
   perform pg_temp.vol(s, 8, '9780345500830');
   perform pg_temp.vol(s, 9, '9781682334393');
+  s := pg_temp.series('The Slime Diaries: That Time I Got Reincarnated as a Slime');
+  perform pg_temp.vol(s, 1, '9781642129687');
+  perform pg_temp.vol(s, 5, '9781636992457');
+  s := pg_temp.series('The Drops of God');
+  perform pg_temp.vol(s, 1, '9781646590001');
 end $$;

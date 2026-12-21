@@ -681,7 +681,7 @@ const NOT_RELEASED = /^\s*(?:[-—–]|n\/?a|tba|tbd|none|unreleased)?\s*$/i;
 
 /** Digital-only stores and wording (not the print publisher Digital Manga). The app lists printed English books only. */
 export const DIGITAL_ONLY =
-  /\b(?:digital(?:ly)?(?!\s+manga)|comixology|kindle|e-?books?|webtoons?|k manga|manga plus|mangaplus|inkypen|book ?walker|azuki|izneo|mangamo|online)\b/i;
+  /\b(?:digital(?:ly)?(?!\s+manga)|comixology|kindle|e-?books?|webtoons?|k manga|manga plus|mangaplus|inkypen|book ?walker|izneo|mangamo|online)\b/i;
 
 /**
  * ISBN blocks that only ever hold ebooks: Kodansha USA's digital imprint (978-1-68233,
@@ -700,7 +700,7 @@ export function isDigitalIsbn(isbn: string | null | undefined): boolean {
 
 /** English publishers that only sell digital books (their entries often have no notes). */
 export const DIGITAL_PUBLISHERS =
-  /\b(?:renta|coolmic|comikey|lezhin|tapas|tappytoon|pocket comics|inkr|futekiya|emaqi|toomics|manta|manga up|mangamo|azuki|j-novel|cmoa|manga\.club|honto|ebookjapan|kodansha us(?:a)? digital|line manga|piccoma|mangaplaza|medibang|sb creative|digital manga guild|dmg)\b/i;
+  /\b(?:renta|coolmic|comikey|lezhin|tapas|tappytoon|pocket comics|inkr|futekiya|emaqi|toomics|manta|manga up|mangamo|j-novel|cmoa|manga\.club|honto|ebookjapan|kodansha us(?:a)? digital|line manga|piccoma|mangaplaza|medibang|sb creative|digital manga guild|dmg)\b/i;
 
 /**
  * Whether one of a series' MangaUpdates publisher entries is a printed edition: its notes

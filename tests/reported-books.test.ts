@@ -919,13 +919,15 @@ test('reported: digital-only books are never listed or warned about (Dec 2026)',
   assert.deepEqual(digital, []);
 
   // MangaUpdates: a digital-only publisher's count doesn't count, even with no "Digital" note.
-  assert.equal(printedPublisher({ publisher_name: 'Azuki', notes: '40 Volumes' }), false);
+  assert.equal(printedPublisher({ publisher_name: 'Comikey', notes: '40 Volumes' }), false);
+  // Azuki also has its books printed, through partner publishers: not digital only.
+  assert.equal(printedPublisher({ publisher_name: 'Azuki', notes: '6 Volumes' }), true);
   assert.equal(printedPublisher({ publisher_name: 'Yen Press', notes: 'Print & Digital' }), true);
   assert.equal(
     englishVolumes({
       publishers: [
         { publisher_name: 'Kodansha USA', type: 'English', notes: '12 Volumes' },
-        { publisher_name: 'Azuki', type: 'English', notes: '40 Volumes' },
+        { publisher_name: 'Comikey', type: 'English', notes: '40 Volumes' },
       ],
     }),
     12,

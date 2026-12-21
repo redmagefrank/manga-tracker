@@ -169,12 +169,14 @@ end $$;
 select pg_temp.expect_numbers('Fairy Tail: City Hero', 'standard', '{}');
 -- Digital only (Dec 21): printed books only.
 do $$ begin
-  if exists (select 1 from public.series where title_display in ('DAYS', 'Fairy Tail: City Hero')) then
-    insert into failures values ('DAYS / Fairy Tail: City Hero', 'still in the app (digital only in English)');
+  if exists (select 1 from public.series where title_display in
+      ('DAYS', 'Fairy Tail: City Hero', 'The Slime Diaries: That Time I Got Reincarnated as a Slime')) then
+    insert into failures values ('DAYS / City Hero / Slime Diaries', 'still in the app (digital only in English)');
   end if;
 end $$;
 select pg_temp.expect_numbers('Yozakura Quartet', 'standard', '{5}');
 select pg_temp.expect_numbers('ALIVE: The Final Evolution', 'standard', '{8}');
+select pg_temp.expect_numbers('The Drops of God', 'standard', '{}');
 select pg_temp.expect('Tail of the Moon: The Other Hanzo(u)', 1, '9781421530536');
 select pg_temp.expect_numbers('Fairy Tail', 'standard', '{1}');
 select pg_temp.expect('Higurashi WHEN THEY CRY: Abducted by Demons Arc', 1, '9780759529830');
