@@ -1220,6 +1220,18 @@ test('the health check names what is wrong in words', async () => {
     }),
     ['Not known which volumes are inside the collected books, for vol. 1–2'],
   );
+  // The same books checked by hand with no listing of their volumes are left uncounted, not flagged.
+  assert.deepEqual(
+    healthProblems({
+      volumes: [
+        v(1, '9781'), v(2, '9782'), v(3, '9783'), v(4, '9784'),
+        v(1, '9781616551162', { edition: 'omnibus', source: 'manual' }),
+        v(2, '9781616551896', { edition: 'omnibus', source: 'manual' }),
+      ],
+      today: '2026-12-12',
+    }),
+    [],
+  );
   // Naruto: one lone collector's book next to 72 singles is a one-off printing, not flagged.
   assert.deepEqual(
     healthProblems({

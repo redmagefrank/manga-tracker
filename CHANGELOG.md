@@ -17,7 +17,11 @@ version line (☰ menu) shows once that change has reached your phone.
   were right (another VIZ printing of X 9-11, for example) are kept as entered, so they are no
   longer flagged. Everything anyone marked stays marked. Planetes Deluxe Edition Book 1 now has
   its ISBN, and owning a Chobits 20th Anniversary Edition book no longer marks one single owned
-  (each holds two of the eight volumes, and no listing yet says which).
+  (each holds two of the eight volumes, and no listing yet says which). Love Hina's five
+  omnibuses and RG Veda's three now say which volumes they hold, so owning one counts them.
+  Collected books whose publisher doesn't list the volumes inside (Tokyo Babylon, Planetes,
+  Chobits, Astro Boy, Kizuna, Silent Möbius) stay uncounted on purpose and no longer show in Needs
+  attention. Goong 19–28, which came out in English only as ebooks, are gone.
 
 - A collected line numbered its own way, such as Ranma ½'s 2-in-1s (they follow the 38 Japanese
   volumes; VIZ's singles stop at 36), now says so on the series page and shows as a set of its

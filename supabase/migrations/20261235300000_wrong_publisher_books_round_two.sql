@@ -149,11 +149,8 @@ from (values
 ) as k(series_id, number)
 where v.series_id = k.series_id and v.edition = 'standard' and v.number = k.number and v.isbn is not null;
 
--- 5. Collected books from the PR 44 leftovers. Planetes Deluxe Edition Book 1 had no ISBN (Dark
---    Horse's listing on ANN gives it). Chobits 20th Anniversary Edition 1-4 were saved as holding
---    one volume each, which made owning one mark that single owned; they are 300-350-page
---    hardcovers over eight volumes, and no listing says which volumes each holds, so the ranges
---    are cleared until one does.
+-- 5. Collected books from the PR 44 leftovers.
+--    Planetes Deluxe Edition Book 1 had no ISBN (Dark Horse's listing on ANN gives it).
 insert into public.volumes as v (series_id, edition, number, isbn, source)
 values ('3dc7745d-8890-4743-9e73-7b538dd3c60c', 'deluxe', 1, '9781506750149', 'manual')
 on conflict (series_id, number, edition) do update
@@ -161,10 +158,63 @@ set isbn = excluded.isbn, source = 'manual', cover_url = null, cover_path = null
     cover_checked_at = null, release_date = null
 where v.isbn is distinct from excluded.isbn;
 
+--    Chobits 20th Anniversary Edition 1-4 were saved as holding one volume each, which made
+--    owning one mark that single owned. They are 300-350-page hardcovers over eight volumes and
+--    no listing says which volumes each holds, so the ranges are cleared.
 update public.volumes
 set covers_from = null, covers_to = null
 where series_id = '6cd84f4a-d9bc-4341-a40d-b41d1d29219d' and edition = 'special'
   and source <> 'manual' and covers_from = number and covers_to = number;
+
+--    Contents from Frank (Dec 21): Love Hina's five omnibuses are 3-in-1s, the last a 2-in-1
+--    (4 and 5 added: Kodansha Comics, checked as print); RG Veda's three Dark Horse books are
+--    3-in-1s over its ten volumes, the last also holding vol. 10 ("collects the entire story").
+with books (series_id, edition, number, isbn, covers_from, covers_to) as (
+  values
+    ('d4ecba13-3eeb-47cc-888b-cfe15b24f502'::uuid, 'omnibus', 1, '9781935429470', 1, 3),
+    ('d4ecba13-3eeb-47cc-888b-cfe15b24f502'::uuid, 'omnibus', 2, '9781935429487', 4, 6),
+    ('d4ecba13-3eeb-47cc-888b-cfe15b24f502'::uuid, 'omnibus', 3, '9781612620206', 7, 9),
+    ('d4ecba13-3eeb-47cc-888b-cfe15b24f502'::uuid, 'omnibus', 4, '9781612620213', 10, 12),
+    ('d4ecba13-3eeb-47cc-888b-cfe15b24f502'::uuid, 'omnibus', 5, '9781612620220', 13, 14),
+    ('9ef89680-3526-4513-99c8-7f1672b63986'::uuid, 'omnibus', 1, '9781616559885', 1, 3),
+    ('9ef89680-3526-4513-99c8-7f1672b63986'::uuid, 'omnibus', 2, '9781506700281', 4, 6),
+    ('9ef89680-3526-4513-99c8-7f1672b63986'::uuid, 'omnibus', 3, '9781506701547', 7, 10)
+)
+insert into public.volumes as v (series_id, edition, number, isbn, covers_from, covers_to, source)
+select b.series_id, b.edition, b.number, b.isbn, b.covers_from, b.covers_to, 'manual'
+from books b
+where exists (select 1 from public.series s where s.id = b.series_id)
+on conflict (series_id, number, edition) do update
+set isbn = excluded.isbn,
+    covers_from = excluded.covers_from,
+    covers_to = excluded.covers_to,
+    source = 'manual',
+    cover_url = case when v.isbn is distinct from excluded.isbn then null else v.cover_url end,
+    cover_path = case when v.isbn is distinct from excluded.isbn then null else v.cover_path end,
+    cover_link = case when v.isbn is distinct from excluded.isbn then null else v.cover_link end,
+    cover_checked_at = case when v.isbn is distinct from excluded.isbn then null else v.cover_checked_at end,
+    release_date = case when v.isbn is distinct from excluded.isbn then null else v.release_date end;
+
+--    Collected books whose publisher doesn't list the volumes inside, and no other source does
+--    (Frank, Dec 21: don't count the volumes inside those). Set by hand with no range, they mark
+--    no singles and the health check stops asking for their contents.
+update public.volumes v
+set source = 'manual'
+where v.edition <> 'standard' and v.covers_from is null and v.source <> 'manual'
+  and v.series_id in (
+    'b0521834-7679-4726-95f3-ff076a17e4a1',  -- Tokyo Babylon omnibus 1-2
+    '3dc7745d-8890-4743-9e73-7b538dd3c60c',  -- Planetes omnibus 1-2, Deluxe 1-2
+    '6cd84f4a-d9bc-4341-a40d-b41d1d29219d',  -- Chobits omnibus 1-2, 20th Anniversary 1-4
+    '99afc504-f4d5-418e-9768-1bd4ed767f1f',  -- Astro Boy omnibus 1-7
+    'ce62cb76-d41e-476a-be15-e2821d03985c',  -- Kizuna Deluxe 3-4
+    '8fa22e4e-f2a9-4895-a234-6e6a347bd90c'   -- Silent Möbius Complete 3-4 (Japanese volumes)
+  );
+
+--    Goong 19-28 came out in English only as ebooks (Yen Press's print run ended at vol. 18);
+--    the app lists printed books only (Frank, Dec 21: remove them). Marked rows are kept.
+delete from public.volumes v
+where v.series_id = '6c498af6-2f1d-4bfe-a1b4-34a8095199d3' and v.edition = 'standard' and v.number > 18
+  and not exists (select 1 from public.user_volumes uv where uv.volume_id = v.id);
 
 -- 6. Ask for a fresh health check on every series touched, so stale warnings clear.
 update public.series
@@ -173,4 +223,6 @@ where id in ('b1709da6-1495-4c64-80bf-79033b76138d', 'c9b74e25-2249-4be5-8b93-0a
              'df5309c3-07f2-424d-aa4b-520aec8c0b2b', '8fa22e4e-f2a9-4895-a234-6e6a347bd90c', 'bd29fb32-c057-4d96-a557-74b97ae347d0', '9804890f-6804-4603-b11b-c96cb36aeb32',
              'fe154adf-ebb4-4f17-ba38-932b86f7e8cd', '78c46116-1da6-4d28-a0d7-cad0cde7c6ac',
              '182ddf4d-97e8-41ba-8d18-663670ae6eea', '3dc7745d-8890-4743-9e73-7b538dd3c60c',
-             '6cd84f4a-d9bc-4341-a40d-b41d1d29219d');
+             '6cd84f4a-d9bc-4341-a40d-b41d1d29219d', 'd4ecba13-3eeb-47cc-888b-cfe15b24f502',
+             '9ef89680-3526-4513-99c8-7f1672b63986', 'b0521834-7679-4726-95f3-ff076a17e4a1',
+             '99afc504-f4d5-418e-9768-1bd4ed767f1f', 'ce62cb76-d41e-476a-be15-e2821d03985c');
