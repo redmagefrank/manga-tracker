@@ -195,6 +195,27 @@ set isbn = excluded.isbn,
     cover_checked_at = case when v.isbn is distinct from excluded.isbn then null else v.cover_checked_at end,
     release_date = case when v.isbn is distinct from excluded.isbn then null else v.release_date end;
 
+--    Tokyo Babylon: Yen Press's CLAMP Premium Collection (2023-2025), a 7-volume reprint of the
+--    seven volumes, one each (Frank, Dec 21; ISBNs checked as print). A line of its own; the
+--    original singles and Dark Horse's two omnibuses stay as they are.
+with books (series_id, edition, number, isbn, covers_from, covers_to) as (
+  values
+    ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 1, '9781975373252', 1, 1),
+    ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 2, '9781975373276', 2, 2),
+    ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 3, '9781975373290', 3, 3),
+    ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 4, '9781975373313', 4, 4),
+    ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 5, '9781975373337', 5, 5),
+    ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 6, '9781975373351', 6, 6),
+    ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 7, '9781975373375', 7, 7)
+)
+insert into public.volumes as v (series_id, edition, number, isbn, covers_from, covers_to, source)
+select b.series_id, b.edition, b.number, b.isbn, b.covers_from, b.covers_to, 'manual'
+from books b
+where exists (select 1 from public.series s where s.id = b.series_id)
+on conflict (series_id, number, edition) do update
+set isbn = excluded.isbn, covers_from = excluded.covers_from, covers_to = excluded.covers_to,
+    source = 'manual';
+
 --    Collected books whose publisher doesn't list the volumes inside, and no other source does
 --    (Frank, Dec 21: don't count the volumes inside those). Set by hand with no range, they mark
 --    no singles and the health check stops asking for their contents.
