@@ -240,6 +240,16 @@ async function preferPrintIsbns(
   });
 }
 
+/** Open Library only searches for 3 characters or more (letters and digits, not spaces). */
+export function openLibraryQueryOk(value: string): boolean {
+  return value.replace(/[\s\p{P}]/gu, '').length >= 3;
+}
+
+/** Whether an Open Library answer means it was down or limiting (try later), not a bad query. */
+export function openLibraryOutage(status: number | undefined): boolean {
+  return status === undefined || status === 429 || status >= 500;
+}
+
 /** Open Library search: `title` matches the title field, `q` also matches other spellings it has on file. */
 async function fetchOpenLibrary(
   field: 'title' | 'q',
@@ -254,8 +264,17 @@ async function fetchOpenLibrary(
     fields: OPEN_LIBRARY_FIELDS,
     limit: '200',
   });
+  // Open Library turns away a q search shorter than 3 characters (422) every time, so a short
+  // name ("X", "MV", "K2") read as an outage on every lookup and the health check never saved
+  // (X, Mixed Vegetables and Kill Me, Kiss Me): it isn't sent. A title search of "X" works.
+  if (field === 'q' && !openLibraryQueryOk(value)) return [];
   const res = await fetch(`${OPEN_LIBRARY}?${params}`).catch(() => null);
   if (!res?.ok) {
+    // Any other refusal of the request itself (4xx but 429) is an answer, not an outage.
+    if (!openLibraryOutage(res?.status)) {
+      await res?.body?.cancel();
+      return [];
+    }
     trouble.add(
       res?.status === 429 ? 'Open Library is limiting requests right now' : "Open Library couldn't be reached",
     );
@@ -1022,7 +1041,13 @@ export async function syncEnglishVolumes(
   options: LookupOptions = {},
 ): Promise<SyncResult> {
   // Volumes entered as a list of ISBNs (one edition the sources can't tell apart): keep them.
-  if (series.format === ISBN_LIST) return { found: 0, added: 0, updated: 0 };
+  // The list is kept by hand, so there's nothing to read again: it's stamped as read, or the
+  // hourly re-read would pick it first every run and never count it as done (Sailor Moon,
+  // All You Need Is Kill and BECK took 3 of its 8 places an hour this way).
+  if (series.format === ISBN_LIST) {
+    await db.from('series').update({ volumes_synced_at: new Date().toISOString() }).eq('id', series.id);
+    return { found: 0, added: 0, updated: 0 };
+  }
   const mainTitles = [series.title_english, series.title_display, series.title_romaji];
   otherNames = ownNames(mainTitles, otherNames);
   const mu = options.mangaUpdates

@@ -210,7 +210,12 @@ export type SweepSeries = {
   health_requested_at?: string | null;
   /** Checks in a row that still found something wrong. */
   health_misses?: number | null;
+  /** A catalogue was down at the last check: not checked again before this time. */
+  health_retry_after?: string | null;
 };
+
+/** Hours a series waits after a check that a catalogue outage cut short. */
+export const SWEEP_RETRY_HOURS = 6;
 
 /** Checks in a row a series gets daily before it is left for a person and checked weekly. */
 export const SWEEP_DAILY_TRIES = 3;
@@ -232,6 +237,8 @@ export function sweepDue<T extends SweepSeries>(series: T[], now: number): T[] {
   const overdue = (s: T) =>
     s.health_checked_at ? now - Date.parse(s.health_checked_at) - sweepEveryDays(s) * 864e5 : 1e15;
   return series
+    // Cut short by an outage: waits its turn, so it doesn't take a place every hour.
+    .filter((s) => !s.health_retry_after || Date.parse(s.health_retry_after) <= now)
     .filter((s) => sweepEveryDays(s) === 0 || overdue(s) >= 0)
     .sort(
       (a, b) =>
@@ -245,4 +252,34 @@ export function sweepDue<T extends SweepSeries>(series: T[], now: number): T[] {
 /** Whether a person needs to look: the sweep's daily tries ran out with problems left. */
 export function needsPerson(s: SweepSeries): boolean {
   return Boolean(s.health_problems?.length) && (s.health_misses ?? 0) >= SWEEP_DAILY_TRIES;
+}
+
+/**
+ * The series whose volume list was read again after their last health check, so Needs
+ * attention shows problems from an older list: oldest list check first.
+ */
+export function staleHealth<T extends SweepSeries & { volumes_synced_at?: string | null }>(
+  series: T[],
+  since: number,
+  now = Date.now(),
+): T[] {
+  return series
+    .filter(
+      (s) =>
+        s.volumes_synced_at &&
+        Date.parse(s.volumes_synced_at) >= since &&
+        // Waiting out an outage: the health check looks it up again then.
+        (!s.health_retry_after || Date.parse(s.health_retry_after) <= now) &&
+        (!s.health_checked_at || Date.parse(s.health_checked_at) < Date.parse(s.volumes_synced_at)),
+    )
+    .sort((a, b) => (a.health_checked_at ?? '').localeCompare(b.health_checked_at ?? ''));
+}
+
+/** The English volume count an earlier check read from MangaUpdates, from its problem line. */
+export function savedEnglishCount(problems: string[] | null | undefined): number | null {
+  for (const p of problems ?? []) {
+    const m = /^MangaUpdates lists (\d+) English volumes/.exec(p);
+    if (m) return Number(m[1]);
+  }
+  return null;
 }

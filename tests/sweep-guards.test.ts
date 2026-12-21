@@ -192,3 +192,50 @@ test('Classmates: Wikipedia\'s Japanese count ("vol. 9", "2-in-1s") adds nothing
   assert.equal(lineEnd(['omnibus:3'], 'standard'), null);
   assert.equal(lineEnd(null, 'standard'), null);
 });
+
+test('Open Library: a q search under 3 characters is never sent, and only 429 or 5xx counts as an outage', async () => {
+  const { openLibraryQueryOk, openLibraryOutage } = await import('../supabase/functions/_shared/volume-lookup.ts');
+  for (const short of ['X', 'MV', 'K2', 'X!']) assert.equal(openLibraryQueryOk(short), false, short);
+  for (const ok of ['X 1999', 'X/1999', 'Kei Tu', 'MV 1']) assert.equal(openLibraryQueryOk(ok), true, ok);
+  assert.equal(openLibraryOutage(422), false);
+  assert.equal(openLibraryOutage(404), false);
+  assert.equal(openLibraryOutage(429), true);
+  assert.equal(openLibraryOutage(503), true);
+  assert.equal(openLibraryOutage(undefined), true); // no answer at all
+});
+
+test('Health sweep: a series cut short by an outage waits out health_retry_after', async () => {
+  const { sweepDue } = await import('../supabase/functions/_shared/health.ts');
+  const now = Date.parse('2026-12-21T15:00:00Z');
+  const waiting = { title: 'X', health_checked_at: null, health_retry_after: '2026-12-21T18:00:00Z' };
+  const due = { title: 'Mixed Vegetables', health_checked_at: null, health_retry_after: '2026-12-21T14:00:00Z' };
+  assert.deepEqual(
+    sweepDue([waiting, due], now).map((s) => s.title),
+    ['Mixed Vegetables'],
+  );
+});
+
+test('Health catch-up: series whose list was read after their last check, oldest check first', async () => {
+  const { staleHealth, savedEnglishCount } = await import('../supabase/functions/_shared/health.ts');
+  const since = Date.parse('2026-12-21T01:00:00Z');
+  const now = Date.parse('2026-12-21T15:00:00Z');
+  const rows = [
+    { t: 'current', volumes_synced_at: '2026-12-21T05:00:00Z', health_checked_at: '2026-12-21T05:00:01Z' },
+    { t: 'old list', volumes_synced_at: '2026-12-20T05:00:00Z', health_checked_at: '2026-12-19T05:00:00Z' },
+    { t: 'stale b', volumes_synced_at: '2026-12-21T06:00:00Z', health_checked_at: '2026-12-20T06:00:00Z' },
+    { t: 'stale a', volumes_synced_at: '2026-12-21T07:00:00Z', health_checked_at: '2026-12-18T06:00:00Z' },
+    { t: 'never', volumes_synced_at: '2026-12-21T07:00:00Z', health_checked_at: null },
+    {
+      t: 'waiting',
+      volumes_synced_at: '2026-12-21T07:00:00Z',
+      health_checked_at: null,
+      health_retry_after: '2026-12-21T20:00:00Z',
+    },
+  ];
+  assert.deepEqual(
+    staleHealth(rows, since, now).map((r) => r.t),
+    ['never', 'stale a', 'stale b'],
+  );
+  assert.equal(savedEnglishCount(['50% complete', 'MangaUpdates lists 18 English volumes; books found up to vol. 6']), 18);
+  assert.equal(savedEnglishCount(['Vol. 3: no ISBN']), null);
+});
