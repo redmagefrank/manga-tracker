@@ -197,7 +197,12 @@ set isbn = excluded.isbn,
 
 --    Tokyo Babylon: Yen Press's CLAMP Premium Collection (2023-2025), a 7-volume reprint of the
 --    seven volumes, one each (Frank, Dec 21; ISBNs checked as print). A line of its own; the
---    original singles and Dark Horse's two omnibuses stay as they are.
+--    original singles and Dark Horse's two omnibuses stay as they are. Frank asked that each be
+--    linked only once it's confirmed to match the single of the same number: the publisher
+--    summaries of vols. 2-7 tell the same cases as Tokyopop's vols. 2-7 (Mitsuki's dream, the
+--    prank calls, the shrine and the Inugami, the old man, Seishirou's eye and Yuuya, the bet),
+--    and page counts track volume by volume (Premium 150/166/150/174/174/166/158 against
+--    Tokyopop 160/168/160/184/176/176/160). Vol. 1 is the remaining opening volume of both.
 with books (series_id, edition, number, isbn, covers_from, covers_to) as (
   values
     ('b0521834-7679-4726-95f3-ff076a17e4a1'::uuid, 'named:CLAMP Premium Collection', 1, '9781975373252', 1, 1),
