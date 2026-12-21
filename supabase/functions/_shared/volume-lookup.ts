@@ -9,11 +9,15 @@ import { imageSize, isPlaceholderCover } from './cover-sources.ts';
 import { type LineBook, listingFitsSlot, neighbourIsbns } from './isbn-neighbours.ts';
 import { exactContents } from './exact-contents.ts';
 import { mangaUpdatesInfo } from './mangaupdates.ts';
+import { normalizeTitle } from './titles.ts';
 import { wikipediaVolumes } from './wikipedia.ts';
 import {
   isDigitalIsbn,
   mergeOmnibuses,
+  notMangaBook,
+  oddPublisherIsbn,
   ownNames,
+  shortenedNames,
   OPEN_LIBRARY_FIELDS,
   openLibraryListings,
   parseOmnibuses,
@@ -125,6 +129,8 @@ async function fetchListings(
       const isbn13 = v.industryIdentifiers?.find((i) => i.type === 'ISBN_13')?.identifier ?? null;
       // Google doesn't always mark an ebook as one; its ISBN does (see isDigitalIsbn).
       if (isDigitalIsbn(isbn13)) continue;
+      // A light novel or audiobook with the manga's name (Yen On's "Overlord, Vol. 5").
+      if (notMangaBook({ publisher: v.publisher })) continue;
       out.push({
         title: v.title,
         subtitle: v.subtitle,
@@ -469,6 +475,48 @@ export async function linesHeldElsewhere(
   return new Set(omnibuses.filter((o) => o.isbn && taken.has(o.isbn)).map((o) => o.line));
 }
 
+/** A series' saved books, by line and number, for the checks below. */
+export type SavedBook = { edition: string; number: number; isbn: string | null };
+
+/**
+ * Collected lines found again under another line's books: a line the series doesn't have yet
+ * whose books carry ISBNs already saved in another line of the same series. Negima! got a
+ * second omnibus line ("Negima Magister Negi Magi Omnibus") from listings that spell the name
+ * out in full: the same books, so the copy was removed by hand (Dec 19) and the next sweep
+ * added it straight back. Classmates' 2-in-1s are its volumes 5 and 6, already saved as singles.
+ */
+export function repeatedLines(
+  saved: readonly SavedBook[],
+  found: readonly { line: string; isbn: string | null }[],
+): Set<string> {
+  const haveLine = new Set(saved.map((b) => b.edition));
+  const out = new Set<string>();
+  for (const o of found) {
+    if (!o.isbn || haveLine.has(o.line)) continue;
+    if (saved.some((b) => b.isbn === o.isbn && b.edition !== o.line)) out.add(o.line);
+  }
+  return out;
+}
+
+/** Whether `isbn` is already saved on another book of the series than `edition` no. `number`. */
+export function isbnSavedElsewhere(
+  saved: readonly SavedBook[],
+  edition: string,
+  number: number,
+  isbn: string | null,
+): boolean {
+  return Boolean(isbn) && saved.some((b) => b.isbn === isbn && (b.edition !== edition || b.number !== number));
+}
+
+/** Lines that ended ("omnibus:3", series.line_ends): the last book of `edition`, if it ended. */
+export function lineEnd(lineEnds: readonly string[] | null | undefined, edition: string): number | null {
+  for (const e of lineEnds ?? []) {
+    const at = e.lastIndexOf(':');
+    if (e.slice(0, at) === edition && Number(e.slice(at + 1)) > 0) return Number(e.slice(at + 1));
+  }
+  return null;
+}
+
 async function saveEdition(
   db: Db,
   seriesId: string,
@@ -476,6 +524,13 @@ async function saveEdition(
   found: (ParsedVolume & { coversFrom?: number | null; coversTo?: number | null })[],
   /** Only add and fill in: used when Wikipedia was unreachable, so weaker sources can't overwrite. */
   fillOnly = false,
+  /**
+   * The series' books before this sync. No new book is added with an ISBN another book of the
+   * series already has (Classmates' vol. 7 found again as "9" from Wikipedia's Japanese count),
+   * nor past the end of a line that ended.
+   */
+  saved: readonly SavedBook[] = [],
+  endsAt: number | null = null,
 ): Promise<{ added: number; updated: number }> {
   if (!found.length) return { added: 0, updated: 0 };
   // Printed books only: an ebook's ISBN (and the cover that came with it) is never saved.
@@ -500,6 +555,8 @@ async function saveEdition(
     const range = edition !== 'standard' ? { covers_from: v.coversFrom ?? null, covers_to: v.coversTo ?? null } : {};
     const row = existing.get(v.number);
     if (!row) {
+      if (endsAt !== null && v.number > endsAt) continue;
+      if (isbnSavedElsewhere(saved, edition, v.number, v.isbn)) continue;
       inserts.push({
         series_id: seriesId,
         number: v.number,
@@ -619,7 +676,10 @@ async function dropDigitalIsbns(db: Db, seriesId: string) {
   const { data: marked } = await db
     .from('user_volumes')
     .select('volume_id')
-    .in('volume_id', digital.map((r) => r.id));
+    .in(
+      'volume_id',
+      digital.map((r) => r.id),
+    );
   const keep = new Set(((marked ?? []) as { volume_id: string }[]).map((r) => r.volume_id));
   const lastPrinted = (edition: string) =>
     Math.max(
@@ -756,6 +816,9 @@ export async function fillMissingIsbns(
         .map((s) => ({ number: s.number, isbn: s.isbn, releaseDate: s.release_date })),
       hit,
     ]).has(hit.number);
+  // Or one from another publisher than the volumes on both sides (see oddPublisherIsbn).
+  const wrongBook = (hit: { number: number; isbn: string | null; releaseDate: string | null }) =>
+    stray(hit) || (hit.isbn !== null && oddPublisherIsbn(singles, hit.number, hit.isbn));
   const todo = singles.filter((r) => !r.isbn && r.number <= lastOut && !covered(r.number)).slice(0, MAX_ISBN_SEARCHES);
   if (!todo.length) return 0;
   const name = searchNames(names)[0];
@@ -768,7 +831,9 @@ export async function fillMissingIsbns(
     for (let r = queue.shift(); r; r = queue.shift()) {
       // Open Library first; Google only when it has nothing, to save Google's daily limit.
       const pick = (listings: BookListing[]) =>
-        parseVolumes(listings, names).find((v) => v.number === r.number && v.isbn && !used.has(v.isbn) && !stray(v));
+        parseVolumes(listings, names).find(
+          (v) => v.number === r.number && v.isbn && !used.has(v.isbn) && !wrongBook(v),
+        );
       let hit = pick(await fetchOpenLibrary('q', `${name} ${r.number}`, publisher).catch(() => [] as BookListing[]));
       // Some publishers number "Tokyo Aliens 09", which a search for "9" doesn't find.
       if (!hit && r.number < 10)
@@ -776,7 +841,7 @@ export async function fillMissingIsbns(
       // Filed under another name: found by the ISBNs of the volumes around it.
       if (!hit) {
         const near = await findByNeighbours(singles, r.number, used, names, null, budget);
-        if (near && !stray(near)) hit = near;
+        if (near && !wrongBook(near)) hit = near;
       }
       if (!hit && useGoogle)
         hit = pick(
@@ -912,6 +977,41 @@ export async function fillCollectedBooks(
 }
 
 /**
+ * Drops the other names that are this series' name cut short (see shortenedNames) when another
+ * series in the catalogue goes by that name: it is the parent series, whose books a search for
+ * it would bring in ("Negima!?", a MangaUpdates name of Negima!? Neo, is the Negima! row's name).
+ */
+export async function withoutParentNames(
+  db: Db,
+  seriesId: string,
+  mainTitles: (string | null | undefined)[],
+  otherNames: string[],
+): Promise<string[]> {
+  const short = shortenedNames(mainTitles, otherNames);
+  if (!short.length) return otherNames;
+  const key = (n: string) => normalizeTitle(n);
+  const keys = [...new Set(short.map(key))];
+  const { data, error } = await db.from('series_titles').select('series_id, normalized').in('normalized', keys);
+  if (error || !data) return otherNames;
+  const taken = new Set(
+    (data as { series_id: string; normalized: string }[])
+      .filter((r) => r.series_id !== seriesId)
+      .map((r) => r.normalized),
+  );
+  return otherNames.filter((n) => !short.includes(n) || !taken.has(key(n)));
+}
+
+/** The series' books as saved before this sync, and the lines that ended. */
+async function savedBooks(db: Db, seriesId: string): Promise<{ saved: SavedBook[]; lineEnds: string[] }> {
+  const [books, own] = await Promise.all([
+    db.from('volumes').select('edition, number, isbn').eq('series_id', seriesId),
+    db.from('series').select('line_ends').eq('id', seriesId),
+  ]);
+  const ownRow = ((own.data ?? []) as { line_ends?: string[] | null }[])[0];
+  return { saved: (books.data ?? []) as SavedBook[], lineEnds: ownRow?.line_ends ?? [] };
+}
+
+/**
  * Saves the found single volumes and omnibus editions. Volumes entered by hand keep
  * their values; only empty fields are filled in. Imported volumes are refreshed.
  */
@@ -931,6 +1031,7 @@ export async function syncEnglishVolumes(
       )
     : null;
   if (mu?.names.length) otherNames = ownNames(mainTitles, [...otherNames, ...mu.names]);
+  otherNames = await withoutParentNames(db, series.id, mainTitles, otherNames);
   // A series added by name in lowercase (before names were tidied): show it properly.
   if (!series.anilist_id && series.title_display && series.title_display === series.title_display.toLowerCase()) {
     const name = titleCase(series.title_display);
@@ -991,7 +1092,8 @@ export async function syncEnglishVolumes(
       });
     }
   const fillOnly = Boolean(wikipediaFailed);
-  const a = await saveEdition(db, series.id, 'standard', volumes, fillOnly);
+  const { saved, lineEnds } = await savedBooks(db, series.id);
+  const a = await saveEdition(db, series.id, 'standard', volumes, fillOnly, saved, lineEnd(lineEnds, 'standard'));
   // Wikipedia's list ends here: numbers past it with no book (digital-only volumes, like
   // Beck 13-34, saved before those were left out) are removed. Books entered by hand stay.
   if (fromWikipedia && !wikipediaFailed && volumes.length)
@@ -1013,14 +1115,17 @@ export async function syncEnglishVolumes(
   let omnibusError: Error | null = null;
   try {
     const elsewhere = await linesHeldElsewhere(db, series.id, omnibuses);
+    const repeated = repeatedLines(saved, omnibuses);
     for (const line of new Set(omnibuses.map((o) => o.line))) {
-      if (elsewhere.has(line)) continue;
+      if (elsewhere.has(line) || repeated.has(line)) continue;
       const r = await saveEdition(
         db,
         series.id,
         line,
         omnibuses.filter((o) => o.line === line),
         fillOnly,
+        saved,
+        lineEnd(lineEnds, line),
       );
       b = { added: b.added + r.added, updated: b.updated + r.updated };
     }

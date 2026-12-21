@@ -205,6 +205,15 @@ begin
   end if;
 end $$;
 
+select pg_temp.expect_numbers('Negima! Magister Negi Magi', 'named:Negima Magister Negi Magi Omnibus', '{}');
+select pg_temp.expect('Negima! Magister Negi Magi', 1, '9780307291103', null, 'omnibus');
+select pg_temp.expect('Classmates', 1, '9781642750669');
+select pg_temp.expect('Classmates', 5, '9781648276545');
+select pg_temp.expect('Classmates', 6, '9781685793234');
+select pg_temp.expect('Classmates', 7, '9798893739732');
+select pg_temp.expect_numbers('Classmates', 'standard', '{1,2,3,4,5,6,7}');
+select pg_temp.expect_numbers('Classmates', 'omnibus', '{}');
+
 do $$
 declare n int; msg text;
 begin
