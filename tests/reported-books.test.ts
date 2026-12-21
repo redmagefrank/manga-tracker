@@ -755,7 +755,7 @@ test('reported: missing books of any collected line are found and searched (Blad
   );
   assert.ok(
     healthProblems({ volumes: rows.map((r) => ({ ...r, cover_path: 'x' })), today: '2026-12-18' }).includes(
-      'Missing Deluxe Edition books for vol. 5, 8–9',
+      'Missing Deluxe Edition books for Deluxe Edition 5, 8–9',
     ),
   );
 
@@ -955,7 +955,8 @@ test('reported: digital-only books are never listed or warned about (Dec 2026)',
   );
   const digitalOnly = ['omnibus:10', 'omnibus:11', 'omnibus:12'];
   assert.deepEqual(lineGaps(volumes2, '2026-12-21', digitalOnly), []);
-  assert.ok(healthProblems({ volumes: volumes2, today: '2026-12-21' }).some((p) => p.startsWith('Missing omnibus')));
+  // Health goes only by books that exist or are announced, so 10-12 aren't warned about anyway.
+  assert.deepEqual(healthProblems({ volumes: volumes2, today: '2026-12-21' }), []);
   assert.deepEqual(healthProblems({ volumes: volumes2, today: '2026-12-21', digitalOnly }), []);
   // A line that ended (Fairy Tail's omnibus stopped at 3): nothing past it is missing.
   assert.deepEqual(lineGaps(volumes2, '2026-12-21', [], ['omnibus:9']), []);

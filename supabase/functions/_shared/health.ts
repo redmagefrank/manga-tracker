@@ -76,16 +76,16 @@ export function healthProblems({ volumes, englishVolumes, today, digitalOnly, li
     }
     noRange.sort((a, b) => a - b);
   }
-  // Books a collected line should have but no book was found for, in every numbered line
-  // (omnibus, Deluxe, Collector's, named lines; see lineGaps). In a regular N-in-1 line (One
-  // Piece's 3-in-1s) the last, still partial book isn't counted: it may not be printed yet.
+  // Books missing from the middle of a collected line (omnibus, Deluxe, Collector's, named
+  // lines): only numbers below its highest book that exists or is announced (missingLineBooks).
   const missingBooks = new Map<string, number[]>();
-  const shelfGaps = lineGaps(shelf(volumes), today, digitalOnly ?? [], lineEnds ?? []);
-  for (const g of shelfGaps.filter((g) => !g.hasIsbn && fullBook(g)))
+  for (const g of missingLineBooks(volumes, today, digitalOnly ?? [], lineEnds ?? []).filter((g) => !g.hasIsbn))
     missingBooks.set(g.edition, [...(missingBooks.get(g.edition) ?? []), g.number]);
   for (const [edition, numbers] of missingBooks) {
+    // Named by book, not by single: "Deluxe Edition 4–7" (Monster Musume's books 4–7 would hold
+    // vols. 10–21; "vol. 4–7" read as the singles inside Deluxe 2 and 3).
     const name = edition === 'omnibus' ? 'omnibus' : lineSearchName(edition);
-    out.push(`Missing ${name} books for ${volumeList(numbers.sort((a, b) => a - b))}`);
+    out.push(`Missing ${name} books for ${name} ${bookList(numbers.sort((a, b) => a - b))}`);
   }
   if (noRange.length) out.push(`Not known which volumes are inside the collected books, for ${volumeList(noRange)}`);
   // A single whose ISBN comes from another publisher than the volumes on both sides of it, when
@@ -123,6 +123,31 @@ export function healthProblems({ volumes, englishVolumes, today, digitalOnly, li
 export function immediateProblems(volumes: Pick<HealthVolume, 'isbn' | 'source'>[]): string[] {
   return volumes.length && !volumes.some((v) => v.isbn || v.source === 'manual') ? ['No English volumes found'] : [];
 }
+
+/**
+ * The books a collected line is missing (see lineGaps), going only by books that exist or are
+ * announced: a number below the line's highest known book with no book of its own. Nothing is
+ * guessed past that book, whether the line looks finished or still running (Frank, Dec 21):
+ * Monster Musume Deluxe 3 (due June 2027) is the last known, so Deluxe 4–7 aren't missing, and
+ * neither is a line that stopped (Slime's omnibus 3, Negima!'s 9 in print).
+ */
+export function missingLineBooks(
+  volumes: HealthVolume[],
+  today: string,
+  digitalOnly: readonly string[] = [],
+  lineEnds: readonly string[] = [],
+): LineGap[] {
+  const highest = new Map<string, number>();
+  for (const v of volumes)
+    if (v.edition !== 'standard' && (v.isbn || v.source === 'manual'))
+      highest.set(v.edition, Math.max(highest.get(v.edition) ?? 0, v.number));
+  return lineGaps(shelf(volumes), today, digitalOnly, lineEnds).filter(
+    (g) => fullBook(g) && g.number < (highest.get(g.edition) ?? 0),
+  );
+}
+
+/** [1,2,3,5] → "1–3, 5": books of a collected line, which aren't singles. */
+const bookList = (numbers: number[]) => volumeList(numbers).replace(/^vol\. /, '');
 
 /** A book of an irregular line, or a full (not the final, partial) book of a regular one. */
 const fullBook = (g: LineGap) => !g.size || g.to! - g.from! + 1 === g.size;
@@ -193,9 +218,7 @@ export function completeness(
     ...standard.filter((v) => v.number <= highest && released(v) && (isBook(v) || !inCollected(v.number))),
     ...volumes.filter((v) => v.edition !== 'standard' && released(v)),
   ];
-  const missingOmnibus = lineGaps(shelf(volumes), today, digitalOnly, lineEnds).filter(
-    (g) => !g.hasRow && fullBook(g),
-  ).length;
+  const missingOmnibus = missingLineBooks(volumes, today, digitalOnly, lineEnds).filter((g) => !g.hasRow).length;
   const expected = wanted.length + missingOmnibus;
   if (!expected) return { score: 0, expected: 0, books: 0, covers: 0 };
   const books = wanted.filter(isBook).length;

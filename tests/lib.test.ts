@@ -1931,7 +1931,7 @@ test('the catalog sweep scores completeness and notices missing omnibus books', 
   const singles = Array.from({ length: 10 }, (_, i) => v(i + 1, `9784${i + 1}`));
   const line = [...singles, omni(1), omni(3)];
   assert.deepEqual(completeness(line, today), { score: 92, expected: 13, books: 12, covers: 12 });
-  assert.deepEqual(healthProblems({ volumes: line, today }), ['Missing omnibus books for vol. 2']);
+  assert.deepEqual(healthProblems({ volumes: line, today }), ['Missing omnibus books for omnibus 2']);
 });
 
 test('the catalog sweep checks each series as often as it needs', async () => {

@@ -239,3 +239,34 @@ test('Health catch-up: series whose list was read after their last check, oldest
   assert.equal(savedEnglishCount(['50% complete', 'MangaUpdates lists 18 English volumes; books found up to vol. 6']), 18);
   assert.equal(savedEnglishCount(['Vol. 3: no ISBN']), null);
 });
+
+test('a collected line still coming out is not missing books it has not reached yet', async () => {
+  const { healthProblems, completeness } = await import('../supabase/functions/_shared/health.ts');
+  const book = (number: number, edition: string, isbn: string | null, release_date: string | null, from?: number) => ({
+    number,
+    edition,
+    isbn,
+    source: 'imported',
+    release_date,
+    cover_path: 'x',
+    cover_checked_at: null,
+    covers_from: from ?? null,
+    covers_to: from ? from + 2 : null,
+  });
+  const singles = Array.from({ length: 21 }, (_, i) => book(i + 1, 'standard', `97816269${String(i).padStart(5, '0')}`, '2020-01-01'));
+  // Monster Musume: Deluxe 1-3 hold vols. 1-9, Deluxe 3 is due June 2027; 21 singles out.
+  const deluxe = [
+    book(1, 'deluxe', '9798895618714', '2025-01-01', 1),
+    book(2, 'deluxe', '9798895618721', '2026-02-24', 4),
+    book(3, 'deluxe', '9798902096825', '2027-06-01', 7),
+  ];
+  const today = '2026-12-21';
+  assert.deepEqual(healthProblems({ volumes: [...singles, ...deluxe], today }), []);
+  assert.equal(completeness([...singles, ...deluxe], today).expected, 23); // 21 singles, Deluxe 1-2 (3 not out yet)
+  // A gap below the newest known book is still missing, named by book, not by single.
+  const gap = [...singles, deluxe[0], deluxe[2]];
+  assert.deepEqual(healthProblems({ volumes: gap, today }), ['Missing Deluxe Edition books for Deluxe Edition 2']);
+  // Nothing is guessed past the last known book, even when the line stopped years ago.
+  const stopped = [...singles, book(1, 'deluxe', '1', '2019-01-01', 1), book(2, 'deluxe', '2', '2019-06-01', 4)];
+  assert.deepEqual(healthProblems({ volumes: stopped, today }), []);
+});
