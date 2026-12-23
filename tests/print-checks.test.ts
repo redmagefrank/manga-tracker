@@ -41,6 +41,18 @@ test('print check: print publishers count, with or without notes', () => {
     assert.equal(printedPublisher(english(name, notes)), true, `${name} ${notes}`);
 });
 
+test('print check: physical books beside a digital run, and small print houses', () => {
+  for (const [name, notes] of [
+    ['Seven Seas', '4 Omnibuses; Physical | 8 Volumes; Digital'],
+    ['WEBTOON Unscrolled', ''],
+    ['Tyndale House', ''],
+    ['PictureBox', ''],
+    ['Breakdown Press', ''],
+    ['ComicsOne', ''],
+  ])
+    assert.equal(printedPublisher(english(name, notes)), true, `${name} ${notes}`);
+});
+
 test("a novel with the manga's name is told apart by its publisher", () => {
   const expected = ['Seven Seas'];
   assert.equal(mangaPublisherFits('Harlequin Mills & Boon', expected), false);

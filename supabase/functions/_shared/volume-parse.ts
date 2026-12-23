@@ -812,20 +812,20 @@ export function isDigitalIsbn(isbn: string | null | undefined): boolean {
 
 /** English publishers that only sell digital books (their entries often have no notes). */
 export const DIGITAL_PUBLISHERS =
-  /\b(?:(?:ebook)?renta|coolmic|comikey|lezhin|tapas(?:tic)?|tappytoon|pocket comics|inkr|futekiya|emaqi|toomics|manta|manga ?up|mangamo|j-novel|cmoa|manga\.? ?club|honto|ebookjapan|kodansha us(?:a)? digital|line manga|piccoma|manga ?plaza|manga ?planet|manga ?million|manga reborn|manga mirai|manga ?box|manga ?toon|medibang|media do|s(?:oft)?b(?:ank)? creative|harlequin k\.? ?k|digital manga guild|dmg|lalatoon|copin|bisoubisou|dlsite|book ?walker|crunchyroll|day comics|spottoon|honeytoon|toptoon|kross komics|bilibili|webcomics|webnovel|dashtoon|g2comix|yaoicat|irodori|animate international|number nine|j comic terrace|eonebook|yuri hub|fakku)\b/i;
+  /\b(?:(?:ebook)?renta|coolmic|comikey|lezhin|tapas(?:tic)?|tappytoon|pocket comics|inkr|futekiya|emaqi|toomics|manta|manga ?up|mangamo|j-novel|cmoa|manga\.? ?club|honto|ebookjapan|kodansha us(?:a)? digital|line manga|piccoma|manga ?plaza|manga ?planet|manga ?million|manga reborn|manga mirai|manga ?box|manga ?toon|medibang|media do|s(?:oft)?b(?:ank)? creative|harlequin k\.? ?k|digital manga guild|dmg|lalatoon|copin|bisoubisou|dlsite|book ?walker|crunchyroll|day comics|spottoon|honeytoon|toptoon|kross komics|bilibili|webcomics|webnovel|dashtoon|g2comix|yaoicat|irodori|number nine|j comic terrace|eonebook|yuri hub|fakku)\b/i;
 
 /**
  * English publishers that print their manga. Their entries count as printed even with no notes
  * ("Drawn & Quarterly", "Kuma"); any other publisher has to say so (see printedPublisher).
  */
 const PRINT_PUBLISHERS =
-  /\b(?:viz|vizbig|shonen jump|shojo beat|shonen sunday|sublime|yen press|ize press|jy|kodansha|vertical|del rey|seven seas|ghost ship|steamship|dark horse|tokyopop|blu|square enix|titan|udon|denpa|kuma|one peace|june|digital manga|dmp|801|doki ?doki|media blasters|cmx|go! ?comi|aurora|deux|adv|central park media|be beautiful|infinity studios|ice kunion|drmaster|yaoi press|broccoli|bandai|fanfare|ponent mon|drawn (?:and|&) quarterly|fantagraphics|last gasp|top shelf|nbm|kana|abrams|pantheon|ablaze|star fruit|glacier bay|kaiten|tuttle|papercutz|ginger blossom|inklore|webtoon unscrolled|rocketship|shogakukan asia|gempak|chuang yi)\b/i;
+  /\b(?:viz|vizbig|shonen jump|shojo beat|shonen sunday|sublime|yen press|ize press|jy|kodansha|vertical|del rey|seven seas|ghost ship|steamship|dark horse|tokyopop|blu|square enix|titan|udon|denpa|kuma|one peace|june|digital manga|dmp|801|doki ?doki|media blasters|cmx|go! ?comi|aurora|deux|adv|central park media|be beautiful|infinity studios|ice kunion|drmaster|yaoi press|broccoli|bandai|fanfare|ponent mon|drawn (?:and|&) quarterly|fantagraphics|last gasp|top shelf|nbm|kana|abrams|pantheon|ablaze|star fruit|glacier bay|kaiten|tuttle|papercutz|ginger blossom|inklore|webtoon unscrolled|rocketship|shogakukan asia|gempak|chuang yi|comicsone|net ?comics|kodama|manga mavericks books|animate international|breakdown press|picturebox|uncivilized|the beguiling|living the line|floating world|new york review|stone bridge|first second|image comics|idw|oni press|penguin|harpercollins|scholastic|graphix|simon (?:and|&) schuster|tyndale|nintendo)\b/i;
 /** Notes that count books, not chapters: "12 Vols - Complete", "1 Omnibus Volume", "Masterpiece Edition". */
 const COUNTS_BOOKS = /\bvols?\b|\bvolumes?\b|\bomnibus|\bedition/i;
 
 /**
  * Whether one of a series' MangaUpdates publisher entries is a printed edition. Notes that name
- * print ("Print & Digital") settle it. Otherwise the notes don't say digital only ("Digital",
+ * print ("Print & Digital", "7 Physical Volumes") settle it. Otherwise the notes don't say digital only ("Digital",
  * "Webtoon Version"), the publisher doesn't only sell ebooks, and it either is a known print
  * publisher or its notes count volumes ("27 Vols - Complete"). An unknown name with no notes is
  * nearly always an ebook store or a chapter app: counting those as printed marked thousands of
@@ -835,7 +835,7 @@ export function printedPublisher(p: { publisher_name?: string; notes?: string })
   // "Juné" as "June": accents would end a word early.
   const name = (p.publisher_name ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const notes = p.notes ?? '';
-  if (/\bprint/i.test(`${name} ${notes}`)) return true;
+  if (/\b(?:print|physical|webtoon unscrolled)/i.test(`${name} ${notes}`)) return true;
   if (DIGITAL_ONLY.test(`${name} ${notes}`) || DIGITAL_PUBLISHERS.test(name)) return false;
   return PRINT_PUBLISHERS.test(name) || COUNTS_BOOKS.test(notes);
 }
