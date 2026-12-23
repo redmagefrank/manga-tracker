@@ -24,6 +24,8 @@ version line (☰ menu) shows once that change has reached your phone.
 - The full catalogue run keeps a printed series when it can't find its books, marked "No English
   volumes found" and looked up again, instead of removing it for 60 days. About 1,300 dropped
   so far go back in the queue.
+- Books entered by hand get their cover photo saved like every other book. About 260 in series
+  nobody follows had been skipped.
 
 ## December 21, 2026
 
