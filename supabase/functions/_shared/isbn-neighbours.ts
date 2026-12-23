@@ -5,7 +5,16 @@
 // file under a plain name: One Piece 3-in-1 no. 9 is listed as "One Piece, Vol. 9", which a
 // search for "One Piece Omnibus 9" never matches.
 
-import { type BookListing, isDigitalIsbn, type ParsedVolume, parseOmnibuses, parseVolumes } from './volume-parse.ts';
+import {
+  type BookListing,
+  isbnPublisher,
+  isDigitalIsbn,
+  type ParsedVolume,
+  parseOmnibuses,
+  parseVolumes,
+  singleVolume,
+  splitVolume,
+} from './volume-parse.ts';
 
 /** ISBNs looked up at most between two neighbours: a wider gap isn't one run of books. */
 export const NEIGHBOUR_MAX_STEPS = 12;
@@ -60,6 +69,86 @@ export function neighbourIsbns(
   if (between.length < above.number - below.number - 1) return [];
   // An ebook's ISBN can sit between two print ones (see isDigitalIsbn): never a shelf copy.
   return between.filter((i) => !used.has(i) && !isDigitalIsbn(i));
+}
+
+/** ISBNs looked up at most past the first or last known book of a run. */
+export const EDGE_MAX_STEPS = 6;
+
+/**
+ * ISBNs that may be a book before the first known one or after the last (a missing volume 1 has
+ * no book below it, so neighbourIsbns gives nothing). The two known books nearest the gap give
+ * the run's step: Yen Press leaves one for the ebook, so No Longer Heroine 2 and 3 are
+ * 978-1-9753-4650-8 and -4652-2, and volume 1 is two back, -4648-5. The likeliest comes first.
+ */
+export function edgeIsbns(line: LineBook[], slot: number, used: ReadonlySet<string | null>): string[] {
+  const known = line.filter((b) => b.isbn && ISBN13.test(b.isbn)).sort((x, y) => x.number - y.number);
+  if (known.length < 2) return [];
+  const before = slot < known[0].number;
+  if (!before && slot < known[known.length - 1].number) return [];
+  const [near, next] = before ? [known[0], known[1]] : [known[known.length - 1], known[known.length - 2]];
+  if (Math.abs(near.number - next.number) !== 1 || near.isbn!.slice(0, 9) !== next.isbn!.slice(0, 9)) return [];
+  const body = (i: string) => Number(i.slice(3, 12));
+  const step = Math.abs(body(near.isbn!) - body(next.isbn!));
+  // Numbers run the same way as the volumes, or this isn't a run.
+  if (!step || body(near.isbn!) < body(next.isbn!) !== before) return [];
+  const far = step * Math.abs(near.number - slot);
+  if (far > EDGE_MAX_STEPS) return [];
+  const out: string[] = [];
+  for (let d = far; d >= 1; d--) {
+    const n = String(body(near.isbn!) + (before ? -d : d)).padStart(9, '0');
+    const b = near.isbn!.slice(0, 3) + n;
+    if (b.slice(0, 9) === near.isbn!.slice(0, 9)) out.push(b + isbn13CheckDigit(b));
+  }
+  return out.filter((i) => !used.has(i) && !isDigitalIsbn(i));
+}
+
+/**
+ * A book at the ISBN the run points to, filed under an earlier English name ("Heroine No More,
+ * Vol. 1" for No Longer Heroine): taken only when it has the right number and the same author.
+ */
+export function renamedVolume(listing: BookListing, slot: number, authors: readonly string[]): ParsedVolume | null {
+  const split = splitVolume(listing.title);
+  if (split?.number !== slot || !listing.isbn13 || (listing.language && listing.language !== 'en')) return null;
+  const words = new Set((listing.authors ?? []).flatMap((a) => normWords(a)));
+  // Every word of the family name AniList gives, so "Koda" doesn't match by part of a word.
+  const same = authors.some((a) => normWords(a).length > 0 && normWords(a).every((w) => words.has(w)));
+  if (!same) return null;
+  // Read as the series' own book: the rest of the checks (kind of book, date) stay the same.
+  return parseVolumes([listing], [split.base]).find((v) => !v.inferred && v.isbn && v.number === slot) ?? null;
+}
+
+const normWords = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+
+/**
+ * Volume 1 filed under the bare series name, with no number ("Black torch", VIZ 2018): taken
+ * when its ISBN is from volume 2's publisher and comes before volume 2's, and it isn't dated
+ * after volume 2.
+ */
+export function plainFirstVolume(
+  listings: BookListing[],
+  names: string[],
+  singles: readonly { number: number; isbn: string | null; release_date?: string | null }[],
+  used: ReadonlySet<string | null>,
+): ParsedVolume | null {
+  const second = singles.find((s) => s.number === 2 && s.isbn && ISBN13.test(s.isbn));
+  if (!second) return null;
+  const year = Number(second.release_date?.slice(0, 4)) || null;
+  const fits = listings.filter((l) => {
+    if (!l.isbn13 || used.has(l.isbn13) || isDigitalIsbn(l.isbn13)) return false;
+    if (isbnPublisher(l.isbn13) !== isbnPublisher(second.isbn!) || l.isbn13.slice(0, 12) >= second.isbn!.slice(0, 12))
+      return false;
+    const y = Number(l.publishedDate?.slice(0, 4)) || null;
+    return !year || !y || (y <= year && year - y <= 2);
+  });
+  // Two different books by that name: neither is certain.
+  if (new Set(fits.filter((l) => singleVolume([l], names)).map((l) => l.isbn13)).size !== 1) return null;
+  return singleVolume(fits, names);
 }
 
 /**

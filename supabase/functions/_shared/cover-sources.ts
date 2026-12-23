@@ -15,7 +15,7 @@ export function cleanGoogleCover(url: string): string {
   return clean + GOOGLE_SIZE;
 }
 
-function toIsbn10(isbn13: string): string {
+export function toIsbn10(isbn13: string): string {
   const core = isbn13.slice(3, 12);
   const sum = [...core].reduce((acc, d, i) => acc + Number(d) * (10 - i), 0);
   const check = (11 - (sum % 11)) % 11;

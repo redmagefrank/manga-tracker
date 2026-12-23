@@ -6,6 +6,7 @@ export type BookListing = {
   subtitle?: string | null;
   language?: string | null;
   publisher?: string | null;
+  authors?: string[];
   publishedDate?: string | null; // "2024", "2024-05" or "2024-05-14"
   isbn13?: string | null;
   thumbnail?: string | null;
@@ -291,6 +292,48 @@ export function baseKeys(base: string): string[] {
   return [...new Set([matchKey(base), matchKey(bare)])].filter(Boolean);
 }
 
+/** Lines and older names of one publisher, so a reprint by another company can be told apart. */
+const PUBLISHER_GROUPS: [string, RegExp][] = [
+  ['viz', /\bviz\b|\bsublime\b|shonen jump|shojo beat/i],
+  ['yen', /\byen press\b|\bize press\b/i],
+  ['kodansha', /\bkodansha\b|\bvertical\b/i],
+  ['del rey', /\bdel rey\b/i],
+  ['seven seas', /\bseven seas\b|\bghost ship\b|\bsteamship\b/i],
+  ['dark horse', /\bdark horse\b/i],
+  ['tokyopop', /\btokyopop\b/i],
+  ['square enix', /\bsquare enix\b/i],
+  ['titan', /\btitan (?:manga|comics)\b/i],
+  ['udon', /\budon\b/i],
+  ['one peace', /\bone peace\b/i],
+  ['digital manga', /\bdigital manga\b|\bjune\b|\b801 media\b/i],
+  ['media blasters', /\bmedia blasters\b/i],
+  ['adv', /\badv manga\b/i],
+  ['cmx', /\bcmx\b/i],
+  ['cpm', /\bcentral park media\b|\bcpm\b/i],
+];
+
+/** The manga publisher a listing names ("VIZ Media LLC" is 'viz'); null when none, or several. */
+export function publisherGroup(publisher: string | null | undefined): string | null {
+  const name = (publisher ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const hits = PUBLISHER_GROUPS.filter(([, re]) => re.test(name));
+  return hits.length === 1 ? hits[0][0] : null;
+}
+
+/**
+ * Whether a book that only has the series' name in common may be the series: it's from a manga
+ * publisher, or one MangaUpdates lists for the English edition. A listing that names no
+ * publisher can't be judged and passes. Romance novels a manga was adapted from fail it.
+ */
+export function mangaPublisherFits(publisher: string | null | undefined, expected: readonly string[]): boolean {
+  if (!publisher?.trim()) return true;
+  if (publisherGroup(publisher) || PRINT_PUBLISHERS.test(publisher)) return true;
+  const key = nameKey(publisher);
+  return expected.some((e) => {
+    const k = nameKey(e);
+    return k.length >= 3 && (key.includes(k) || k.includes(key));
+  });
+}
+
 // Video game guide and reference publishers: their books share a game's name with its manga.
 const GUIDE_PUBLISHER = /\b(prima|bradygames|brady games|piggyback|future press|dorling kindersley|dk publishing)\b/i;
 
@@ -483,6 +526,7 @@ export type OpenLibraryDoc = {
   language?: string[];
   cover_i?: number;
   publisher?: string[];
+  author_name?: string[];
   format?: string[];
   /** On the work: its subjects, which tag the kind of book ("series:オーバーロード (light novel)"). */
   subject?: string[];
@@ -493,7 +537,7 @@ export type OpenLibraryDoc = {
 
 /** Open Library search fields: the work, plus its best-matching edition (needs `key`). */
 export const OPEN_LIBRARY_FIELDS =
-  'key,title,subtitle,publish_date,isbn,language,cover_i,subject,' +
+  'key,title,subtitle,publish_date,isbn,language,cover_i,subject,publisher,author_name,' +
   'editions,editions.key,editions.title,editions.subtitle,editions.isbn,editions.language,editions.publish_date,editions.cover_i,' +
   'editions.publisher,editions.format';
 
@@ -508,6 +552,8 @@ const NOVEL_OR_AUDIO_PUBLISHER =
 /** A book's kind, as a catalogue tags it: a (light) novel or an audiobook. */
 const NOVEL_TAG = /\blight novels?\b|\((?:light )?novel\)|^novels?$/i;
 const AUDIO_FORMAT = /\baudio|\bmp3\b|\bcd\b|\bcassette\b/i;
+/** An edition Open Library files as an ebook. */
+const EBOOK_FORMAT = /\be-?book|\bkindle\b|\bepub\b|\belectronic\b|\bdigital\b/i;
 
 /**
  * A light novel, prose novel or audiobook rather than manga, going by what the catalogue says
@@ -559,6 +605,7 @@ export function openLibraryListings(docs: OpenLibraryDoc[]): BookListing[] {
     // A light novel or audiobook (the whole work, or the edition that answered the search).
     if (notMangaBook({ subject: d.subject, workTitle: d.title })) return [];
     if (e && notMangaBook({ publisher: e.publisher, format: e.format })) return [];
+    if (e?.format?.length && e.format.every((f) => EBOOK_FORMAT.test(f))) return [];
     const differs = e?.title && (e.title !== d.title || (e.subtitle ?? '') !== (d.subtitle ?? ''));
     return differs ? [d, e] : [d];
   });
@@ -570,6 +617,8 @@ export function openLibraryListings(docs: OpenLibraryDoc[]): BookListing[] {
     out.push({
       title: d.title,
       subtitle: d.subtitle,
+      ...(d.publisher?.length ? { publisher: d.publisher.join('; ') } : {}),
+      ...(d.author_name?.length ? { authors: d.author_name } : {}),
       language: d.language?.includes('eng') ? 'en' : d.language?.length ? d.language[0] : null,
       publishedDate: openLibraryDate(d.publish_date),
       // The publisher's own edition before a library rebind of it.
@@ -763,18 +812,32 @@ export function isDigitalIsbn(isbn: string | null | undefined): boolean {
 
 /** English publishers that only sell digital books (their entries often have no notes). */
 export const DIGITAL_PUBLISHERS =
-  /\b(?:renta|coolmic|comikey|lezhin|tapas|tappytoon|pocket comics|inkr|futekiya|emaqi|toomics|manta|manga up|mangamo|j-novel|cmoa|manga\.club|honto|ebookjapan|kodansha us(?:a)? digital|line manga|piccoma|mangaplaza|medibang|sb creative|digital manga guild|dmg)\b/i;
+  /\b(?:(?:ebook)?renta|coolmic|comikey|lezhin|tapas(?:tic)?|tappytoon|pocket comics|inkr|futekiya|emaqi|toomics|manta|manga ?up|mangamo|j-novel|cmoa|manga\.? ?club|honto|ebookjapan|kodansha us(?:a)? digital|line manga|piccoma|manga ?plaza|manga ?planet|manga ?million|manga reborn|manga mirai|manga ?box|manga ?toon|medibang|media do|s(?:oft)?b(?:ank)? creative|harlequin k\.? ?k|digital manga guild|dmg|lalatoon|copin|bisoubisou|dlsite|book ?walker|crunchyroll|day comics|spottoon|honeytoon|toptoon|kross komics|bilibili|webcomics|webnovel|dashtoon|g2comix|yaoicat|irodori|number nine|j comic terrace|eonebook|yuri hub|fakku)\b/i;
 
 /**
- * Whether one of a series' MangaUpdates publisher entries is a printed edition: its notes
- * don't say digital only ("Digital", "Webtoon Version") and the publisher doesn't only sell
- * ebooks. Notes that name print ("Print & Digital") count as printed; no notes at all count
- * too (most print entries just say "27 Vols - Complete").
+ * English publishers that print their manga. Their entries count as printed even with no notes
+ * ("Drawn & Quarterly", "Kuma"); any other publisher has to say so (see printedPublisher).
+ */
+const PRINT_PUBLISHERS =
+  /\b(?:viz|vizbig|shonen jump|shojo beat|shonen sunday|sublime|yen press|ize press|jy|kodansha|vertical|del rey|seven seas|ghost ship|steamship|dark horse|tokyopop|blu|square enix|titan|udon|denpa|kuma|one peace|june|digital manga|dmp|801|doki ?doki|media blasters|cmx|go! ?comi|aurora|deux|adv|central park media|be beautiful|infinity studios|ice kunion|drmaster|yaoi press|broccoli|bandai|fanfare|ponent mon|drawn (?:and|&) quarterly|fantagraphics|last gasp|top shelf|nbm|kana|abrams|pantheon|ablaze|star fruit|glacier bay|kaiten|tuttle|papercutz|ginger blossom|inklore|webtoon unscrolled|rocketship|shogakukan asia|gempak|chuang yi|comicsone|net ?comics|kodama|manga mavericks books|animate international|breakdown press|picturebox|uncivilized|the beguiling|living the line|floating world|new york review|stone bridge|first second|image comics|idw|oni press|penguin|harpercollins|scholastic|graphix|simon (?:and|&) schuster|tyndale|nintendo)\b/i;
+/** Notes that count books, not chapters: "12 Vols - Complete", "1 Omnibus Volume", "Masterpiece Edition". */
+const COUNTS_BOOKS = /\bvols?\b|\bvolumes?\b|\bomnibus|\bedition/i;
+
+/**
+ * Whether one of a series' MangaUpdates publisher entries is a printed edition. Notes that name
+ * print ("Print & Digital", "7 Physical Volumes") settle it. Otherwise the notes don't say digital only ("Digital",
+ * "Webtoon Version"), the publisher doesn't only sell ebooks, and it either is a known print
+ * publisher or its notes count volumes ("27 Vols - Complete"). An unknown name with no notes is
+ * nearly always an ebook store or a chapter app: counting those as printed marked thousands of
+ * Harlequin and webtoon titles printed, and the lookup then saved the prose novels they adapt.
  */
 export function printedPublisher(p: { publisher_name?: string; notes?: string }): boolean {
-  const text = `${p.publisher_name ?? ''} ${p.notes ?? ''}`;
-  if (/\bprint/i.test(text)) return true;
-  return !DIGITAL_ONLY.test(text) && !DIGITAL_PUBLISHERS.test(p.publisher_name ?? '');
+  // "Juné" as "June": accents would end a word early.
+  const name = (p.publisher_name ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const notes = p.notes ?? '';
+  if (/\b(?:print|physical|webtoon unscrolled)/i.test(`${name} ${notes}`)) return true;
+  if (DIGITAL_ONLY.test(`${name} ${notes}`) || DIGITAL_PUBLISHERS.test(name)) return false;
+  return PRINT_PUBLISHERS.test(name) || COUNTS_BOOKS.test(notes);
 }
 
 /**

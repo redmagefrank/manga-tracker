@@ -3,6 +3,25 @@
 What changed in Manga Tracker, newest first. The label in quotes is what the app's
 version line (☰ menu) shows once that change has reached your phone.
 
+## December 23, 2026
+
+- The full catalogue run is on hold while its checks are fixed. It now has a switch
+  (admin.settings catalog_backfill): 'on' adds series, 'hold' only checks the English list and
+  the series already here, 'off' stops it. It also holds itself when the database is 80% full.
+- Titles sold in English only as ebooks no longer count as printed. MangaUpdates lists many
+  ebook stores and chapter apps with no notes (Harlequin K.K., SoftBank Creative, Tapastic,
+  Lalatoon), and those had passed. A publisher now has to be a known print publisher, say
+  "print", or count volumes. Every title marked printed is checked again.
+- A novel with the same name is no longer saved as the manga: the book can't be older than the
+  manga, and a book matched by name alone must come from a manga publisher.
+- Ebook ISBNs from Seven Seas, Yen Press and others are spotted by having no cover at Penguin
+  Random House or Amazon, and passed over for the printed book.
+- More missing ISBNs are found, mostly for volume 1: books listed with no volume number (Black
+  Torch), under an earlier English title (No Longer Heroine, once "Heroine No More"), and just
+  before the first or after the last known volume.
+- A volume printed again by another publisher now has a place to be kept, with its own ISBN
+  (volume_printings). The app doesn't show these yet.
+
 ## December 21, 2026
 
 - Books flagged "ISBN from a different publisher than the volumes around it" were checked by

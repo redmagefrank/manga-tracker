@@ -82,6 +82,7 @@ import {
   type HealthVolume,
   type SweepSeries,
 } from '../_shared/health.ts';
+import { englishPublishers } from '../_shared/mangaupdates.ts';
 import { LIST_RULES_UPDATED_AT, syncEnglishVolumes } from '../_shared/volume-lookup.ts';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
@@ -1373,10 +1374,29 @@ const LANE_LINK_RECHECK_DAYS = 30; // and checked again this often, to catch lin
 const MU_API = 'https://api.mangaupdates.com/v1';
 const ENGLISH_LIST_PAGES_PER_RUN = 3; // 100 titles a page: the whole list (~25,000) in about a day
 const ENGLISH_CHECKS_PER_RUN = 20; // series pages read per run (printed or digital only)
+const ENGLISH_CHECKS_WHILE_HELD = 60; // while no series are added, the run has time for more
+const LANE_DATABASE_PAUSE = 0.8; // no series are added past this share of the database's limit
+
 const ENGLISH_MATCHES_PER_RUN = 10; // AniList searches per run
 const ENGLISH_PASS_DAYS = 7; // the list is walked again weekly, for new licenses
 const ENGLISH_MATCH_QUERY = `query ($s: String) { Page(perPage: 8) { media(search: $s, type: MANGA) {
   id popularity isAdult format countryOfOrigin startDate { year } title { english romaji native } synonyms } } }`;
+
+/**
+ * The owner's switch for the catalogue (admin.settings catalog_backfill): 'on' adds series,
+ * 'hold' keeps checking the English list and the series already here but adds none, 'off' stops
+ * the lane. Anything else, or no answer, counts as 'hold', and so does a nearly full database.
+ */
+async function backfillSwitch(db: Client): Promise<{ mode: 'on' | 'hold' | 'off'; why?: string }> {
+  const { data, error } = await db.rpc('catalog_backfill_state');
+  if (error) return { mode: 'hold', why: `switch not read (${error.message})` };
+  const s = (data ?? {}) as { setting?: string; database_bytes?: number };
+  if (s.setting === 'off') return { mode: 'off', why: 'switched off' };
+  if (s.setting !== 'on') return { mode: 'hold', why: 'on hold' };
+  if (Number(s.database_bytes ?? 0) >= DATABASE_LIMIT_BYTES * LANE_DATABASE_PAUSE)
+    return { mode: 'hold', why: 'database over 80% full' };
+  return { mode: 'on' };
+}
 
 async function muFetch(path: string, body?: unknown) {
   const res = await fetch(`${MU_API}${path}`, {
@@ -1400,7 +1420,7 @@ async function muFetch(path: string, body?: unknown) {
  *    english_print, which the lane adds first. Titles no entry fits are left for a person.
  * MangaUpdates or AniList being down just ends the step for this run.
  */
-async function feedEnglishIndex(db: Client, dry: boolean) {
+async function feedEnglishIndex(db: Client, dry: boolean, checks = ENGLISH_CHECKS_PER_RUN) {
   const out: Record<string, unknown> = {};
   const { data: state, error: stateErr } = await db.from('english_index_state').select('*').eq('id', 1).single();
   if (stateErr || !state) return `skipped: ${stateErr?.message ?? 'no state'}`;
@@ -1449,14 +1469,16 @@ async function feedEnglishIndex(db: Client, dry: boolean) {
   // 2. Printed or digital only.
   const { data: toCheck } = await db
     .from('english_index')
-    .select('mu_id')
+    .select('mu_id, anilist_id')
     .is('print', null)
     .order('listed_at')
-    .limit(ENGLISH_CHECKS_PER_RUN);
+    .limit(checks);
+  const checksStarted = Date.now();
   let printed = 0;
   let digital = 0;
   try {
-    for (const { mu_id } of (toCheck ?? []) as { mu_id: number }[]) {
+    for (const { mu_id, anilist_id } of (toCheck ?? []) as { mu_id: number; anilist_id: number | null }[]) {
+      if (Date.now() - checksStarted > 50e3) break;
       const d = (await muFetch(`/series/${mu_id}`)) as {
         title?: string;
         associated?: { title?: string }[];
@@ -1469,7 +1491,19 @@ async function feedEnglishIndex(db: Client, dry: boolean) {
         .filter((n): n is string => Boolean(n && n.length <= 300))
         .slice(0, 40);
       if (!dry)
-        await db.from('english_index').update({ print, names, checked_at: new Date().toISOString() }).eq('mu_id', mu_id);
+        await db
+          .from('english_index')
+          .update({ print, names, publishers: d.publishers ?? [], checked_at: new Date().toISOString() })
+          .eq('mu_id', mu_id);
+      // Checked again (after a rule change): its AniList entry is marked to match.
+      if (!dry && anilist_id) {
+        const { count } = await db
+          .from('english_index')
+          .select('mu_id', { count: 'exact', head: true })
+          .eq('anilist_id', anilist_id)
+          .eq('print', true);
+        await db.from('title_index').update({ english_print: Boolean(count) }).eq('anilist_id', anilist_id);
+      }
     }
   } catch (e) {
     out.checkError = e instanceof Error ? e.message : String(e);
@@ -1559,7 +1593,7 @@ async function feedEnglishIndex(db: Client, dry: boolean) {
 async function addFromMangaUpdates(db: Client) {
   const { data: next, error } = await db
     .from('english_index')
-    .select('mu_id, title, type, names')
+    .select('mu_id, title, type, year, names, publishers')
     .eq('print', true)
     .not('matched_at', 'is', null)
     .is('anilist_id', null)
@@ -1567,7 +1601,9 @@ async function addFromMangaUpdates(db: Client) {
     .order('matched_at')
     .limit(1);
   if (error) return `skipped: ${error.message}`;
-  const r = (next ?? [])[0] as { mu_id: number; title: string; type: string; names: string[] | null } | undefined;
+  const r = (next ?? [])[0] as
+    | { mu_id: number; title: string; type: string; year: number | null; names: string[] | null; publishers: MuPublisher[] | null }
+    | undefined;
   if (!r) return null;
   const done = (patch: Record<string, unknown>) =>
     db.from('english_index').update({ added_at: new Date().toISOString(), ...patch }).eq('mu_id', r.mu_id);
@@ -1604,6 +1640,10 @@ async function addFromMangaUpdates(db: Client) {
   const res = await syncEnglishVolumes(db, row as never, entry.titles.map((t) => t.title), {
     google: false,
     mangaUpdates: true,
+    // AniList has no entry to say when it began: a book older than the manga is what it was
+    // adapted from, or another book with its name.
+    startYear: r.year,
+    publishers: englishPublishers({ publishers: r.publishers ?? [] }),
   });
   const { count } = await db
     .from('volumes')
@@ -1636,25 +1676,30 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
   const timeLeft = () => Date.now() - started < 100e3;
   const out: Record<string, unknown> = {};
   summary.catalog = out;
+  const backfill = await backfillSwitch(db);
+  out.backfill = backfill.why ? `${backfill.mode}: ${backfill.why}` : backfill.mode;
+  if (backfill.mode === 'off') return;
+  const adding = backfill.mode === 'on';
 
   // 0. The English list (MangaUpdates): a little listing, checking and matching each run.
   try {
-    out.english = await feedEnglishIndex(db, dry);
+    out.english = await feedEnglishIndex(db, dry, adding ? ENGLISH_CHECKS_PER_RUN : ENGLISH_CHECKS_WHILE_HELD);
   } catch (e) {
     out.english = `failed: ${e instanceof Error ? e.message : e}`;
   }
 
-  // 1. New series from the search index (English-printed ones first).
+  // 1. New series from the search index: only ones with a printed English edition. A popular
+  //    title MangaUpdates lists no English print for could only match another book by its name.
   const retryBefore = new Date(Date.now() - LANE_RECHECK_DAYS * 864e5).toISOString();
   const { data: index, error: indexErr } = await db
     .from('title_index')
     .select('anilist_id')
     .eq('is_adult', false)
+    .eq('english_print', true)
     .or(`catalog_checked_at.is.null,catalog_checked_at.lt.${retryBefore}`)
     .order('catalog_checked_at', { ascending: true, nullsFirst: true })
-    .order('english_print', { ascending: false, nullsFirst: false })
     .order('popularity', { ascending: false })
-    .limit(20);
+    .limit(adding ? 20 : 0);
   // Before the migration that adds catalog_checked_at: skip quietly.
   if (indexErr) return void (summary.catalog = `skipped: ${indexErr.message}`);
   const ids = ((index ?? []) as { anilist_id: number }[]).map((r) => r.anilist_id);
@@ -1736,7 +1781,7 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
   if (failed.length) out.failed = failed;
 
   // 1b. One English-printed series no AniList entry fits, added straight from MangaUpdates.
-  if (timeLeft() && !dry) {
+  if (adding && timeLeft() && !dry) {
     try {
       out.fromMangaUpdates = await addFromMangaUpdates(db);
     } catch (e) {
