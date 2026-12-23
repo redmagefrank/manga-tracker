@@ -50,7 +50,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test": "node --experimental-strip-types --no-warnings --test tests/lib.test.ts tests/exact-contents.test.ts tests/series-cases.test.ts tests/reported-books.test.ts tests/first-volume.test.ts tests/english-index.test.ts tests/cover-copies.test.ts tests/removal-warning.test.ts tests/sweep-guards.test.ts",
+    "test": "node --experimental-strip-types --no-warnings --test tests/lib.test.ts tests/exact-contents.test.ts tests/series-cases.test.ts tests/reported-books.test.ts tests/first-volume.test.ts tests/english-index.test.ts tests/cover-copies.test.ts tests/removal-warning.test.ts tests/sweep-guards.test.ts tests/print-checks.test.ts",
     "typecheck": "tsc --noEmit",
     "phone": "expo start"
   },

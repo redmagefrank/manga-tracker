@@ -5,14 +5,22 @@
 // Google Books (optional API key) and Open Library search (no key).
 
 import { aniListInfo } from './anilist-info.ts';
-import { imageSize, isPlaceholderCover } from './cover-sources.ts';
-import { type LineBook, listingFitsSlot, neighbourIsbns } from './isbn-neighbours.ts';
+import { imageSize, isPlaceholderCover, toIsbn10 } from './cover-sources.ts';
+import {
+  edgeIsbns,
+  type LineBook,
+  listingFitsSlot,
+  neighbourIsbns,
+  plainFirstVolume,
+  renamedVolume,
+} from './isbn-neighbours.ts';
 import { exactContents } from './exact-contents.ts';
 import { mangaUpdatesInfo } from './mangaupdates.ts';
 import { normalizeTitle } from './titles.ts';
 import { wikipediaVolumes } from './wikipedia.ts';
 import {
   isDigitalIsbn,
+  mangaPublisherFits,
   mergeOmnibuses,
   notMangaBook,
   oddPublisherIsbn,
@@ -25,6 +33,7 @@ import {
   lineSearchName,
   type ShelfRow,
   parseVolumes,
+  publisherGroup,
   searchNames,
   singleVolume,
   strayIsbns,
@@ -175,6 +184,57 @@ export async function hasPrintCover(isbn: string): Promise<boolean | null> {
   }
 }
 
+/** Books out before this rarely had an ebook of their own, and old ones often have no picture. */
+const EBOOK_ERA = '2012-01-01';
+
+/**
+ * Whether an ISBN is most likely an ebook's: a book that has been out a while, with no cover at
+ * Penguin Random House and none at Amazon, which files print books under their ISBN-10 and
+ * ebooks under codes of its own (No Longer Heroine 1: a picture for the paperback
+ * 978-1-9753-4648-5, none for the ebook 978-1-9753-4649-2). Seven Seas and Yen Press number
+ * their ebooks like their print books, so isDigitalIsbn can't tell. False whenever it can't be
+ * judged: 979-8 ISBNs (Amazon has no ISBN-10 for them), older, undated or new books, no answer.
+ */
+export async function likelyEbook(isbn: string, releaseDate: string | null): Promise<boolean> {
+  const settled = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+  if (!isbn.startsWith('978') || !releaseDate || releaseDate < EBOOK_ERA || releaseDate > settled) return false;
+  if ((await hasPrintCover(isbn)) !== false) return false;
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 8000);
+  try {
+    const url = `https://m.media-amazon.com/images/P/${toIsbn10(isbn)}.01._SCLZZZZZZZ_.jpg`;
+    const res = await fetch(url, { signal: abort.signal });
+    if (!res.ok) {
+      await res.body?.cancel();
+      return false;
+    }
+    const size = imageSize(new Uint8Array(await res.arrayBuffer()));
+    return !!size && isPlaceholderCover(url, size.width, size.height);
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** At most this many books get the ebook check per lookup. */
+const MAX_EBOOK_CHECKS = 40;
+
+/** Volumes with a likely ebook's ISBN lose it (and its cover), so the print one is looked for. */
+async function withoutEbooks(volumes: ParsedVolume[], trusted: ParsedVolume[]): Promise<ParsedVolume[]> {
+  const sure = new Set(trusted.map((v) => v.isbn).filter(Boolean));
+  const queue = volumes.filter((v) => v.isbn && !sure.has(v.isbn)).slice(0, MAX_EBOOK_CHECKS);
+  const ebooks = new Set<string>();
+  const worker = async () => {
+    for (let v = queue.shift(); v; v = queue.shift())
+      if (await likelyEbook(v.isbn!, v.releaseDate)) ebooks.add(v.isbn!);
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  return ebooks.size
+    ? volumes.map((v) => (v.isbn && ebooks.has(v.isbn) ? { ...v, isbn: null, coverUrl: null } : v))
+    : volumes;
+}
+
 /** Whether any saved single of the series has a print cover at Penguin Random House. */
 async function anySinglePrinted(db: Db, seriesId: string): Promise<boolean> {
   const { data } = await db
@@ -311,7 +371,51 @@ export type EnglishEditions = {
   digital?: number[];
   /** The series' name as the books write it, when it differs from AniList's (see subtitleTwins). */
   bookNames?: string[];
+  /** The same volumes from another publisher (see otherPrintings). */
+  printings?: Printing[];
 };
+
+/** A volume printed again by another publisher, under an ISBN of its own. */
+export type Printing = {
+  number: number;
+  isbn: string;
+  publisher: string;
+  releaseDate: string | null;
+  approximateDate: boolean;
+};
+
+/**
+ * Volumes that came out in English from more than one publisher (Tokyopop, then Kodansha): the
+ * list keeps one book per volume, and the others are kept as printings of it. Only where both
+ * books name a known manga publisher and the two differ, since a second ISBN from the same
+ * publisher is most often the ebook.
+ */
+export function otherPrintings(volumes: ParsedVolume[], listings: BookListing[], names: string[]): Printing[] {
+  const group = new Map(listings.filter((l) => l.isbn13).map((l) => [l.isbn13!, publisherGroup(l.publisher)]));
+  const chosen = new Map(volumes.filter((v) => v.isbn).map((v) => [v.number, v.isbn!]));
+  const out = new Map<string, Printing>();
+  for (const g of new Set(group.values())) {
+    if (!g) continue;
+    // Read a publisher's books on their own: the full list picks one book per number.
+    const own = parseVolumes(
+      listings.filter((l) => l.isbn13 && group.get(l.isbn13) === g),
+      names,
+    );
+    for (const v of own) {
+      const main = chosen.get(v.number);
+      const mainGroup = main ? group.get(main) : null;
+      if (!v.isbn || v.inferred || !mainGroup || mainGroup === g || isDigitalIsbn(v.isbn)) continue;
+      out.set(v.isbn, {
+        number: v.number,
+        isbn: v.isbn,
+        publisher: g,
+        releaseDate: v.releaseDate,
+        approximateDate: v.approximateDate,
+      });
+    }
+  }
+  return [...out.values()];
+}
 
 export type LookupOptions = {
   /** Google Books API key; without one, Google Books is skipped. */
@@ -338,6 +442,8 @@ export type LookupOptions = {
    * it is can't be taken for volume 1 (it may be another book with the same name).
    */
   multiVolume?: boolean;
+  /** Publishers of the printed English edition, from MangaUpdates (see mangaPublisherFits). */
+  publishers?: string[];
   /** Year the series began: a book published before it is another book with the same name. */
   startYear?: number | null;
 };
@@ -436,9 +542,13 @@ export async function findEnglishVolumes(
   // known to have several volumes isn't: an unnumbered listing could be any of them, or another
   // book with the same name, so no volume is guessed from it.
   if (!volumes.length && !omnibuses.length && !options.multiVolume) {
-    const one = singleVolume(listings, allNames, options.oneVolume);
+    // Only the name says it's this series, so its publisher has to fit too: the romance novel a
+    // manga was adapted from has the same title.
+    const own = listings.filter((l) => mangaPublisherFits(l.publisher, options.publishers ?? []));
+    const one = singleVolume(own, allNames, options.oneVolume);
     if (one) volumes = [one];
   }
+  if (options.printCheck !== false) volumes = await withoutEbooks(volumes, wiki.volumes);
   return {
     volumes,
     omnibuses,
@@ -447,6 +557,7 @@ export async function findEnglishVolumes(
     digital: [...digital],
     problems: [...trouble],
     bookNames,
+    printings: otherPrintings(volumes, listings, allNames),
   };
 }
 
@@ -748,6 +859,37 @@ async function dropStrayIsbns(db: Db, seriesId: string) {
     .in('id', ids);
 }
 
+/**
+ * Saves the other publishers' printings of volumes the series has (volume_printings). One that
+ * is a book of its own somewhere in the catalogue (a reprint followed as its own series, like
+ * Kodansha's Sailor Moon) or likely an ebook is left out.
+ */
+async function savePrintings(db: Db, seriesId: string, found: Printing[]): Promise<number> {
+  const isbns = found.map((p) => p.isbn);
+  const [vols, books, known] = await Promise.all([
+    db.from('volumes').select('id, number').eq('series_id', seriesId).eq('edition', 'standard'),
+    db.from('volumes').select('isbn').in('isbn', isbns),
+    db.from('volume_printings').select('isbn').in('isbn', isbns),
+  ]);
+  if (vols.error || books.error || known.error) return 0; // before the migration that adds the table
+  const have = new Set([...(books.data ?? []), ...(known.data ?? [])].map((r: { isbn: string }) => r.isbn));
+  const idOf = new Map(((vols.data ?? []) as { id: string; number: number }[]).map((v) => [v.number, v.id]));
+  const rows = [];
+  for (const p of found.filter((x) => !have.has(x.isbn) && idOf.has(x.number)).slice(0, MAX_EBOOK_CHECKS)) {
+    if (await likelyEbook(p.isbn, p.releaseDate)) continue;
+    rows.push({
+      volume_id: idOf.get(p.number),
+      isbn: p.isbn,
+      publisher: p.publisher,
+      release_date: p.releaseDate,
+      date_approximate: p.approximateDate,
+    });
+  }
+  if (!rows.length) return 0;
+  await db.from('volume_printings').upsert(rows, { onConflict: 'isbn', ignoreDuplicates: true });
+  return rows.length;
+}
+
 const MAX_ISBN_SEARCHES = 15; // per series per sync: keeps a sync quick and within Google's daily limit
 const MAX_NEIGHBOUR_LOOKUPS = 24; // ISBN lookups per series per sync for books found by their neighbours
 
@@ -763,8 +905,20 @@ async function findByNeighbours(
   names: string[],
   collected: { from: number; to: number } | null,
   budget: { left: number },
+  authors: readonly string[] = [],
 ): Promise<ParsedVolume | null> {
   const fits: ParsedVolume[] = [];
+  // Before the first known book or after the last: the ISBNs the run points to.
+  if (!collected)
+    for (const isbn of edgeIsbns(line, slot, used)) {
+      if (budget.left <= 0) return null;
+      budget.left--;
+      const listings = await fetchOpenLibrary('q', `isbn:${isbn}`).catch(() => [] as BookListing[]);
+      for (const l of listings.map((x) => ({ ...x, isbn13: isbn }))) {
+        const fit = listingFitsSlot(l, names, slot, null) ?? renamedVolume(l, slot, authors);
+        if (fit) return fit;
+      }
+    }
   for (const isbn of neighbourIsbns(line, slot, used)) {
     if (budget.left <= 0) return null; // not every ISBN was looked at: a single fit isn't proof
     budget.left--;
@@ -790,6 +944,8 @@ export async function fillMissingIsbns(
   publisher = '',
   /** Volumes the English edition is known to have (from MangaUpdates): searched up to here too. */
   knownCount = 0,
+  /** Family names of the writer and artist, for books filed under an earlier title. */
+  authors: string[] = [],
 ): Promise<number> {
   const { data, error } = await db
     .from('volumes')
@@ -840,11 +996,14 @@ export async function fillMissingIsbns(
     stray(hit) || (hit.isbn !== null && oddPublisherIsbn(singles, hit.number, hit.isbn));
   const todo = singles.filter((r) => !r.isbn && r.number <= lastOut && !covered(r.number)).slice(0, MAX_ISBN_SEARCHES);
   if (!todo.length) return 0;
-  const name = searchNames(names)[0];
+  const [name, otherName] = searchNames(names);
   if (!name) return 0;
 
   let filled = 0;
   const budget = { left: MAX_NEIGHBOUR_LOOKUPS };
+  // Books likely to be ebooks (see likelyEbook) are passed over, and the next search tried.
+  const print = async (hit: ParsedVolume | null | undefined) =>
+    hit?.isbn && !(await likelyEbook(hit.isbn, hit.releaseDate)) ? hit : null;
   const queue = [...todo];
   const worker = async () => {
     for (let r = queue.shift(); r; r = queue.shift()) {
@@ -853,24 +1012,45 @@ export async function fillMissingIsbns(
         parseVolumes(listings, names).find(
           (v) => v.number === r.number && v.isbn && !used.has(v.isbn) && !wrongBook(v),
         );
-      let hit = pick(await fetchOpenLibrary('q', `${name} ${r.number}`, publisher).catch(() => [] as BookListing[]));
+      let hit = await print(
+        pick(await fetchOpenLibrary('q', `${name} ${r.number}`, publisher).catch(() => [] as BookListing[])),
+      );
       // Some publishers number "Tokyo Aliens 09", which a search for "9" doesn't find.
       if (!hit && r.number < 10)
-        hit = pick(await fetchOpenLibrary('q', `${name} 0${r.number}`, publisher).catch(() => [] as BookListing[]));
+        hit = await print(
+          pick(await fetchOpenLibrary('q', `${name} 0${r.number}`, publisher).catch(() => [] as BookListing[])),
+        );
+      // Filed under another of its names (an earlier English title, the romaji).
+      if (!hit && otherName)
+        hit = await print(
+          pick(await fetchOpenLibrary('q', `${otherName} ${r.number}`, publisher).catch(() => [] as BookListing[])),
+        );
+      // Volume 1 filed with no number at all.
+      if (!hit && r.number === 1) {
+        const plain = plainFirstVolume(
+          await fetchOpenLibrary('title', name, publisher).catch(() => [] as BookListing[]),
+          names,
+          singles,
+          used,
+        );
+        if (plain && !wrongBook(plain)) hit = await print(plain);
+      }
       // Filed under another name: found by the ISBNs of the volumes around it.
       if (!hit) {
-        const near = await findByNeighbours(singles, r.number, used, names, null, budget);
-        if (near && !wrongBook(near)) hit = near;
+        const near = await findByNeighbours(singles, r.number, used, names, null, budget, authors);
+        if (near && !wrongBook(near)) hit = await print(near);
       }
       if (!hit && useGoogle)
-        hit = pick(
-          await fetchListings(
-            googleKey,
-            name,
-            1,
-            `intitle:${r.number}${publisher ? ` inpublisher:"${publisher.replace(/"/g, '')}"` : ''}`,
-            20,
-          ).catch(() => [] as BookListing[]),
+        hit = await print(
+          pick(
+            await fetchListings(
+              googleKey,
+              name,
+              1,
+              `intitle:${r.number}${publisher ? ` inpublisher:"${publisher.replace(/"/g, '')}"` : ''}`,
+              20,
+            ).catch(() => [] as BookListing[]),
+          ),
         );
       if (!hit?.isbn) continue;
       used.add(hit.isbn);
@@ -1077,12 +1257,11 @@ export async function syncEnglishVolumes(
   const status = al?.status ?? (mu?.englishComplete ? 'FINISHED' : null);
   if (status && status !== (series as { status?: string | null }).status)
     await db.from('series').update({ status }).eq('id', series.id);
-  const { volumes, omnibuses, wikipediaFailed, problems, fromWikipedia, digital, bookNames } = await findEnglishVolumes(
-    series,
-    otherNames,
-    {
+  const { volumes, omnibuses, wikipediaFailed, problems, fromWikipedia, digital, bookNames, printings } =
+    await findEnglishVolumes(series, otherNames, {
       ...options,
       authors: options.authors ?? al?.authors,
+      publishers: options.publishers ?? mu?.englishPublishers,
       oneVolume: options.oneVolume ?? (al?.volumes === 1 || al?.format === 'ONE_SHOT' || mu?.englishVolumes === 1),
       multiVolume: options.multiVolume ?? ((al?.volumes ?? 0) > 1 || (mu?.englishVolumes ?? 0) > 1),
       startYear: options.startYear ?? al?.startYear,
@@ -1091,8 +1270,7 @@ export async function syncEnglishVolumes(
         // MangaUpdates' count is the English edition's. AniList's is the Japanese one, so it
         // only trims what runs past Wikipedia's English list (parseVolumes never cuts below it).
         (mu?.englishComplete && mu.englishVolumes ? mu.englishVolumes : status === 'FINISHED' ? al?.volumes : null),
-    },
-  );
+    });
   // MangaUpdates knows the English edition has more volumes than were found: add the missing
   // numbers as placeholders, so each is looked up on its own below. That includes a series
   // where none was found: its listings didn't name their volume, so no number was guessed.
@@ -1185,7 +1363,9 @@ export async function syncEnglishVolumes(
     options.google !== false,
     series.publisher_en?.trim() ?? '',
     series.publisher_en ? 0 : (mu?.englishVolumes ?? 0),
+    options.authors ?? al?.authors,
   ).catch(() => 0);
+  if (printings?.length && !series.publisher_en) await savePrintings(db, series.id, printings).catch(() => 0);
   // A regular 3-in-1 (etc.) line with books missing or without the volumes they hold.
   const collectedFound = await fillCollectedBooks(
     db,
