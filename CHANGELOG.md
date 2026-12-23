@@ -21,6 +21,9 @@ version line (☰ menu) shows once that change has reached your phone.
   before the first or after the last known volume.
 - A volume printed again by another publisher now has a place to be kept, with its own ISBN
   (volume_printings). The app doesn't show these yet.
+- The full catalogue run keeps a printed series when it can't find its books, marked "No English
+  volumes found" and looked up again, instead of removing it for 60 days. About 1,300 dropped
+  so far go back in the queue.
 
 ## December 21, 2026
 

@@ -1352,16 +1352,16 @@ async function refreshTitleIndex(db: Client, dry: boolean, summary: Summary, pag
 
 const LANE_NEW_PER_RUN = 4; // new series per 10-minute run: every English-printed series in a few weeks
 const LANE_RESYNC_DAYS = 60; // series nobody follows are looked up again this often
-const LANE_RECHECK_DAYS = 60; // titles with no English volumes found are tried again
+const LANE_RECHECK_DAYS = 60; // titles AniList gave no usable entry for are tried again
 const LANE_LINKS_PER_RUN = 30; // volumes of unfollowed series given a checked cover link per run
 const LANE_LINK_RECHECK_DAYS = 30; // and checked again this often, to catch links that broke
 
 /**
  * Catalog sweep, slow lane (mode "catalog", every 10 minutes): fills the catalogue ahead of
  * anyone adding a series. Each run:
- * 1. adds a couple of the most popular titles from the search index that have no series yet,
- *    and looks up their English volumes (no Google; a title with no English books found is
- *    removed again and retried in LANE_RECHECK_DAYS),
+ * 1. adds a few of the most popular titles from the search index that are printed in English
+ *    and have no series yet, and looks up their English volumes (no Google; a title with no
+ *    books found yet is kept, and step 2 looks it up again),
  * 2. looks up again one series that hasn't been for LANE_RESYNC_DAYS (series nobody follows;
  *    followed ones are refreshed every few days by the hourly job), or else the unfollowed
  *    series the catalog sweep most needs to check, and saves what still looks wrong for the
@@ -1650,23 +1650,14 @@ async function addFromMangaUpdates(db: Client) {
     .select('id', { count: 'exact', head: true })
     .eq('series_id', row.id)
     .not('isbn', 'is', null);
-  if (!count) {
-    // A catalogue was down: tried again on a later run. Otherwise no English books: not kept.
-    const outage = Boolean(res.wikipediaFailed || res.problems?.length);
-    const { count: follows } = await db
-      .from('user_series')
-      .select('series_id', { count: 'exact', head: true })
-      .eq('series_id', row.id);
-    if (!follows) await db.from('series').delete().eq('id', row.id);
-    if (outage) {
-      // To the back of the queue, so one series can't hold up the rest.
-      await db.from('english_index').update({ matched_at: new Date().toISOString() }).eq('mu_id', r.mu_id);
-      return `${r.title}: retry later`;
-    }
-    await done({ add_note: 'no printed English books found' });
-    return `${r.title}: no English books found`;
-  }
+  // MangaUpdates lists a printed edition, so the series is kept even with no books found yet: it
+  // scores "No English volumes found" and is looked up again by the sweep. After an outage it
+  // isn't scored, which makes it the next one looked up.
   if (!res.wikipediaFailed && !res.problems?.length) await saveHealth(db, row as never, res.mangaUpdates);
+  if (!count) {
+    await done({ series_id: row.id, add_note: 'added, no books found yet' });
+    return `${r.title}: added, no books found yet`;
+  }
   await done({ series_id: row.id, add_note: `added with ${count} books` });
   return `${r.title}: added (${count} books)`;
 }
@@ -1755,21 +1746,11 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
             .select('id', { count: 'exact', head: true })
             .eq('series_id', row.id)
             .not('isbn', 'is', null);
-          if (count) {
-            added.push(name);
-            // Scored right away for Needs attention, from the lookup just done.
-            if (!res.wikipediaFailed && !res.problems?.length) await saveHealth(db, row as never, res.mangaUpdates);
-          } else {
-            // No English books found (most often not published in English): not kept, so the
-            // catalogue holds only series with English volumes. Unless someone followed it
-            // meanwhile.
-            const { count: follows } = await db
-              .from('user_series')
-              .select('series_id', { count: 'exact', head: true })
-              .eq('series_id', row.id);
-            if (!follows) await db.from('series').delete().eq('id', row.id);
-            noBooks.push(name);
-          }
+          // Only titles MangaUpdates lists in print get here, so one with no books found yet is
+          // kept too: it scores "No English volumes found" and is looked up again by the sweep.
+          // After an outage it isn't scored, which makes it the next one looked up.
+          (count ? added : noBooks).push(name);
+          if (!res.wikipediaFailed && !res.problems?.length) await saveHealth(db, row as never, res.mangaUpdates);
           await markChecked([id]);
         } catch (e) {
           failed.push(`${name}: ${e instanceof Error ? e.message : e}`);
@@ -1777,7 +1758,7 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
       }
     }
   }
-  Object.assign(out, { added, noEnglishBooks: noBooks });
+  Object.assign(out, { added, addedWithoutBooks: noBooks });
   if (failed.length) out.failed = failed;
 
   // 1b. One English-printed series no AniList entry fits, added straight from MangaUpdates.
