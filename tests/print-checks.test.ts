@@ -49,6 +49,11 @@ test('print check: physical books beside a digital run, and small print houses',
     ['PictureBox', ''],
     ['Breakdown Press', ''],
     ['ComicsOne', ''],
+    ['Crossed Hearts', 'December 2026'],
+    ['Ink Pop', 'Spring 2027'],
+    ['Omoi', ''],
+    ['Alien Books', ''],
+    ["Devil's Due Publishing", ''],
   ])
     assert.equal(printedPublisher(english(name, notes)), true, `${name} ${notes}`);
 });

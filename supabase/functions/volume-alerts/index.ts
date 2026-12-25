@@ -715,6 +715,14 @@ async function saveHealth(
   return problems.length ? [`${score}% complete`, ...problems] : [];
 }
 
+/** A catalogue was down during this series' lookup: it waits a few hours before its next one. */
+async function retryLater(db: Client, seriesId: string) {
+  await db
+    .from('series')
+    .update({ health_retry_after: new Date(Date.now() + SWEEP_RETRY_HOURS * 3600e3).toISOString() })
+    .eq('id', seriesId);
+}
+
 const HEALTH_BATCH = 4; // series looked over per hourly run (a retry is a full lookup)
 // Series whose problems are worked out again from saved books per run (no lookups: cheap).
 const HEALTH_CATCH_UP = 40;
@@ -785,11 +793,7 @@ async function health(db: Client, dry: boolean, summary: Summary) {
       // place every hour.
       if (res.wikipediaFailed || res.problems?.length) {
         report[s.title_display] = [`retry later (${(res.problems ?? []).join('; ') || 'Wikipedia unreachable'})`];
-        if ('health_retry_after' in s)
-          await db
-            .from('series')
-            .update({ health_retry_after: new Date(Date.now() + SWEEP_RETRY_HOURS * 3600e3).toISOString() })
-            .eq('id', s.id);
+        if ('health_retry_after' in s) await retryLater(db, s.id);
         continue;
       }
       report[s.title_display] = await saveHealth(db, s, res.mangaUpdates, swept);
@@ -1652,8 +1656,9 @@ async function addFromMangaUpdates(db: Client) {
     .not('isbn', 'is', null);
   // MangaUpdates lists a printed edition, so the series is kept even with no books found yet: it
   // scores "No English volumes found" and is looked up again by the sweep. After an outage it
-  // isn't scored, which makes it the next one looked up.
+  // isn't scored, and is looked up again a few hours later.
   if (!res.wikipediaFailed && !res.problems?.length) await saveHealth(db, row as never, res.mangaUpdates);
+  else await retryLater(db, row.id);
   if (!count) {
     await done({ series_id: row.id, add_note: 'added, no books found yet' });
     return `${r.title}: added, no books found yet`;
@@ -1748,9 +1753,10 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
             .not('isbn', 'is', null);
           // Only titles MangaUpdates lists in print get here, so one with no books found yet is
           // kept too: it scores "No English volumes found" and is looked up again by the sweep.
-          // After an outage it isn't scored, which makes it the next one looked up.
+          // After an outage it isn't scored, and is looked up again a few hours later.
           (count ? added : noBooks).push(name);
           if (!res.wikipediaFailed && !res.problems?.length) await saveHealth(db, row as never, res.mangaUpdates);
+          else await retryLater(db, row.id);
           await markChecked([id]);
         } catch (e) {
           failed.push(`${name}: ${e instanceof Error ? e.message : e}`);
@@ -1799,8 +1805,11 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
           .from('user_series')
           .select('series_id', { count: 'exact', head: true })
           .eq('series_id', s.id);
-        if (!res.wikipediaFailed && !res.problems?.length && !follows)
-          out.health = await saveHealth(db, s, res.mangaUpdates);
+        // It waits a few hours, so an outage that lasts doesn't hold this place every run.
+        if (res.wikipediaFailed || res.problems?.length) {
+          out.retryLater = res.problems ?? [];
+          await retryLater(db, s.id);
+        } else if (!follows) out.health = await saveHealth(db, s, res.mangaUpdates);
       } catch (e) {
         out.resyncFailed = `${s.title_display}: ${e instanceof Error ? e.message : e}`;
       }
@@ -1821,7 +1830,7 @@ async function unfollowedDue(db: Client) {
   const unfollowed = () => db.from('series').select('*, user_series(series_id)').is('user_series', null);
   const results = await Promise.all([
     unfollowed().not('health_requested_at', 'is', null).limit(20),
-    unfollowed().is('health_checked_at', null).limit(20),
+    unfollowed().is('health_checked_at', null).order('health_retry_after', { ascending: true, nullsFirst: true }).limit(20),
     unfollowed().neq('health_problems', '{}').order('health_checked_at', { ascending: true }).limit(50),
     unfollowed().not('health_checked_at', 'is', null).order('health_checked_at', { ascending: true }).limit(50),
   ]);

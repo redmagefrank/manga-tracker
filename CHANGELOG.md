@@ -3,6 +3,15 @@
 What changed in Manga Tracker, newest first. The label in quotes is what the app's
 version line (☰ menu) shows once that change has reached your phone.
 
+## December 25, 2026
+
+- One series no longer holds up the catalogue's re-checks. "Re-Living My Life with a Boyfriend Who
+  Doesn't Remember Me" has another name with a * in it, which Open Library can't search, so it was
+  looked up again every 10 minutes from December 24. Such marks are left out of searches now, and
+  a series whose lookup is cut short waits 6 hours for the next one.
+- More small print publishers are known, among them Crossed Hearts, Ink Pop, Alien Books and Omoi
+  (formerly Azuki). Their titles are checked again.
+
 ## December 23, 2026
 
 - The full catalogue run is on hold while its checks are fixed. It now has a switch

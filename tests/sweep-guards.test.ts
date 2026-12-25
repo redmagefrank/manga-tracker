@@ -204,6 +204,14 @@ test('Open Library: a q search under 3 characters is never sent, and only 429 or
   assert.equal(openLibraryOutage(undefined), true); // no answer at all
 });
 
+test('Open Library: wildcards in a name are left out of a search (a leading * times out)', async () => {
+  const { openLibraryQuery } = await import('../supabase/functions/_shared/volume-lookup.ts');
+  assert.equal(openLibraryQuery('a Former Lover (*but with Zero Likability)'), 'a Former Lover ( but with Zero Likability)');
+  assert.equal(openLibraryQuery('Is This a Zombie? 2'), 'Is This a Zombie 2');
+  assert.equal(openLibraryQuery('No Longer Heroine 1'), 'No Longer Heroine 1');
+  assert.equal(openLibraryQuery('***'), '');
+});
+
 test('Health sweep: a series cut short by an outage waits out health_retry_after', async () => {
   const { sweepDue } = await import('../supabase/functions/_shared/health.ts');
   const now = Date.parse('2026-12-21T15:00:00Z');

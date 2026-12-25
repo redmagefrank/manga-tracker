@@ -305,6 +305,15 @@ export function openLibraryQueryOk(value: string): boolean {
   return value.replace(/[\s\p{P}]/gu, '').length >= 3;
 }
 
+/**
+ * A name as an Open Library q search takes it: * and ? are wildcards there, and one before a word
+ * makes it time out every time ("(*but with Zero Likability)", an other name of Re-Living My Life
+ * with a Boyfriend Who Doesn't Remember Me), which read as an outage on every lookup.
+ */
+export function openLibraryQuery(value: string): string {
+  return value.replace(/[*?]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 /** Whether an Open Library answer means it was down or limiting (try later), not a bad query. */
 export function openLibraryOutage(status: number | undefined): boolean {
   return status === undefined || status === 429 || status >= 500;
@@ -318,7 +327,7 @@ async function fetchOpenLibrary(
   author = '',
 ): Promise<BookListing[]> {
   const params = new URLSearchParams({
-    [field]: value,
+    [field]: openLibraryQuery(value),
     ...(publisher ? { publisher } : {}),
     ...(author ? { author } : {}),
     fields: OPEN_LIBRARY_FIELDS,
@@ -328,6 +337,7 @@ async function fetchOpenLibrary(
   // name ("X", "MV", "K2") read as an outage on every lookup and the health check never saved
   // (X, Mixed Vegetables and Kill Me, Kiss Me): it isn't sent. A title search of "X" works.
   if (field === 'q' && !openLibraryQueryOk(value)) return [];
+  if (!openLibraryQuery(value)) return [];
   const res = await fetch(`${OPEN_LIBRARY}?${params}`).catch(() => null);
   if (!res?.ok) {
     // Any other refusal of the request itself (4xx but 429) is an answer, not an outage.
