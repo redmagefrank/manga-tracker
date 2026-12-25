@@ -220,6 +220,23 @@ select pg_temp.expect('Classmates', 7, '9798893739732');
 select pg_temp.expect_numbers('Classmates', 'standard', '{1,2,3,4,5,6,7}');
 select pg_temp.expect_numbers('Classmates', 'omnibus', '{}');
 
+select pg_temp.expect_numbers('Goong - The Royal Palace', 'standard', '{1,3,4,5,7,8,18}');
+select pg_temp.expect_numbers('The Mythical Detective Loki Ragnarok', 'standard', '{3,4}');
+select pg_temp.expect('The Mythical Detective Loki Ragnarok', 3, '9781413903201');
+do $$ begin
+  if exists (select 1 from public.series where title_display = 'Goong - The Royal Palace' and not 'standard:18' = any(line_ends))
+     or exists (select 1 from public.series where title_display = 'The Mythical Detective Loki Ragnarok' and not 'standard:4' = any(line_ends)) then
+    insert into failures values ('Goong / Loki Ragnarok', 'line not marked as ended, so the sync adds the later volumes back');
+  end if;
+end $$;
+select pg_temp.expect('Cardcaptor Sakura', 1, '9781892213365');
+select pg_temp.expect('Cardcaptor Sakura', 1, '9781595825223', null, 'omnibus');
+select pg_temp.expect('Vampire Knight', 1, '9781421508221');
+select pg_temp.expect('I''m No Angel', 1, '9781974757855');
+select pg_temp.expect('Josee, the Tiger and the Fish', 1, '9781975341732', null, 'omnibus');
+select pg_temp.expect_range('Vinland Saga', 'deluxe', 1, 1, 3);
+select pg_temp.expect_range('Vinland Saga', 'deluxe', 9, 25, 27);
+
 do $$
 declare n int; msg text;
 begin
