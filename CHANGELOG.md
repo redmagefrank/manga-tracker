@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 25, 2026
 
+- Chapters are no longer part of the app. Chapter tracking was already switched off and nothing
+  was ever saved for it, so its empty tables are gone too. The message when you remove a series
+  no longer mentions chapters. Read marks on books and new-volume alerts work as before.
 - One series no longer holds up the catalogue's re-checks. "Re-Living My Life with a Boyfriend Who
   Doesn't Remember Me" has another name with a * in it, which Open Library can't search, so it was
   looked up again every 10 minutes from December 24. Such marks are left out of searches now, and

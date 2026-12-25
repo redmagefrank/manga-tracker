@@ -83,7 +83,7 @@ fixes and tweaks from day-to-day use.
 ## Feature ideas
 - Release calendar with preorder reminders
 - Wishlist share link for friends (read-only, for gift ideas): the share-menu text list is built; a live link is a later option
-- Reading progress and ratings, with recommendations
+- Reading progress by volume (not chapters) and ratings, with recommendations
 - Special edition tracking
 
 ## More collection stats

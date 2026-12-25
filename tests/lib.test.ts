@@ -1437,7 +1437,6 @@ test('recommendations: agreed on by more of your series first, owned and untrans
     format: 'MANGA',
     countryOfOrigin: 'JP',
     volumes: null,
-    chapters: null,
     startDate: null,
     externalLinks: [],
     ...extra,
