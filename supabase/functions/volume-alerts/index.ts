@@ -8,6 +8,8 @@
 //   mode "resync":  re-reads the English volume lists of followed series last synced before
 //                   `before` (an ISO time), `batch` at a time; pass back the reply's `next` as
 //                   `after` to continue. Used by scripts/cache-covers.ps1.
+//   mode "catalog-more": adds a series known only from MangaUpdates, and looks up again a
+//                   series nobody follows (every 10 minutes at :01).
 //   mode "catalog-links": checks cover links for volumes of series nobody follows, and saves
 //                   copies of them in Cloudflare R2 when switched on (every 10 minutes at :09).
 //   mode "inspect": reports a volume's saved cover and every cover source as the server sees
@@ -1361,17 +1363,18 @@ const LANE_LINKS_PER_RUN = 30; // volumes of unfollowed series given a checked c
 const LANE_LINK_RECHECK_DAYS = 30; // and checked again this often, to catch links that broke
 
 /**
- * Catalog sweep, slow lane (mode "catalog", every 10 minutes): fills the catalogue ahead of
- * anyone adding a series. Each run:
- * 1. adds a few of the most popular titles from the search index that are printed in English
- *    and have no series yet, and looks up their English volumes (no Google; a title with no
+ * Catalog sweep, slow lane: fills the catalogue ahead of anyone adding a series. Its steps run
+ * on their own schedules, 10 minutes apart, as adding series often uses up a whole run:
+ * 1. (mode "catalog") adds a few of the most popular titles from the search index that are
+ *    printed in English and have no series yet, and looks up their English volumes (no Google; a title with no
  *    books found yet is kept, and step 2 looks it up again),
- * 2. looks up again one series that hasn't been for LANE_RESYNC_DAYS (series nobody follows;
+ * 2. (mode "catalog-more") adds one series known only from MangaUpdates, and looks up again
+ *    one series that hasn't been for LANE_RESYNC_DAYS (series nobody follows;
  *    followed ones are refreshed every few days by the hourly job), or else the unfollowed
  *    series the catalog sweep most needs to check, and saves what still looks wrong for the
  *    owner's Needs attention list (new series from step 1 are scored as they're added),
- * 3. checks cover links for volumes of series nobody follows: a working cover is found for
- *    each from its ISBN and its link saved (volumes.cover_link, which the app shows), and looked at again every LANE_LINK_RECHECK_DAYS
+ * 3. (mode "catalog-links") checks cover links for volumes of series nobody follows: a working
+ *    cover is found for each from its ISBN and its link saved (volumes.cover_link, which the app shows), and looked at again every LANE_LINK_RECHECK_DAYS
  *    so links that broke are replaced. No cover files are copied for these.
  * No alerts: nobody follows these series, and alerts only go to followers.
  */
@@ -1767,6 +1770,25 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
   Object.assign(out, { added, addedWithoutBooks: noBooks });
   if (failed.length) out.failed = failed;
 
+  // Series known only from MangaUpdates, and looking series up again, run on their own schedule
+  // (mode "catalog-more"), and so do cover links (mode "catalog-links"): adding the series above
+  // often used up this run's time, so they were skipped for days.
+}
+
+/**
+ * The rest of the catalog lane (mode "catalog-more", every 10 minutes at :01): one series added
+ * straight from MangaUpdates, then one series looked up again. The second runs even when no
+ * series are being added.
+ */
+async function catalogMore(db: Client, dry: boolean) {
+  const started = Date.now();
+  const timeLeft = () => Date.now() - started < 100e3;
+  const out: Record<string, unknown> = {};
+  const backfill = await backfillSwitch(db);
+  out.backfill = backfill.why ? `${backfill.mode}: ${backfill.why}` : backfill.mode;
+  if (backfill.mode === 'off') return out;
+  const adding = backfill.mode === 'on';
+
   // 1b. One English-printed series no AniList entry fits, added straight from MangaUpdates.
   if (adding && timeLeft() && !dry) {
     try {
@@ -1815,9 +1837,7 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
       }
     }
   }
-
-  // 3. Cover links (and copies) for volumes of series nobody follows run on their own schedule
-  // (mode "catalog-links", at :09, :19, ...): adding series often used up this run's time first.
+  return out;
 }
 
 /**
@@ -2072,6 +2092,7 @@ Deno.serve(async (req) => {
         Number(url.searchParams.get('batch') ?? body.batch ?? TITLE_PAGES_PER_RUN),
       );
     if (mode === 'catalog') await catalogLane(db, dry, summary);
+    if (mode === 'catalog-more') summary.more = await catalogMore(db, dry);
     if (mode === 'catalog-links') summary.links = await catalogLinks(db, dry);
     if (mode === 'cover-index')
       await indexCovers(db, Number(url.searchParams.get('batch') ?? body.batch ?? COVER_INDEX_BATCH), dry, summary);

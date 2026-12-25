@@ -12,6 +12,8 @@ version line (☰ menu) shows once that change has reached your phone.
   and Vinland Saga Deluxe, whose books hold 3 volumes each, not 8. Tokyo Mew Mew 4 has a cover.
 - Goong ends at 18 and Loki Ragnarok at 4: the later volumes were ebooks or never came out. A
   series whose printed run ended is no longer flagged for MangaUpdates' higher count.
+- The catalogue adds series known only from MangaUpdates, and looks series up again, in a run of
+  their own every 10 minutes. They came last in the run that adds series, which used up its time.
 - One series no longer holds up the catalogue's re-checks. "Re-Living My Life with a Boyfriend Who
   Doesn't Remember Me" has another name with a * in it, which Open Library can't search, so it was
   looked up again every 10 minutes from December 24. Such marks are left out of searches now, and
