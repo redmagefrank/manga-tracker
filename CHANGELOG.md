@@ -5,6 +5,8 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 25, 2026
 
+- The catalogue adds series known only from MangaUpdates, and looks series up again, in a run of
+  their own every 10 minutes. They came last in the run that adds series, which used up its time.
 - One series no longer holds up the catalogue's re-checks. "Re-Living My Life with a Boyfriend Who
   Doesn't Remember Me" has another name with a * in it, which Open Library can't search, so it was
   looked up again every 10 minutes from December 24. Such marks are left out of searches now, and
