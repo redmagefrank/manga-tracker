@@ -553,7 +553,7 @@ export function removalWarning(marks: { owned: boolean; read: boolean; preordere
   const list =
     cleared.length > 1 ? `${cleared.slice(0, -1).join(', ')} and ${cleared[cleared.length - 1]}` : cleared[0];
   return (
-    `You own ${books(owned)} in this series. Removing it clears your marks on it: ${list}, ` +
-    'plus any chapters you marked read. If you add it back later, it starts with nothing marked.'
+    `You own ${books(owned)} in this series. Removing it clears your marks on it: ${list}. ` +
+    'If you add it back later, it starts with nothing marked.'
   );
 }

@@ -20,6 +20,9 @@ version line (☰ menu) shows once that change has reached your phone.
   a series whose lookup is cut short waits 6 hours for the next one.
 - More small print publishers are known, among them Crossed Hearts, Ink Pop, Alien Books and Omoi
   (formerly Azuki). Their titles are checked again.
+- Chapters are no longer part of the app. Chapter tracking was already switched off and nothing
+  was ever saved for it, so its empty tables are gone too. The message when you remove a series
+  no longer mentions chapters. Read marks on books and new-volume alerts work as before.
 
 ## December 23, 2026
 

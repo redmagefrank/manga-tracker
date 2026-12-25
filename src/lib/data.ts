@@ -48,22 +48,9 @@ export type Series = {
 export const READING_STATUSES = ['reading', 'caught_up', 'planning', 'paused', 'completed', 'dropped'] as const;
 export type ReadingStatus = (typeof READING_STATUSES)[number];
 
-export const READ_SOURCES = [
-  'Physical',
-  'MANGA Plus',
-  'VIZ Shonen Jump',
-  'K Manga',
-  'Azuki',
-  'MangaDex',
-  'Other',
-] as const;
-
 export type UserSeries = {
   series_id: string;
   reading_status: ReadingStatus;
-  read_source: string | null;
-  read_url: string | null;
-  current_chapter: number | null;
   collects_physical: boolean;
   alerts_enabled: boolean;
   notes: string | null;
@@ -84,8 +71,6 @@ export type Volume = {
   date_approximate: boolean;
   cover_url: string | null;
   source: string;
-  first_chapter: number | null;
-  last_chapter: number | null;
   covers_from: number | null;
   covers_to: number | null;
   /** The cover copied into Supabase Storage by the alert job (null until it has run). */
@@ -101,7 +86,7 @@ export type Volume = {
 export type LibraryEntry = UserSeries & { series: Series; volumes: Volume[] };
 
 const VOLUME_COLUMNS =
-  'id, series_id, number, edition, isbn, release_date, date_approximate, cover_url, source, first_chapter, last_chapter, covers_from, covers_to, cover_path, cover_checked_at, cover_link, cover_copy, user_volumes(owned, read, wishlist, preordered)';
+  'id, series_id, number, edition, isbn, release_date, date_approximate, cover_url, source, covers_from, covers_to, cover_path, cover_checked_at, cover_link, cover_copy, user_volumes(owned, read, wishlist, preordered)';
 // Before the cover and omnibus migrations have been run, those columns don't exist yet.
 const VOLUME_COLUMNS_V3 = VOLUME_COLUMNS.replace(', cover_copy', '');
 const VOLUME_COLUMNS_V2 = VOLUME_COLUMNS_V3.replace(', cover_path, cover_checked_at, cover_link', '');
@@ -394,7 +379,7 @@ export function libraryMatches(library: LibraryEntry[], m: AniListManga): Librar
 const VOLUME_PAGE = 1000;
 
 const FOLLOW_COLUMNS =
-  'series_id, reading_status, read_source, read_url, current_chapter, collects_physical, alerts_enabled, notes, wishlist, added_at';
+  'series_id, reading_status, collects_physical, alerts_enabled, notes, wishlist, added_at';
 
 /** The series being collected (My Manga). */
 export function loadLibrary(): Promise<LibraryEntry[]> {

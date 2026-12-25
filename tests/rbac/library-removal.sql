@@ -11,8 +11,6 @@ insert into public.volumes (id, series_id, number, edition) values
   ('b2b2b2b2-0000-0000-0000-000000000001', 'a1a1a1a1-0000-0000-0000-000000000001', 1, 'standard'),
   ('b2b2b2b2-0000-0000-0000-000000000002', 'a1a1a1a1-0000-0000-0000-000000000001', 1, 'deluxe'),
   ('b2b2b2b2-0000-0000-0000-000000000003', 'a1a1a1a1-0000-0000-0000-000000000002', 1, 'standard');
-insert into public.chapters (id, series_id, number) values
-  ('c3c3c3c3-0000-0000-0000-000000000001', 'a1a1a1a1-0000-0000-0000-000000000001', 1);
 insert into public.user_series (user_id, series_id) values
   ('00000000-0000-0000-0000-0000000000c1', 'a1a1a1a1-0000-0000-0000-000000000001'),
   ('00000000-0000-0000-0000-0000000000c1', 'a1a1a1a1-0000-0000-0000-000000000002'),
@@ -22,8 +20,6 @@ insert into public.user_volumes (user_id, volume_id, owned, read) values
   ('00000000-0000-0000-0000-0000000000c1', 'b2b2b2b2-0000-0000-0000-000000000002', true, false),
   ('00000000-0000-0000-0000-0000000000c1', 'b2b2b2b2-0000-0000-0000-000000000003', true, true),
   ('00000000-0000-0000-0000-0000000000c2', 'b2b2b2b2-0000-0000-0000-000000000001', true, true);
-insert into public.user_chapters (user_id, chapter_id) values
-  ('00000000-0000-0000-0000-0000000000c1', 'c3c3c3c3-0000-0000-0000-000000000001');
 insert into public.volume_alerts (user_id, volume_id, kind, sent_at) values
   ('00000000-0000-0000-0000-0000000000c1', 'b2b2b2b2-0000-0000-0000-000000000001', 'announced', null),
   ('00000000-0000-0000-0000-0000000000c1', 'b2b2b2b2-0000-0000-0000-000000000001', 'released', now());
@@ -39,9 +35,6 @@ do $$ begin
              where uv.user_id = '00000000-0000-0000-0000-0000000000c1'
                and v.series_id = 'a1a1a1a1-0000-0000-0000-000000000001') then
     raise exception 'marks on a removed series were kept';
-  end if;
-  if exists (select 1 from public.user_chapters where user_id = '00000000-0000-0000-0000-0000000000c1') then
-    raise exception 'read chapters of a removed series were kept';
   end if;
   if (select count(*) from public.volume_alerts where user_id = '00000000-0000-0000-0000-0000000000c1') <> 1
      or exists (select 1 from public.volume_alerts where user_id = '00000000-0000-0000-0000-0000000000c1' and sent_at is null) then
