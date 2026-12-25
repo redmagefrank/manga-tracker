@@ -2046,3 +2046,23 @@ test('a missing book is found by the ISBNs of the books around it', async () => 
   };
   assert.equal(listingFitsSlot(range, ['One Piece'], 9, { from: 25, to: 27 })?.isbn, '9781421555034');
 });
+
+test('health: a series whose printed singles ended is not short of MangaUpdates\' ebook count', async () => {
+  const { healthProblems, stillProblems } = await import('../supabase/functions/_shared/health.ts');
+  const volumes = Array.from({ length: 18 }, (_, i) => ({
+    number: i + 1,
+    edition: 'standard',
+    isbn: `97807595${10000 + i}`,
+    source: 'imported',
+    release_date: '2010-01-01',
+    cover_path: 'x.jpg',
+    cover_checked_at: null,
+  }));
+  const flag = 'MangaUpdates lists 28 English volumes; books found up to vol. 18';
+  const input = { volumes, englishVolumes: 28, today: '2026-12-25' };
+  assert.deepEqual(healthProblems(input), [flag]);
+  assert.deepEqual(healthProblems({ ...input, lineEnds: ['standard:18'] }), []);
+  assert.deepEqual(healthProblems({ ...input, lineEnds: ['standard:20'] }), [flag]);
+  assert.deepEqual(stillProblems([flag], { ...input, lineEnds: ['standard:18'] }), []);
+  assert.deepEqual(stillProblems([flag], input), [flag]);
+});

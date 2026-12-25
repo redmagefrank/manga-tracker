@@ -5,6 +5,13 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 25, 2026
 
+- Books fixed in 15 of the 16 series someone follows that were in Needs attention. Filled in: both
+  later Alice in the Country of Joker nightmare books, Crimson Empire 1-3, Josee, Legend 1, 2 and
+  4, Paradise Kiss 1-2, Loki Ragnarok 3, Twilight Out of Focus 5 and 7, I'm No Angel 1-4.
+  Corrected: Cardcaptor Sakura (every single held the omnibus's ISBN), Vampire Knight 1, X 10,
+  and Vinland Saga Deluxe, whose books hold 3 volumes each, not 8. Tokyo Mew Mew 4 has a cover.
+- Goong ends at 18 and Loki Ragnarok at 4: the later volumes were ebooks or never came out. A
+  series whose printed run ended is no longer flagged for MangaUpdates' higher count.
 - One series no longer holds up the catalogue's re-checks. "Re-Living My Life with a Boyfriend Who
   Doesn't Remember Me" has another name with a * in it, which Open Library can't search, so it was
   looked up again every 10 minutes from December 24. Such marks are left out of searches now, and
