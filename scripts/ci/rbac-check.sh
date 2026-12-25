@@ -4,6 +4,7 @@
 # direct catalog writes since stage 4).
 # tests/rbac/functions.sql then checks the checked catalog functions (stage 3) both ways.
 # tests/rbac/library-removal.sql checks that removing a series clears that person's marks on it.
+# tests/rbac/catalog-totals.sql checks the counts on the Catalog totals page, and who can see them.
 #
 #   PSQL="psql -h 127.0.0.1 -U postgres" scripts/ci/rbac-check.sh
 set -euo pipefail
@@ -22,4 +23,5 @@ run -d "$DB" < tests/rbac/checks.sql
 run -d "$DB" < tests/rbac/functions.sql
 run -d "$DB" < tests/rbac/server-log.sql
 run -d "$DB" < tests/rbac/library-removal.sql
+run -d "$DB" < tests/rbac/catalog-totals.sql
 run -d postgres -c "drop database $DB"

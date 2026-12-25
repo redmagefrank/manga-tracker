@@ -172,3 +172,15 @@ export function monthName(month: string): string {
   const [y, m] = month.split('-').map(Number);
   return `${MONTH_NAMES[m - 1]} ${y}`;
 }
+
+/** A count with thousands separators ("21,372"). */
+export function countText(n: number): string {
+  return String(n).replace(/\B(?=(\d{3})+$)/g, ',');
+}
+
+/** A share as a whole percent that says 100% only when nothing is left, and 0% only when nothing is there. */
+export function percentText(part: number, total: number): string {
+  if (!total || !part) return '0%';
+  if (part >= total) return '100%';
+  return `${Math.min(99, Math.max(1, Math.round((part / total) * 100)))}%`;
+}

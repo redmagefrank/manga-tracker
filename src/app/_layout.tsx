@@ -87,6 +87,7 @@ function RootStack() {
         <Stack.Screen name="search" options={{ title: 'Add a series' }} />
         <Stack.Screen name="missing" options={{ title: 'Missing volumes' }} />
         <Stack.Screen name="attention" options={{ title: 'Needs attention' }} />
+        <Stack.Screen name="catalog-totals" options={{ title: 'Catalog totals' }} />
         <Stack.Screen name="settings" options={{ title: 'Account settings' }} />
         <Stack.Screen name="report-bug" options={{ title: 'Report a bug' }} />
         <Stack.Screen name="recommendations" options={{ title: 'Recommendations' }} />

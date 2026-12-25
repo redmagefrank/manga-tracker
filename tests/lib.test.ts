@@ -2046,3 +2046,16 @@ test('a missing book is found by the ISBNs of the books around it', async () => 
   };
   assert.equal(listingFitsSlot(range, ['One Piece'], 9, { from: 25, to: 27 })?.isbn, '9781421555034');
 });
+
+test('catalog totals: counts read easily, and 100% means every last one', async () => {
+  const { countText, percentText } = await import('../src/lib/stats.ts');
+  assert.equal(countText(0), '0');
+  assert.equal(countText(999), '999');
+  assert.equal(countText(21372), '21,372');
+  assert.equal(countText(1234567), '1,234,567');
+  assert.equal(percentText(18911, 21372), '88%');
+  assert.equal(percentText(21371, 21372), '99%');
+  assert.equal(percentText(1, 21372), '1%');
+  assert.equal(percentText(5, 5), '100%');
+  assert.equal(percentText(0, 0), '0%');
+});

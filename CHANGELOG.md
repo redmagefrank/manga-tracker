@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 25, 2026
 
+- New for admins: More > Catalog totals. It counts, live, the series, books and saved covers in the
+  whole catalogue, and what is missing or needs fixing: printed series not added yet, books with no
+  ISBN or cover, and series flagged in Needs attention by kind of problem.
 - One series no longer holds up the catalogue's re-checks. "Re-Living My Life with a Boyfriend Who
   Doesn't Remember Me" has another name with a * in it, which Open Library can't search, so it was
   looked up again every 10 minutes from December 24. Such marks are left out of searches now, and
