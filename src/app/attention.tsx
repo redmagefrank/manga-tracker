@@ -1,7 +1,7 @@
-import { needsPerson } from '@shared/health.ts';
+import { needsPerson, sharedBookList } from '@shared/health.ts';
 import { compareTitles } from '@/lib/collection';
-import { Link } from 'expo-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import { Link, useFocusEffect } from 'expo-router';
+import { useCallback, useState, type ReactNode } from 'react';
 import { ActivityIndicator, FlatList, Pressable, View } from 'react-native';
 
 import { Bar, Card, Chip, CountCard, ErrorText, Label, Pill, Screen, T } from '@/components/ui';
@@ -95,17 +95,22 @@ export default function Attention() {
   const [scope, setScope] = useState<'all' | 'mine'>('all');
   const [duplicates, setDuplicates] = useState<PossibleDuplicate[]>([]);
   const [unmatched, setUnmatched] = useState<{ total: number; rows: UnmatchedEnglish[] }>({ total: 0, rows: [] });
-  useEffect(() => {
+  // Read again each time you come back to the page, so a series you just fixed is gone.
+  const reload = useCallback(() => {
     void isAdmin().then((yes) => {
       setAdmin(yes);
       if (yes)
         loadCatalogAttention()
-          .then(setCatalog)
+          .then((list) => {
+            setCatalog(list);
+            setCatalogError(null);
+          })
           .catch((e) => setCatalogError(e instanceof Error ? e.message : String(e)));
       if (yes) void loadUnmatchedEnglish().then(setUnmatched);
       if (yes) void loadPossibleDuplicates().then(setDuplicates);
     });
   }, []);
+  useFocusEffect(reload);
 
   const mine = (library ?? []).map((e) => e.series).filter((s) => s.health_problems?.length);
   const inLibrary = new Set((library ?? []).map((e) => e.series_id));
@@ -163,22 +168,24 @@ export default function Attention() {
         <>
           <ListIntro title="Possible duplicates" count={duplicates.length}>
             These pairs of series list the same books (ISBNs). One book belongs to one series, so either a series is in
-            the catalogue twice under different names, or one took the other&apos;s books.
+            the catalogue twice under different names, or one took the other&apos;s books. Only the shared books are
+            named here; each series can have more.
           </ListIntro>
           {duplicates.map((d) => (
             <Card key={`${d.series_a}-${d.series_b}`}>
               <T size={13} secondary>
-                {d.shared} {d.shared === 1 ? 'book' : 'books'} in both
+                {d.shared === 1 ? 'The same ISBN is saved in both' : `The same ${d.shared} ISBNs are saved in both`}
               </T>
               {[
-                [d.series_a, d.title_a],
-                [d.series_b, d.title_b],
-              ].map(([id, title]) => (
+                { id: d.series_a, title: d.title_a, books: d.books_a },
+                { id: d.series_b, title: d.title_b, books: d.books_b },
+              ].map(({ id, title, books }) => (
                 <Link key={id} href={{ pathname: '/series/[id]', params: { id } }} asChild>
                   <Pressable>
                     <T weight="600" color={theme.accent}>
                       {title}
                     </T>
+                    {books?.length ? <T size={14}>{sharedBookList(books)}</T> : null}
                   </Pressable>
                 </Link>
               ))}

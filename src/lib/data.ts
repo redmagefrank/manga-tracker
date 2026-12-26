@@ -44,6 +44,8 @@ export type Series = {
   completeness?: number | null;
   /** Checks in a row that still found something wrong (3+: left for a person). */
   health_misses?: number | null;
+  /** Its books changed since its problems were worked out. */
+  health_stale?: boolean | null;
 };
 
 export const READING_STATUSES = ['reading', 'caught_up', 'planning', 'paused', 'completed', 'dropped'] as const;
@@ -468,7 +470,7 @@ async function fillGenres(series: Series[]) {
  * cover found, a fix shipped), adds the ones that need no check (immediateProblems), and
  * saves the list, so Needs attention is right as soon as a series is opened.
  */
-function withCurrentProblems(series: Series, volumes: Volume[]): Series {
+function withCurrentProblems<T extends AttentionSeries>(series: T, volumes: Volume[]): T {
   const saved = series.health_problems ?? [];
   // A problem that shows on its own (no book found for any volume) is added right away.
   const stored = [...new Set([...saved, ...immediateProblems(volumes)])];
@@ -525,7 +527,14 @@ export async function loadSeries(seriesId: string): Promise<SeriesDetail> {
 
 export type AttentionSeries = Pick<
   Series,
-  'id' | 'title_display' | 'health_problems' | 'completeness' | 'health_misses'
+  | 'id'
+  | 'title_display'
+  | 'health_problems'
+  | 'completeness'
+  | 'health_misses'
+  | 'health_stale'
+  | 'digital_only_books'
+  | 'line_ends'
 >;
 
 /**
@@ -537,14 +546,45 @@ export async function loadCatalogAttention(): Promise<AttentionSeries[]> {
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase
       .from('series')
-      .select('id, title_display, health_problems, completeness, health_misses')
+      .select(
+        'id, title_display, health_problems, completeness, health_misses, health_stale, digital_only_books, line_ends',
+      )
       .neq('health_problems', '{}')
       .order('id')
       .range(from, from + 999);
     if (error) throw new Error(error.message);
     out.push(...((data ?? []) as AttentionSeries[]));
-    if ((data ?? []).length < 1000) return out;
+    if ((data ?? []).length < 1000) break;
   }
+  return withFixedDropped(out);
+}
+
+// Series whose warnings are worked out again when the list opens; the hourly job does any others.
+const ATTENTION_RECHECK = 50;
+
+/**
+ * The list without warnings already fixed: series whose books changed since the last check
+ * (health_stale) have theirs worked out again from the saved books now.
+ */
+async function withFixedDropped(list: AttentionSeries[]): Promise<AttentionSeries[]> {
+  const ids = list.filter((s) => s.health_stale).slice(0, ATTENTION_RECHECK).map((s) => s.id);
+  if (!ids.length) return list;
+  const volumes = new Map<string, Volume[]>(ids.map((id) => [id, []]));
+  // Read whole, a page at a time: a series judged on part of its books would look wrong.
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .from('volumes')
+      .select(VOLUME_COLUMNS)
+      .in('series_id', ids)
+      .order('id')
+      .range(from, from + 999);
+    if (error) return list;
+    for (const v of (data ?? []) as unknown as Volume[]) volumes.get(v.series_id)?.push(v);
+    if ((data ?? []).length < 1000) break;
+  }
+  return list
+    .map((s) => (volumes.has(s.id) ? withCurrentProblems(s, volumes.get(s.id)!) : s))
+    .filter((s) => s.health_problems?.length);
 }
 
 export type UnmatchedEnglish = {
@@ -577,7 +617,16 @@ export async function loadUnmatchedEnglish(): Promise<{ total: number; rows: Unm
   return { total: count ?? 0, rows: (data ?? []) as UnmatchedEnglish[] };
 }
 
-export type PossibleDuplicate = { series_a: string; title_a: string; series_b: string; title_b: string; shared: number };
+export type PossibleDuplicate = {
+  series_a: string;
+  title_a: string;
+  series_b: string;
+  title_b: string;
+  shared: number;
+  /** The shared books, as each series lists them. */
+  books_a: { edition: string; number: number }[];
+  books_b: { edition: string; number: number }[];
+};
 
 /** Pairs of series that list the same book (ISBN): a duplicate, or books in the wrong series. Admins only. */
 export async function loadPossibleDuplicates(): Promise<PossibleDuplicate[]> {

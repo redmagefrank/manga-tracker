@@ -278,3 +278,17 @@ test('a collected line still coming out is not missing books it has not reached 
   const stopped = [...singles, book(1, 'deluxe', '1', '2019-01-01', 1), book(2, 'deluxe', '2', '2019-06-01', 4)];
   assert.deepEqual(healthProblems({ volumes: stopped, today }), []);
 });
+
+test('possible duplicates name the shared books of each series', async () => {
+  const { sharedBookList } = await import('../supabase/functions/_shared/health.ts');
+  assert.equal(sharedBookList([{ edition: 'standard', number: 2 }]), 'vol. 2');
+  assert.equal(
+    sharedBookList([
+      { edition: 'omnibus', number: 1 },
+      { edition: 'standard', number: 3 },
+      { edition: 'standard', number: 1 },
+      { edition: 'standard', number: 2 },
+    ]),
+    'vol. 1–3, Omnibus 1',
+  );
+});

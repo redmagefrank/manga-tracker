@@ -679,10 +679,13 @@ async function resync(db: Client, batch: number, before: string, after: string, 
   };
 }
 
+const HEALTH_VOLUME_COLUMNS =
+  'number, edition, isbn, source, release_date, cover_url, cover_path, cover_checked_at, cover_link, covers_from, covers_to';
+
 async function healthVolumes(db: Client, seriesId: string) {
   const { data } = await db
     .from('volumes')
-    .select('number, edition, isbn, source, release_date, cover_url, cover_path, cover_checked_at, cover_link, covers_from, covers_to')
+    .select(HEALTH_VOLUME_COLUMNS)
     .eq('series_id', seriesId);
   return (data ?? []) as HealthVolume[];
 }
@@ -731,8 +734,60 @@ async function saveHealth(
     if (lookedUp || !problems.length) patch.health_misses = problems.length ? (s.health_misses ?? 0) + 1 : 0;
   }
   if ('health_retry_after' in s) patch.health_retry_after = null;
+  if ('health_stale' in s) patch.health_stale = false;
   await db.from('series').update(patch).eq('id', s.id);
   return problems.length ? [`${score}% complete`, ...problems] : [];
+}
+
+/**
+ * Flagged series, followed or not, whose books changed since their problems were worked out
+ * (series.health_stale, set by the database on any fix): worked out again from the saved books,
+ * so a fixed series leaves Needs attention within the hour. No lookup is made, and the time of
+ * the last real check stays, so the next one isn't put off. Returns the titles that left the list.
+ */
+async function recheckChanged(db: Client): Promise<string[]> {
+  // An error means the column isn't there yet: nothing to do.
+  const { data } = await db
+    .from('series')
+    .select('id, title_display, health_problems, digital_only_books, line_ends')
+    .eq('health_stale', true)
+    .order('id')
+    .limit(HEALTH_CATCH_UP);
+  const cleared: string[] = [];
+  for (const s of (data ?? []) as {
+    id: string;
+    title_display: string;
+    health_problems: string[] | null;
+    digital_only_books: string[] | null;
+    line_ends: string[] | null;
+  }[]) {
+    // Unmarked before its books are read: a change made meanwhile marks it again.
+    await db.from('series').update({ health_stale: false }).eq('id', s.id);
+    const { data: volumes, error } = await db.from('volumes').select(HEALTH_VOLUME_COLUMNS).eq('series_id', s.id);
+    if (error) {
+      await db.from('series').update({ health_stale: true }).eq('id', s.id);
+      continue;
+    }
+    const digitalOnly = s.digital_only_books ?? [];
+    const lineEnds = s.line_ends ?? [];
+    const problems = healthProblems({
+      volumes: volumes as HealthVolume[],
+      englishVolumes: savedEnglishCount(s.health_problems),
+      today: today(),
+      digitalOnly,
+      lineEnds,
+    });
+    await db
+      .from('series')
+      .update({
+        health_problems: problems,
+        completeness: completeness(volumes as HealthVolume[], today(), digitalOnly, lineEnds).score,
+        ...(problems.length ? {} : { health_misses: 0 }),
+      })
+      .eq('id', s.id);
+    if (!problems.length) cleared.push(s.title_display);
+  }
+  return cleared;
 }
 
 /** A catalogue was down during this series' lookup: it waits a few hours before its next one. */
@@ -837,9 +892,11 @@ async function health(db: Client, dry: boolean, summary: Summary) {
         // Picked up again next hour.
       }
     }
+  const fixed = dry ? [] : await recheckChanged(db);
   const { count } = await db.from('series').select('id', { count: 'exact', head: true }).neq('health_problems', '{}');
   summary.health = {
     checked: report,
+    fixed,
     caughtUp: caughtUp.length,
     stale: staleHealth(all as (S & { volumes_synced_at?: string | null })[], LIST_RULES_UPDATED_AT).length - caughtUp.length,
     needsAttention: count ?? 0,

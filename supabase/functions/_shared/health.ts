@@ -243,6 +243,8 @@ export type SweepSeries = {
   health_misses?: number | null;
   /** A catalogue was down at the last check: not checked again before this time. */
   health_retry_after?: string | null;
+  /** Its books changed since its problems were worked out (set by the database). */
+  health_stale?: boolean | null;
 };
 
 /** Hours a series waits after a check that a catalogue outage cut short. */
@@ -304,6 +306,17 @@ export function staleHealth<T extends SweepSeries & { volumes_synced_at?: string
         (!s.health_checked_at || Date.parse(s.health_checked_at) < Date.parse(s.volumes_synced_at)),
     )
     .sort((a, b) => (a.health_checked_at ?? '').localeCompare(b.health_checked_at ?? ''));
+}
+
+/** The books of a line that two series share, in words: "vol. 2", "vol. 1–4, Omnibus 1". */
+export function sharedBookList(books: { edition: string; number: number }[]): string {
+  return [...new Set(books.map((b) => b.edition))]
+    .sort((a, b) => Number(b === 'standard') - Number(a === 'standard') || a.localeCompare(b))
+    .map((edition) => {
+      const numbers = books.filter((b) => b.edition === edition).map((b) => b.number).sort((a, b) => a - b);
+      return edition === 'standard' ? volumeList(numbers) : `${lineSearchName(edition)} ${bookList(numbers)}`;
+    })
+    .join(', ');
 }
 
 /** The English volume count an earlier check read from MangaUpdates, from its problem line. */
