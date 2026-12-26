@@ -40,6 +40,39 @@ test('english list: matched to AniList only when one entry fits for sure', () =>
   assert.equal(pickAniListMatch(series, [{ ...fma, title: { english: 'Something else' } }]), null);
 });
 
+test('english list: a series of several volumes is never its one-shot original', () => {
+  // As AniList and MangaUpdates list them: the one-shots share the romaji name, and in the
+  // second case the year too.
+  const oneShot = (id: number, year: number, romaji: string) => ({
+    id,
+    format: 'ONE_SHOT',
+    countryOfOrigin: 'JP',
+    startDate: { year },
+    title: { english: null, romaji },
+  });
+  const manga = (id: number, year: number, romaji: string, english: string) => ({
+    ...oneShot(id, year, romaji),
+    format: 'MANGA',
+    title: { english, romaji },
+  });
+  const komi = { names: ['Komi-san wa Komyushou desu.', "Komi Can't Communicate"], year: 2016, countries: ['JP'] };
+  const komiShort = oneShot(86813, 2015, 'Komi-san wa Komyushou desu.');
+  const komiFull = manga(97852, 2016, 'Komi-san wa, Komyushou desu.', "Komi Can't Communicate");
+  assert.equal(pickAniListMatch({ ...komi, englishVolumes: 37 }, [komiShort, komiFull])?.id, 97852);
+  assert.equal(pickAniListMatch({ ...komi, englishVolumes: 37 }, [komiShort]), null);
+  const polar = { names: ['Seihantai na Kimi to Boku'], year: 2021, countries: ['JP'], englishVolumes: 8 };
+  const both = [
+    oneShot(128194, 2021, 'Seihantai na Kimi to Boku'),
+    manga(147997, 2022, 'Seihantai na Kimi to Boku', 'You and I Are Polar Opposites'),
+  ];
+  assert.equal(pickAniListMatch(polar, both)?.id, 147997);
+  // A one-shot printed as one book (Goodbye, Eri) still matches, with or without a count.
+  const eri = { names: ['Sayonara Eri'], year: 2022, countries: ['JP'] };
+  const eriShort = oneShot(146983, 2022, 'Sayonara Eri');
+  assert.equal(pickAniListMatch({ ...eri, englishVolumes: 1 }, [eriShort])?.id, 146983);
+  assert.equal(pickAniListMatch(eri, [eriShort])?.id, 146983);
+});
+
 test('english list: MangaUpdates years', () => {
   assert.equal(muYear('2001'), 2001);
   assert.equal(muYear('2001-2005'), 2001);

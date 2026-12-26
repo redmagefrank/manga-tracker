@@ -7,6 +7,7 @@
 
 import { aniListInfo } from './anilist-info.ts';
 import { imageSize, isPlaceholderCover, toIsbn10 } from './cover-sources.ts';
+import { oneShotOfSeries } from './english-index.ts';
 import {
   edgeIsbns,
   type LineBook,
@@ -1343,7 +1344,8 @@ export async function syncEnglishVolumes(
   }
   const mainTitles = [series.title_english, series.title_display, series.title_romaji];
   otherNames = ownNames(mainTitles, otherNames);
-  const mu = options.mangaUpdates
+  const savedNames = otherNames;
+  let mu = options.mangaUpdates
     ? await mangaUpdatesInfo(
         [series.title_english, series.title_display, series.title_romaji, ...otherNames].filter(Boolean) as string[],
       )
@@ -1365,6 +1367,12 @@ export async function syncEnglishVolumes(
     }
   }
   const al = await aniListInfo(series.anilist_id);
+  if (oneShotOfSeries(al?.format ?? series.format, mu?.englishVolumes)) {
+    // MangaUpdates answered with the full series this one-shot became: its volumes, names and
+    // publishers aren't this entry's (Komi's one-shot was given all 37 volumes).
+    otherNames = await withoutParentNames(db, series.id, mainTitles, savedNames);
+    mu = null;
+  }
   // Keep the publishing status current (a series can finish after it was added), so the
   // Complete badge is right. Series AniList doesn't have go by MangaUpdates' English edition.
   const status = al?.status ?? (mu?.englishComplete ? 'FINISHED' : null);

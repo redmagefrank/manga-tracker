@@ -55,14 +55,21 @@ export type AniListCandidate = {
   synonyms?: (string | null)[] | null;
 };
 
+/** A one-chapter AniList entry against an English edition of several volumes: not the same work. */
+export function oneShotOfSeries(format: string | null | undefined, englishVolumes: number | null | undefined): boolean {
+  return format === 'ONE_SHOT' && (englishVolumes ?? 0) > 1;
+}
+
 /**
  * The AniList entry for a MangaUpdates series, or null when none fits for sure. A candidate
  * fits when one of its names is one of the series' names (spelling, spaces and punctuation
  * aside), it's a manga or one-shot from a country the type allows, and, when both give a year, it
- * started within two years of it. Two fits that can't be told apart: null (a person looks).
+ * started within two years of it. A one-shot never fits a series of several volumes: it's the
+ * short original the series grew from, often under the very same name (Komi Can't Communicate,
+ * You and I Are Polar Opposites). Two fits that can't be told apart: null (a person looks).
  */
 export function pickAniListMatch(
-  series: { names: string[]; year?: number | null; countries?: string[] },
+  series: { names: string[]; year?: number | null; countries?: string[]; englishVolumes?: number | null },
   candidates: AniListCandidate[],
 ): AniListCandidate | null {
   // MangaUpdates marks some names: "アシッド タウン (Original)".
@@ -71,6 +78,7 @@ export function pickAniListMatch(
   const fits = candidates.filter((c) => {
     if (c.isAdult) return false;
     if (c.format && c.format !== 'MANGA' && c.format !== 'ONE_SHOT') return false;
+    if (oneShotOfSeries(c.format, series.englishVolumes)) return false;
     if (series.countries?.length && c.countryOfOrigin && !series.countries.includes(c.countryOfOrigin)) return false;
     const start = c.startDate?.year;
     if (series.year && start && Math.abs(start - series.year) > 2) return false;

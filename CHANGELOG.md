@@ -5,6 +5,8 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 26, 2026
 
+- A one-chapter original no longer gets the volumes of the full series it became, as happened with
+  Komi Can't Communicate and You and I Are Polar Opposites.
 - "release dates": a book is only shown as out when something says it is. One with no date, or known
   only by its month or year, no longer counts as missing until its date passes or a later volume is
   out: it shows "Date unknown", "Dec 2026" or "2027" instead. Tapping one still adds it to your
