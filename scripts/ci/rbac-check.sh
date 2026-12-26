@@ -8,6 +8,7 @@
 # tests/rbac/catalog-totals.sql checks the counts on the Catalog totals page, and who can see them.
 # tests/rbac/needs-attention.sql checks that a fixed series gets its warnings worked out again.
 # tests/rbac/ebooks.sql checks that a known ebook's ISBN never gets onto a book.
+# tests/rbac/isbndb.sql checks which series the ISBNdb test picks, and that users cannot reach it.
 #
 #   PSQL="psql -h 127.0.0.1 -U postgres" scripts/ci/rbac-check.sh
 set -euo pipefail
@@ -22,6 +23,8 @@ run -d "$DB" < scripts/ci/supabase-stub.sql
 for f in supabase/migrations/*.sql; do
   run -d "$DB" < "$f" > /dev/null 2>&1 || { echo "Database change failed: $f"; run -d "$DB" < "$f"; exit 1; }
 done
+# First, before the next two hand out rights to everything, as Supabase does.
+run -d "$DB" < tests/rbac/isbndb.sql
 run -d "$DB" < tests/rbac/checks.sql
 run -d "$DB" < tests/rbac/functions.sql
 run -d "$DB" < tests/rbac/server-log.sql

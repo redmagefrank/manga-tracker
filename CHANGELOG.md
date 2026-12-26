@@ -5,6 +5,8 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 26, 2026
 
+- A test of ISBNdb, a paid ISBN catalogue, is ready to run once its key is added: 100 series with no
+  ISBNs, and 25 with known ones to compare. It changes nothing in the catalogue.
 - Printed books only: an ebook's ISBN is no longer saved from any source. A new ISBN goes in only
   when a cover site has the print book, or the book is too new or too old to tell, and the database
   turns away ISBNs known to be ebooks'. A book saved before its release is checked again two months

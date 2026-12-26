@@ -10,6 +10,8 @@
 //                   `after` to continue. Used by scripts/cache-covers.ps1.
 //   mode "catalog-more": adds a series known only from MangaUpdates, and looks up again a
 //                   series nobody follows (every 10 minutes at :01).
+//   mode "isbndb":  the test of ISBNdb on about 100 series with no ISBNs (every 10 minutes at
+//                   :03, until done). Needs ISBNDB_API_KEY; saves nothing to the catalogue.
 //   mode "catalog-links": checks cover links for volumes of series nobody follows, and saves
 //                   copies of them in Cloudflare R2 when switched on (every 10 minutes at :09).
 //   mode "inspect": reports a volume's saved cover and every cover source as the server sees
@@ -22,7 +24,7 @@
 // x-alerts-secret header), RESEND_API_KEY (to send email), ALERTS_FROM (sender, default
 // Resend's test sender; set a verified domain's address so Resend delivers to everyone),
 // BUG_REPORTS_TO (who gets bug reports; see _shared/bug-report.ts), GOOGLE_BOOKS_API_KEY
-// (optional extra volume source), R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and
+// (optional extra volume source), ISBNDB_API_KEY (optional, for mode "isbndb"), R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and
 // R2_BUCKET (cover copies in Cloudflare R2; see _shared/cover-copies.ts). Alerts always go to
 // each person's own account email.
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
@@ -89,7 +91,8 @@ import {
   type SweepSeries,
 } from '../_shared/health.ts';
 import { englishPublishers, englishVolumes } from '../_shared/mangaupdates.ts';
-import { likelyEbook, LIST_RULES_UPDATED_AT, syncEnglishVolumes } from '../_shared/volume-lookup.ts';
+import { isbndbVolumes, IsbndbRefused } from '../_shared/isbndb.ts';
+import { likelyEbook, LIST_RULES_UPDATED_AT, printVerdict, syncEnglishVolumes } from '../_shared/volume-lookup.ts';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
 const REFRESH_AFTER_HOURS = 72; // announcements come weeks ahead, so every few days is plenty
@@ -1956,6 +1959,70 @@ async function catalogMore(db: Client, dry: boolean) {
   return out;
 }
 
+const ISBNDB_TEST_PER_RUN = 30;
+
+/**
+ * The test of ISBNdb (mode "isbndb"): looks up series the free sources found no ISBN for, plus
+ * some whose ISBNs are known, and notes which volumes it has and whether each is a print book.
+ * Writes only to isbndb_test. Does nothing without a key, or once every picked series is done.
+ */
+async function isbndbTest(db: Client, dry: boolean) {
+  const key = env('ISBNDB_API_KEY');
+  if (!key) return 'no key yet';
+  const started = Date.now();
+  const { data, error } = await db.rpc('isbndb_test_next', { p_limit: ISBNDB_TEST_PER_RUN });
+  if (error) return `skipped: ${error.message}`;
+  const todo = (data ?? []) as {
+    id: string;
+    kind: string;
+    titles: (string | null)[];
+    names: string[] | null;
+    publishers: MuPublisher[] | null;
+    year: number | null;
+  }[];
+  if (!todo.length) return 'nothing left to test';
+  const out = { looked: 0, withBooks: 0, isbns: 0, requests: 0, failed: [] as string[], stopped: '' };
+  for (const s of todo) {
+    if (Date.now() - started > 100e3) break;
+    const names = [...new Set([...s.titles, ...(s.names ?? [])].filter((n): n is string => Boolean(n)))];
+    const detail = { publishers: s.publishers ?? [] };
+    const row: Record<string, unknown> = { series_id: s.id, kind: s.kind, checked_at: new Date().toISOString() };
+    try {
+      const r = await isbndbVolumes(names, key, {
+        publishers: englishPublishers(detail),
+        startYear: s.year,
+        multiVolume: (englishVolumes(detail) ?? 0) > 1,
+      });
+      // A few at a time, to stay polite to the cover sites.
+      const found: Record<string, unknown>[] = [];
+      for (let i = 0; i < r.found.length; i += 6)
+        found.push(
+          ...(await Promise.all(
+            r.found.slice(i, i + 6).map(async (f) => ({ ...f, print: await printVerdict(f.isbn, null) })),
+          )),
+        );
+      Object.assign(row, { found, books: r.books, requests: r.requests });
+      out.requests += r.requests;
+      out.isbns += found.length;
+      if (found.length) out.withBooks++;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      // Refused or out of requests: the series is left for the next run.
+      if (e instanceof IsbndbRefused) {
+        out.stopped = message;
+        break;
+      }
+      row.error = message;
+      out.failed.push(message);
+    }
+    out.looked++;
+    if (dry) continue;
+    const { error: saveErr } = await db.from('isbndb_test').upsert(row);
+    if (saveErr) throw new Error(`ISBNdb test not saved: ${saveErr.message}`);
+  }
+  return out;
+}
+
 /**
  * The series nobody follows that the catalog sweep most needs to look at (sweepDue), without
  * reading the whole catalogue: the ones reported, never checked or with problems (few), plus
@@ -2209,6 +2276,7 @@ Deno.serve(async (req) => {
       );
     if (mode === 'catalog') await catalogLane(db, dry, summary);
     if (mode === 'catalog-more') summary.more = await catalogMore(db, dry);
+    if (mode === 'isbndb') summary.isbndb = await isbndbTest(db, dry);
     if (mode === 'catalog-links') summary.links = await catalogLinks(db, dry);
     if (mode === 'cover-index')
       await indexCovers(db, Number(url.searchParams.get('batch') ?? body.batch ?? COVER_INDEX_BATCH), dry, summary);
