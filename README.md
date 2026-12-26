@@ -40,7 +40,7 @@ New volume alerts arrive by email and, with the Android app, as phone notificati
    ```bash
    cp .env.example .env.local
    ```
-   Optionally, add a free Google Books API key for extra volume data and covers (Wikipedia and Open Library work without one): in the [Google Cloud console](https://console.cloud.google.com/apis/credentials) enable the **Books API**, create an API key, and set `EXPO_PUBLIC_GOOGLE_BOOKS_API_KEY`. The key ships inside the app, so restrict it to the Books API (and to your site's address once it is hosted).
+   Optionally, add a free Google Books API key for extra volume data and covers (Wikipedia and Open Library work without one): in the [Google Cloud console](https://console.cloud.google.com/apis/credentials) enable the **Books API**, create an API key, and set `EXPO_PUBLIC_GOOGLE_BOOKS_API_KEY`. `scripts/setup-alerts.ps1` copies it to the server, the only place that uses it. Restrict it to the Books API.
 4. Install and run:
    ```bash
    npm install
