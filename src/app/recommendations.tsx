@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 
 import { FilterButton } from '@/components/filter-sheet';
-import { Button, Card, ErrorText, Screen, T } from '@/components/ui';
-import { scale, Spacing } from '@/constants/theme';
+import { Button, Card, Chip, ErrorText, Label, Screen, T } from '@/components/ui';
+import { Colors, scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { displayTitle, recommendationsFor } from '@/lib/anilist';
 import { matchesStatus, publicationStatus, STATUS_FILTERS, type StatusFilter } from '@/lib/collection';
@@ -13,7 +13,11 @@ import { addSeriesFromAniList, knownEnglishVolumes, loadLibrary, loadWishlist, r
 import { becauseLine, recommend, topGenres, type Recommendation } from '@/lib/recommend';
 import { loadSettings } from '@/lib/settings';
 
-const STATUS_COLOR: Record<string, string> = { FINISHED: '#15803D', RELEASING: '#2563EB', HIATUS: '#B45309' };
+const STATUS_COLOR: Record<string, string> = {
+  FINISHED: Colors.dark.complete,
+  RELEASING: Colors.dark.caughtUp,
+  HIATUS: Colors.dark.hiatus,
+};
 
 /** "30 volumes · Finished", "18 volumes so far · Ongoing", "On hiatus". */
 function SeriesFacts({ media, englishVolumes }: { media: Recommendation['media']; englishVolumes: number | null }) {
@@ -161,10 +165,12 @@ export default function Recommendations() {
       ) : null}
       {genres.length ? (
         <Card>
-          <T weight="600">Your top genres</T>
-          <T size={14} secondary>
-            {genres.join(' · ')}
-          </T>
+          <Label>Your top genres</Label>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
+            {genres.map((g) => (
+              <Chip key={g} label={g} />
+            ))}
+          </View>
         </Card>
       ) : null}
       {recs?.length ? (
@@ -211,9 +217,10 @@ export default function Recommendations() {
         <Card key={r.media.id} style={{ flexDirection: 'row', gap: Spacing.three }}>
           <View
             style={{
-              width: scale(80),
+              width: scale(92),
               aspectRatio: 2 / 3,
-              borderRadius: 6,
+              alignSelf: 'flex-start',
+              borderRadius: scale(10),
               overflow: 'hidden',
               backgroundColor: r.media.coverImage.color ?? theme.backgroundSelected,
             }}
@@ -223,14 +230,18 @@ export default function Recommendations() {
             ) : null}
           </View>
           <View style={{ flex: 1, gap: Spacing.one }}>
-            <T weight="600">{displayTitle(r.media)}</T>
+            <T size={17} weight="700">
+              {displayTitle(r.media)}
+            </T>
             {r.media.genres?.length ? (
               <T size={13} secondary>
                 {r.media.genres.slice(0, 3).join(' · ')}
               </T>
             ) : null}
             <SeriesFacts media={r.media} englishVolumes={english.get(r.media.id) ?? null} />
-            <T size={13}>{becauseLine(r.because)}</T>
+            <T size={13} secondary>
+              {becauseLine(r.because)}
+            </T>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.one }}>
               <Button small label="Add to my library" busy={adding === r.media.id} onPress={() => add(r)} />
               <Button small kind="secondary" label="☆ Wishlist" onPress={() => add(r, true)} />

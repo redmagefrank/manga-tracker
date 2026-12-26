@@ -3,8 +3,8 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { Button, Card, Chip, ErrorText, Field, Screen, T } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { Button, Card, Chip, ErrorText, Field, Label, Screen, T } from '@/components/ui';
+import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
   canAttachScreenshot,
@@ -59,9 +59,26 @@ export default function ReportBug() {
   if (sent) {
     return (
       <Screen>
-        <Card>
-          <T weight="600">Thanks, your report was sent.</T>
-          <T size={14} secondary>
+        <Card style={{ alignItems: 'center', paddingVertical: scale(Spacing.five) }}>
+          <View
+            style={{
+              width: scale(56),
+              height: scale(56),
+              borderRadius: 999,
+              backgroundColor: theme.complete,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <T size={28} weight="700" color="#fff">
+              ✓
+            </T>
+          </View>
+          <T display size={34}>
+            Report sent
+          </T>
+          <T size={14} secondary style={{ textAlign: 'center' }}>
+            Thanks!{' '}
             {seriesId
               ? "It went to the app's owner by email, who fixes series for everyone. The server will also look this series over again within the hour."
               : "It went to the app's owner by email, with your app version and phone model."}
@@ -75,10 +92,11 @@ export default function ReportBug() {
   return (
     <Screen>
       {seriesId ? (
-        <>
+        <Card>
           <Stack.Screen options={{ title: 'Report a problem' }} />
-          <T size={14} secondary>
-            What&apos;s wrong with {seriesTitle}?
+          <Label>What&apos;s wrong</Label>
+          <T size={17} weight="700">
+            {seriesTitle}
           </T>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
             {SERIES_PROBLEMS.map((p) => (
@@ -88,52 +106,54 @@ export default function ReportBug() {
           <T size={14} secondary>
             Details help: which volumes are missing, what the cover shows, or what the title should be.
           </T>
-        </>
-      ) : (
-        <T size={14} secondary>
-          Describe what went wrong and what you expected instead. Which screen and series it happened on helps a lot.
-        </T>
-      )}
-      <Field
-        placeholder={seriesId ? 'Details (optional)' : 'What happened?'}
-        value={message}
-        onChangeText={setMessage}
-        multiline
-        style={{ minHeight: 140, textAlignVertical: 'top' }}
-      />
-
-      {canAttachScreenshot() ? (
-        shot ? (
-          <View style={{ flexDirection: 'row', gap: Spacing.three, alignItems: 'center' }}>
-            <Image
-              source={{ uri: shot.uri }}
-              style={{ width: 72, height: 128, borderRadius: 6, backgroundColor: theme.backgroundElement }}
-              contentFit="cover"
+        </Card>
+      ) : null}
+      <Card style={{ gap: scale(12) }}>
+        <Label>{seriesId ? 'Details' : 'What happened'}</Label>
+        {seriesId ? null : (
+          <T size={14} secondary>
+            Describe what went wrong and what you expected instead. Which screen and series it happened on helps a lot.
+          </T>
+        )}
+        <Field
+          placeholder={seriesId ? 'Details (optional)' : 'What happened?'}
+          value={message}
+          onChangeText={setMessage}
+          multiline
+          style={{ minHeight: 140, textAlignVertical: 'top', backgroundColor: theme.background }}
+        />
+        {canAttachScreenshot() ? (
+          shot ? (
+            <View style={{ flexDirection: 'row', gap: Spacing.three, alignItems: 'center' }}>
+              <Image
+                source={{ uri: shot.uri }}
+                style={{ width: 72, height: 128, borderRadius: scale(10), backgroundColor: theme.backgroundSelected }}
+                contentFit="cover"
+              />
+              <Pressable onPress={() => setShot(null)} accessibilityRole="button">
+                <T size={14} color={theme.gap}>
+                  Remove screenshot
+                </T>
+              </Pressable>
+            </View>
+          ) : (
+            <Button
+              small
+              label="Attach a screenshot (optional)"
+              kind="secondary"
+              onPress={() => void pickScreenshot().then((s) => s && setShot(s))}
             />
-            <Pressable onPress={() => setShot(null)} accessibilityRole="button">
-              <T size={14} color={theme.gap}>
-                Remove screenshot
-              </T>
-            </Pressable>
-          </View>
+          )
         ) : (
-          <Button
-            label="Attach a screenshot (optional)"
-            kind="secondary"
-            onPress={() => void pickScreenshot().then((s) => s && setShot(s))}
-          />
-        )
-      ) : (
-        <T size={13} secondary>
-          Attaching a screenshot comes with the next app install.
-        </T>
-      )}
-
-      <Card>
-        <T size={13} secondary>
-          Sent along automatically: your account, app version ({appVersionLabel()}) and device ({deviceLabel()}).
-        </T>
+          <T size={13} secondary>
+            Attaching a screenshot comes with the next app install.
+          </T>
+        )}
       </Card>
+
+      <T size={13} secondary>
+        Sent along automatically: your account, app version ({appVersionLabel()}) and device ({deviceLabel()}).
+      </T>
 
       <ErrorText error={error} />
       <Button

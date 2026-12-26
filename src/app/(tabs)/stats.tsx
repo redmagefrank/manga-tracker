@@ -2,7 +2,7 @@ import { Link } from 'expo-router';
 import { useMemo } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 
-import { Card, ErrorText, Label, Screen, T } from '@/components/ui';
+import { Bar, Card, ErrorText, Label, Screen, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { shortDate } from '@/lib/collection';
@@ -26,22 +26,6 @@ function Tile({ value, label, sub }: { value: string | number; label: string; su
         </T>
       ) : null}
     </Card>
-  );
-}
-
-function Bar({ pct, color, height = 10 }: { pct: number; color: string; height?: number }) {
-  const theme = useTheme();
-  return (
-    <View
-      style={{
-        height: scale(height),
-        borderRadius: scale(height) / 2,
-        overflow: 'hidden',
-        backgroundColor: theme.backgroundSelected,
-      }}
-    >
-      <View style={{ width: `${Math.min(100, Math.max(0, pct))}%`, height: '100%', backgroundColor: color }} />
-    </View>
   );
 }
 
