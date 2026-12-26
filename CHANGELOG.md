@@ -9,6 +9,10 @@ version line (☰ menu) shows once that change has reached your phone.
   volumes, Recommendations, Needs attention, Account settings, Report a bug and sign-in. Missing
   volumes shows each series' cover and a big total, and Needs attention shows how complete each
   series is as a bar. Recommendations no longer stretches or crops its covers.
+- Security: only an admin's phone shares covers it finds in search, and never another series' book.
+  Adding a series that's already here no longer adds names to it, and warnings can only be cleared
+  on a series you follow. Bug reports and screenshots are limited to 20 a day per person.
+- A confirmation link opened while you're signed in no longer switches you to another account.
 
 ## December 25, 2026
 
