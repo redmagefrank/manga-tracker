@@ -466,7 +466,7 @@ export type SectionOverlap = {
   /** Books of that section you own, of how many. */
   owned: number;
   total: number;
-  /** The single volumes both sections hold, as a list ("vols. 1–27"). */
+  /** The single volumes both sections hold, in order. */
   volumes: number[];
 };
 
@@ -513,26 +513,12 @@ export function ownAllPlan<V extends VolumeInput>(
   return { toOwn, overlaps };
 }
 
-/** "vols. 1–3, 5": a list of volume numbers, runs joined. */
-export function volumeRuns(numbers: number[]): string {
-  const runs: string[] = [];
-  for (let i = 0; i < numbers.length; ) {
-    let j = i;
-    while (j + 1 < numbers.length && numbers[j + 1] === numbers[j] + 1) j++;
-    runs.push(i === j ? `${numbers[i]}` : `${numbers[i]}–${numbers[j]}`);
-    i = j + 1;
-  }
-  return `${numbers.length === 1 ? 'vol.' : 'vols.'} ${runs.join(', ')}`;
-}
-
-/** The warning shown before "Own all" when other sections hold the same volumes. */
-export function ownAllWarning(section: string, overlaps: SectionOverlap[]): string | null {
+/** The one-line warning shown before "Own all" when other sections hold the same volumes. */
+export function ownAllWarning(overlaps: SectionOverlap[]): string | null {
   if (!overlaps.length) return null;
-  const parts = overlaps.map(
-    (o) =>
-      `${o.section === 'standard' ? 'Regular volumes' : sectionName(o.section)} (${volumeRuns(o.volumes)}; you own ${o.owned} of ${o.total})`,
-  );
-  return `Some of these volumes are also in ${parts.join(' and ')}. Owning all ${sectionName(section)} may mean owning the same volumes twice.`;
+  const names = overlaps.map((o) => (o.section === 'standard' ? 'the regular volumes' : sectionName(o.section)));
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+  return `Some are also in ${list}.`;
 }
 
 /**

@@ -5,6 +5,8 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 25, 2026
 
+- The Own all warning is smaller. When another section holds some of the same volumes, it is now one
+  plain line ("Some are also in Deluxe.") above the buttons, with no red box.
 - New for admins: More > Catalog totals. It counts, live, the series, books and saved covers in the
   whole catalogue, and what is missing or needs fixing: printed series not added yet, books with no
   ISBN or cover, and series flagged in Needs attention by kind of problem.
