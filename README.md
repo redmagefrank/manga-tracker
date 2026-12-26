@@ -17,7 +17,7 @@ Track the manga you read and the volumes on your shelf, on iPhone, Android and t
 - Missing volumes are highlighted. A gap below your highest owned volume is shown in red, and newer unowned volumes in amber.
 - Series totals, for example `Owned 12 of 15 · 3 missing · latest vol. 15 (next: vol. 16, Mar 3, 2027)`.
 - A Missing volumes view across the whole collection, to use as a shopping list.
-- Chapter tracking is switched off for now to keep the focus on the physical collection. The database tables for it are still there, so it can come back later.
+- Books only: chapters aren't tracked.
 
 New volume alerts arrive by email and, with the Android app, as phone notifications (see below). See the [plan](https://claude.ai/artifact/ERENgb51pib7CoEVLDFf86).
 

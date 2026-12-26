@@ -192,4 +192,35 @@ begin
   perform pg_temp.vol(s, 9, '9798893739732');
   perform pg_temp.vol(s, 1, '9781648276545', 'omnibus');
   perform pg_temp.vol(s, 2, '9781685793234', 'omnibus');
+  -- Needs attention, series someone follows (Dec 25): ebooks past Goong 18, Loki Ragnarok
+  -- volumes that never came out, the omnibus's ISBN on Cardcaptor Sakura's singles, library
+  -- rebinds, a novel called I'm No Angel, and 3-in-1s saved as holding 8 volumes.
+  insert into public.series (id, title_display, title_english)
+  select id::uuid, title, title from (values
+    ('6c498af6-2f1d-4bfe-a1b4-34a8095199d3', 'Goong - The Royal Palace'),
+    ('8b922583-8084-4d10-86cd-77e6cafc319b', 'The Mythical Detective Loki Ragnarok'),
+    ('6076ffb4-ebfe-4cbf-a864-8deb5686a867', 'Cardcaptor Sakura'),
+    ('82b38531-af20-4890-a0aa-ce777e3e2d0d', 'Vampire Knight'),
+    ('17fab46e-6485-48aa-b1a9-3c0cda1664d7', 'I''m No Angel'),
+    ('8d09ea8f-421a-4349-931a-016c45c47a86', 'Josee, the Tiger and the Fish'),
+    ('d2461a57-ad01-4b72-9bbf-b49e4565d2c6', 'Vinland Saga')
+  ) as t(id, title)
+  on conflict (id) do nothing;
+  s := '6c498af6-2f1d-4bfe-a1b4-34a8095199d3';
+  perform pg_temp.vol(s, 18, '9780316322263', 'standard', 'imported');
+  perform pg_temp.vol(s, 19, '9780316282437', 'standard', 'imported');
+  perform pg_temp.vol(s, 28, null, 'standard', 'inferred');
+  s := '8b922583-8084-4d10-86cd-77e6cafc319b';
+  perform pg_temp.vol(s, 3, null, 'standard', 'inferred');
+  perform pg_temp.vol(s, 4, '9781413903249', 'standard', 'imported');
+  perform pg_temp.vol(s, 5, null, 'standard', 'inferred');
+  perform pg_temp.vol(s, 6, null, 'standard', 'imported');
+  s := '6076ffb4-ebfe-4cbf-a864-8deb5686a867';
+  perform pg_temp.vol(s, 1, '9781595825223', 'standard', 'imported');
+  perform pg_temp.vol(s, 1, '9781451713114', 'omnibus', 'manual');
+  perform pg_temp.vol('82b38531-af20-4890-a0aa-ce777e3e2d0d', 1, '9781428713949', 'standard', 'imported');
+  perform pg_temp.vol('17fab46e-6485-48aa-b1a9-3c0cda1664d7', 1, '9780340559581', 'standard', 'imported');
+  s := 'd2461a57-ad01-4b72-9bbf-b49e4565d2c6';
+  perform pg_temp.vol(s, 1, '9781646519781', 'deluxe', 'imported');
+  perform pg_temp.vol(s, 9, '9781646519866', 'deluxe', 'imported');
 end $$;

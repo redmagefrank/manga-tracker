@@ -14,7 +14,6 @@ export type AniListManga = {
   format: string | null;
   countryOfOrigin: string | null;
   volumes: number | null;
-  chapters: number | null;
   startDate: { year: number | null } | null;
   externalLinks?: { site?: string | null; language: string | null }[] | null;
   isAdult?: boolean | null;
@@ -31,7 +30,6 @@ const FIELDS = `
   format
   countryOfOrigin
   volumes
-  chapters
   startDate { year }
   externalLinks { site language }
   isAdult
