@@ -16,9 +16,18 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Family, MaxContentWidth, scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
-export function Screen({ children, scroll = true }: { children: ReactNode; scroll?: boolean }) {
+export function Screen({
+  children,
+  scroll = true,
+  padded = true,
+}: {
+  children: ReactNode;
+  scroll?: boolean;
+  /** False for a page that is one long list, which sets its own width and padding. */
+  padded?: boolean;
+}) {
   const theme = useTheme();
-  const inner = <View style={styles.inner}>{children}</View>;
+  const inner = padded ? <View style={styles.inner}>{children}</View> : children;
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} style={{ flex: 1, backgroundColor: theme.background }}>
       {scroll ? (
@@ -126,7 +135,11 @@ export function Button({
         styles.button,
         small && styles.buttonSmall,
         { backgroundColor: bg, opacity: disabled ? 0.5 : pressed ? 0.75 : 1 },
-        kind === 'secondary' && { borderWidth: 1, borderColor: theme.border, backgroundColor: theme.backgroundSelected },
+        kind === 'secondary' && {
+          borderWidth: 1,
+          borderColor: theme.border,
+          backgroundColor: theme.backgroundSelected,
+        },
       ]}
     >
       {busy ? (
@@ -201,6 +214,64 @@ export function Card({ children, style }: { children: ReactNode; style?: StylePr
   return <View style={[styles.card, { backgroundColor: theme.backgroundElement }, style]}>{children}</View>;
 }
 
+/** A progress bar: `pct` from 0 to 100. */
+export function Bar({ pct, color, height = 10 }: { pct: number; color: string; height?: number }) {
+  const theme = useTheme();
+  return (
+    <View
+      style={{
+        height: scale(height),
+        borderRadius: scale(height) / 2,
+        overflow: 'hidden',
+        backgroundColor: theme.backgroundSelected,
+      }}
+    >
+      <View style={{ width: `${Math.min(100, Math.max(0, pct))}%`, height: '100%', backgroundColor: color }} />
+    </View>
+  );
+}
+
+/** A small rounded tag, like "2 missing" on a cover. `dark` is for light colors such as gold. */
+export function Pill({ label, color, dark }: { label: string; color: string; dark?: boolean }) {
+  return (
+    <View style={[styles.pill, { backgroundColor: color }]}>
+      <T size={12} weight="700" color={dark ? '#17171F' : '#fff'}>
+        {label}
+      </T>
+    </View>
+  );
+}
+
+/** The card at the top of a list: its big number and what it counts. */
+export function CountCard({
+  label,
+  count,
+  detail,
+  color,
+  children,
+}: {
+  label: string;
+  count: number;
+  detail: string;
+  color: string;
+  children?: ReactNode;
+}) {
+  return (
+    <Card>
+      <Label>{label}</Label>
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: Spacing.two }}>
+        <T display size={72} color={color}>
+          {count.toLocaleString()}
+        </T>
+        <T size={14} secondary style={{ flexShrink: 1 }}>
+          {detail}
+        </T>
+      </View>
+      {children}
+    </Card>
+  );
+}
+
 export function ErrorText({ error }: { error: string | null }) {
   const theme = useTheme();
   if (!error) return null;
@@ -230,6 +301,7 @@ const styles = StyleSheet.create({
     minHeight: scale(44),
   },
   buttonSmall: { paddingVertical: scale(6), minHeight: scale(34), paddingHorizontal: scale(12) },
+  pill: { borderRadius: 999, paddingHorizontal: scale(8), paddingVertical: scale(2), alignSelf: 'flex-start' },
   chip: { borderWidth: 1, borderRadius: 999, paddingVertical: scale(4), paddingHorizontal: scale(12) },
   field: {
     borderWidth: 1,

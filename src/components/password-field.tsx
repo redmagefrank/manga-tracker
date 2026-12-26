@@ -11,6 +11,7 @@ import { Pressable, View } from 'react-native';
 
 import { Field, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { maskPassword, nextPassword } from '@/lib/password-mask';
 
 const REVEAL_MS = 1000;
@@ -24,6 +25,7 @@ export function PasswordField({
   value: string;
   onChangeText: (password: string) => void;
 }) {
+  const theme = useTheme();
   const [reveal, setReveal] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -61,7 +63,7 @@ export function PasswordField({
         accessibilityRole="button"
         style={{ alignSelf: 'flex-end', paddingHorizontal: Spacing.one }}
       >
-        <T size={13} secondary style={{ textDecorationLine: 'underline' }}>
+        <T size={13} weight="600" color={theme.accent}>
           {showAll ? 'Hide password' : 'Show password'}
         </T>
       </Pressable>

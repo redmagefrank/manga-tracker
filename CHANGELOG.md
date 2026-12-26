@@ -3,6 +3,13 @@
 What changed in Manga Tracker, newest first. The label in quotes is what the app's
 version line (☰ menu) shows once that change has reached your phone.
 
+## December 26, 2026
+
+- "restyled pages": the last pages with the old look now match the rest of the app: Missing
+  volumes, Recommendations, Needs attention, Account settings, Report a bug and sign-in. Missing
+  volumes shows each series' cover and a big total, and Needs attention shows how complete each
+  series is as a bar. Recommendations no longer stretches or crops its covers.
+
 ## December 25, 2026
 
 - New for admins: More > Catalog totals. It counts, live, the series, books and saved covers in the

@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 
 import { Button, Screen, T } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { scale, Spacing } from '@/constants/theme';
 import { supabase } from '@/lib/supabase';
 
 type State = 'working' | 'signed-in' | 'confirmed' | 'failed';
@@ -61,14 +61,23 @@ export default function Confirmed() {
 
   return (
     <Screen>
-      <View style={{ flex: 1, justifyContent: 'center', gap: Spacing.three }}>
+      <View
+        style={{
+          flex: 1,
+          justifyContent: 'center',
+          gap: Spacing.three,
+          width: '100%',
+          maxWidth: scale(440),
+          alignSelf: 'center',
+        }}
+      >
         {state === 'working' ? <ActivityIndicator /> : null}
         {state === 'signed-in' || state === 'confirmed' ? (
           <>
-            <T size={28} weight="700">
+            <T display size={48} style={{ textAlign: 'center' }}>
               Account confirmed
             </T>
-            <T secondary>
+            <T secondary style={{ textAlign: 'center' }}>
               {state === 'signed-in'
                 ? "Welcome to Manga Tracker. You're signed in."
                 : 'Welcome to Manga Tracker. Sign in with your email and password to start.'}
@@ -81,10 +90,12 @@ export default function Confirmed() {
         ) : null}
         {state === 'failed' ? (
           <>
-            <T size={28} weight="700">
+            <T display size={48} style={{ textAlign: 'center' }}>
               Couldn&apos;t confirm
             </T>
-            <T secondary>{problem}</T>
+            <T secondary style={{ textAlign: 'center' }}>
+              {problem}
+            </T>
             <Button label="Go to sign in" onPress={() => router.replace('/sign-in')} />
           </>
         ) : null}
