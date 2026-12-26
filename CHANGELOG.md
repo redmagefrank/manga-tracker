@@ -21,6 +21,9 @@ version line (☰ menu) shows once that change has reached your phone.
 - More books are found for new series: ones Open Library lists without the leading "The" (The Great
   Jahy Will Not Be Defeated!) or without the English subtitle (Higehiro), and a series in one
   English book that was several in Japan (I Want to Eat Your Pancreas).
+- New series whose books have no ISBN anywhere else are looked up in the Library of Congress
+  catalog too, one slow search each. Light novels, ebooks and other publishers' comics of the same
+  name are left out.
 - New series the other sources have no books for are also looked up at Google Books, one search each.
 - The weekly refresh of the search list runs again. AniList only gives out its 5,000 most popular
   titles, and the refresh had been asking for more, and failing, since mid-December.

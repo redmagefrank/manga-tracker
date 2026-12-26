@@ -2,7 +2,8 @@
 // Shared by the app and the server job that sends new-volume alerts, so it only uses
 // fetch and a Supabase client passed in.
 // Sources: Wikipedia volume lists (English dates and ISBNs, including upcoming volumes),
-// Google Books (optional API key) and Open Library search (no key).
+// Google Books (optional API key), Open Library search and, for the catalogue job, the Library of
+// Congress (no key).
 
 import { aniListInfo } from './anilist-info.ts';
 import { imageSize, isPlaceholderCover, toIsbn10 } from './cover-sources.ts';
@@ -15,6 +16,7 @@ import {
   renamedVolume,
 } from './isbn-neighbours.ts';
 import { exactContents } from './exact-contents.ts';
+import { fetchLibraryOfCongress } from './library-of-congress.ts';
 import { mangaUpdatesInfo } from './mangaupdates.ts';
 import { normalizeTitle } from './titles.ts';
 import { wikipediaVolumes } from './wikipedia.ts';
@@ -441,6 +443,11 @@ export type LookupOptions = {
    * google: false): the catalogue job's share of the daily limit.
    */
   googleIfEmpty?: string;
+  /**
+   * One Library of Congress search when no book found has an ISBN. Only for the catalogue job,
+   * which looks series up slowly enough for the Library's limit (see LIBRARY_GAP_MS).
+   */
+  libraryIfEmpty?: boolean;
   /** Also ask MangaUpdates for other names and the English volume count (server only). */
   mangaUpdates?: boolean;
   /** false: skip the Penguin Random House check that prefers print ISBNs over ebook ones. */
@@ -582,6 +589,19 @@ export async function findEnglishVolumes(
       bookNames.push(short);
       break;
     }
+  // No ISBN from any of them: one search at the Library of Congress. Wikipedia may have listed the
+  // volumes without ISBNs, so its answer is read together with what was found.
+  if (options.libraryIfEmpty && ![...volumes, ...omnibuses].some((v) => v.isbn)) {
+    const found = await fetchLibraryOfCongress(queries[0], { publishers: options.publishers, startYear });
+    if (found.length) {
+      listings.push(...found);
+      omnibuses = mergeOmnibuses(wiki.omnibuses, parseOmnibuses(listings, allNames));
+      if (!omnibusOnly)
+        volumes = parseVolumes(listings, allNames, wiki.volumes, options.finishedCount).filter(
+          (v) => !digital.has(v.number),
+        );
+    }
+  }
   // Still nothing: one search at Google Books, which lists many English books Open Library
   // doesn't. It's an extra, so its daily limit running out isn't reported as an outage.
   if (options.googleIfEmpty && !volumes.length && !omnibuses.length && !googleOut()) {
