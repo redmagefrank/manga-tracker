@@ -584,6 +584,32 @@ export async function loadPossibleDuplicates(): Promise<PossibleDuplicate[]> {
   return error ? [] : ((data ?? []) as PossibleDuplicate[]);
 }
 
+export type CatalogTotals = {
+  counted_at: string;
+  series: number;
+  books: number;
+  books_with_cover: number;
+  /** Printed in English (MangaUpdates' list) but not in the catalogue yet. */
+  series_to_add: number;
+  books_no_isbn: number;
+  books_no_cover: number;
+  /** The part of books_no_cover that has an ISBN to look a cover up by. */
+  books_no_cover_with_isbn: number;
+  series_no_books: number;
+  series_no_cover: number;
+  series_flagged: number;
+  flagged_books_missing: number;
+  flagged_covers_missing: number;
+  flagged_contents_unknown: number;
+  flagged_odd_isbn: number;
+  possible_duplicates: number;
+};
+
+/** Live counts of the whole catalogue: what it holds, what is missing and what needs fixing. Admins only. */
+export async function loadCatalogTotals(): Promise<CatalogTotals> {
+  return check(await supabase.rpc('catalog_totals')) as CatalogTotals;
+}
+
 /** Whether the signed-in person is an admin (public.user_roles), who may change any series. */
 export async function isAdmin(): Promise<boolean> {
   const { data } = await supabase.rpc('is_admin');

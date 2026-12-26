@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 25, 2026
 
+- New for admins: More > Catalog totals. It counts, live, the series, books and saved covers in the
+  whole catalogue, and what is missing or needs fixing: printed series not added yet, books with no
+  ISBN or cover, and series flagged in Needs attention by kind of problem.
 - Books fixed in 15 of the 16 series someone follows that were in Needs attention. Filled in: both
   later Alice in the Country of Joker nightmare books, Crimson Empire 1-3, Josee, Legend 1, 2 and
   4, Paradise Kiss 1-2, Loki Ragnarok 3, Twilight Out of Focus 5 and 7, I'm No Angel 1-4.

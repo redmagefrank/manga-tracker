@@ -1,7 +1,7 @@
 // The More tab: the lists that used to be buttons on My Manga.
 
 import { router, type Href } from 'expo-router';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { toVolumeInputs } from '@/components/series-card';
@@ -9,6 +9,7 @@ import { Screen, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { seriesTotals, todayIso } from '@/lib/collection';
+import { isAdmin } from '@/lib/data';
 import { useLibrary } from '@/lib/use-library';
 
 function Row({
@@ -87,6 +88,10 @@ function Row({
 export default function More() {
   const theme = useTheme();
   const { library } = useLibrary();
+  const [admin, setAdmin] = useState(false);
+  useEffect(() => {
+    void isAdmin().then(setAdmin);
+  }, []);
   const missing = useMemo(() => {
     const today = todayIso();
     return (library ?? []).reduce((sum, e) => sum + seriesTotals(toVolumeInputs(e), today).missingCount, 0);
@@ -113,6 +118,14 @@ export default function More() {
           tone={theme.gold}
           href="/attention"
         />
+        {admin ? (
+          <Row
+            icon="🧮"
+            title="Catalog totals"
+            detail="Series, books and covers so far, and what's missing"
+            href="/catalog-totals"
+          />
+        ) : null}
         <Row
           icon="💡"
           title="Tips & symbols"
