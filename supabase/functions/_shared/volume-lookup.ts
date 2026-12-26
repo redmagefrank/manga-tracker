@@ -909,6 +909,29 @@ async function unlistCoveredSingles(db: Db, seriesId: string) {
     await db.from('volumes').update({ isbn: null, cover_url: null, source: 'inferred' }).in('id', clear);
 }
 
+/** Removes singles past `last` that have no book, unless entered by hand or marked by a reader. */
+async function dropPastEnd(db: Db, seriesId: string, last: number) {
+  const { data } = await db
+    .from('volumes')
+    .select('id')
+    .eq('series_id', seriesId)
+    .eq('edition', 'standard')
+    .gt('number', last)
+    .is('isbn', null)
+    .neq('source', 'manual');
+  await deleteUnmarked(db, ((data ?? []) as { id: string }[]).map((r) => r.id));
+}
+
+/** Deletes volumes, except any a reader marked: the marks would go with them. */
+async function deleteUnmarked(db: Db, ids: string[]) {
+  if (!ids.length) return;
+  const { data: marked, error } = await db.from('user_volumes').select('volume_id').in('volume_id', ids);
+  if (error) return;
+  const keep = new Set(((marked ?? []) as { volume_id: string }[]).map((r) => r.volume_id));
+  const drop = ids.filter((id) => !keep.has(id));
+  if (drop.length) await db.from('volumes').delete().in('id', drop);
+}
+
 async function dropDigitalSingles(db: Db, seriesId: string, numbers: number[]) {
   const { data } = await db
     .from('volumes')
@@ -917,12 +940,7 @@ async function dropDigitalSingles(db: Db, seriesId: string, numbers: number[]) {
     .eq('edition', 'standard')
     .in('number', numbers)
     .neq('source', 'manual');
-  const ids = ((data ?? []) as { id: string }[]).map((r) => r.id);
-  if (!ids.length) return;
-  const { data: marked } = await db.from('user_volumes').select('volume_id').in('volume_id', ids);
-  const keep = new Set(((marked ?? []) as { volume_id: string }[]).map((r) => r.volume_id));
-  const drop = ids.filter((id) => !keep.has(id));
-  if (drop.length) await db.from('volumes').delete().in('id', drop);
+  await deleteUnmarked(db, ((data ?? []) as { id: string }[]).map((r) => r.id));
 }
 
 /**
@@ -1491,16 +1509,10 @@ export async function syncEnglishVolumes(
   const { saved, lineEnds } = await savedBooks(db, series.id);
   const a = await saveEdition(db, series.id, 'standard', volumes, fillOnly, saved, lineEnd(lineEnds, 'standard'));
   // Wikipedia's list ends here: numbers past it with no book (digital-only volumes, like
-  // Beck 13-34, saved before those were left out) are removed. Books entered by hand stay.
+  // Beck 13-34, saved before those were left out) are removed. Books entered by hand stay, and
+  // so do ones a reader marked.
   if (fromWikipedia && !wikipediaFailed && volumes.length)
-    await db
-      .from('volumes')
-      .delete()
-      .eq('series_id', series.id)
-      .eq('edition', 'standard')
-      .gt('number', Math.max(...volumes.map((v) => v.number)))
-      .is('isbn', null)
-      .neq('source', 'manual');
+    await dropPastEnd(db, series.id, Math.max(...volumes.map((v) => v.number)));
   // Singles Wikipedia says came out in English only as ebooks, saved before that was read
   // (Initial D 34-48, one with the ebook's ISBN): removed, unless entered by hand or marked by
   // a reader, whose mark would go with it.

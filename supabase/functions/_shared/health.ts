@@ -28,7 +28,7 @@ export type HealthInput = {
   /** English volumes MangaUpdates lists, when it gives a count. */
   englishVolumes?: number | null;
   today: string;
-  /** Collected books that came out in English only as ebooks ("omnibus:10"): never missing. */
+  /** Books that came out in English only as ebooks ("omnibus:10", "standard:17"): never missing. */
   digitalOnly?: readonly string[] | null;
   /** Lines that ended at a given book ("omnibus:3"): no book past it is missing. */
   lineEnds?: readonly string[] | null;
@@ -39,6 +39,8 @@ export function healthProblems({ volumes, englishVolumes, today, digitalOnly, li
   const out: string[] = [];
   const books = volumes.filter((v) => v.isbn || v.source === 'manual');
   if (!books.length) {
+    // Every volume came out only as an ebook, so there's no book to find.
+    if (!volumes.length && digitalOnly?.length) return out;
     out.push('No English volumes found');
     return out;
   }
@@ -58,7 +60,7 @@ export function healthProblems({ volumes, englishVolumes, today, digitalOnly, li
   const collected = books.some((v) => v.edition !== 'standard');
   // MangaUpdates can count ebooks and announced volumes too (Goong: 28 as ebooks, 18 printed), so
   // a line known to end earlier isn't short of them.
-  if (englishVolumes && !collected && highest < Math.min(englishVolumes, singlesEnd(lineEnds)))
+  if (englishVolumes && !collected && highest < printedSingles(englishVolumes, digitalOnly, lineEnds))
     out.push(`MangaUpdates lists ${englishVolumes} English volumes; books found up to vol. ${highest}`);
   // Collected books saved without the volumes they hold: owning one can't fill in the singles.
   // Checked per line of editions. Not flagged: a line of one book (a one-off printing, such as
@@ -154,6 +156,13 @@ function singlesEnd(lineEnds?: readonly string[] | null): number {
   return end ? Number(end.slice('standard:'.length)) : Infinity;
 }
 
+/** The last single there should be in print, of `count` in English: not an ebook-only one at the end. */
+function printedSingles(count: number, digitalOnly?: readonly string[] | null, lineEnds?: readonly string[] | null) {
+  let last = Math.min(count, singlesEnd(lineEnds));
+  while (last > 0 && digitalOnly?.includes(`standard:${last}`)) last--;
+  return last;
+}
+
 /** [1,2,3,5] → "1–3, 5": books of a collected line, which aren't singles. */
 const bookList = (numbers: number[]) => volumeList(numbers).replace(/^vol\. /, '');
 
@@ -190,7 +199,7 @@ export function stillProblems(stored: string[], input: HealthInput): string[] {
   );
   return stored.flatMap((p) => {
     const count = p.match(/^MangaUpdates lists (\d+)/);
-    if (count) return highest < Math.min(Number(count[1]), singlesEnd(input.lineEnds)) ? [p] : [];
+    if (count) return highest < printedSingles(Number(count[1]), input.digitalOnly, input.lineEnds) ? [p] : [];
     const fresh = now.find((n) => kind(n) === kind(p));
     return fresh ? [fresh] : [];
   });

@@ -20,16 +20,25 @@ $$;
 revoke all on function public.is_ebook_isbn(text) from public, anon, authenticated;
 
 -- A volume never takes an ebook's ISBN, nor the cover that came with it: it keeps what it had.
+-- One that came out only as an ebook (series.digital_only_books, "standard:17") isn't added at
+-- all until a print ISBN is found for it, or someone enters it by hand.
 create or replace function public.volumes_keep_ebooks_out() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  if new.isbn is null or not public.is_ebook_isbn(new.isbn) then return new; end if;
-  if tg_op = 'INSERT' then
-    new.isbn := null;
-    new.cover_url := null;
-  elsif new.isbn is distinct from old.isbn then
-    new.isbn := old.isbn;
-    new.cover_url := old.cover_url;
+  if new.isbn is not null and public.is_ebook_isbn(new.isbn) then
+    if tg_op = 'INSERT' then
+      new.isbn := null;
+      new.cover_url := null;
+    elsif new.isbn is distinct from old.isbn then
+      new.isbn := old.isbn;
+      new.cover_url := old.cover_url;
+    end if;
+  end if;
+  if tg_op = 'INSERT' and new.isbn is null and new.source is distinct from 'manual' and exists (
+    select 1 from public.series s
+    where s.id = new.series_id and (new.edition || ':' || new.number) = any (s.digital_only_books)
+  ) then
+    return null;
   end if;
   return new;
 end;

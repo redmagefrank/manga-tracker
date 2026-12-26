@@ -25,6 +25,20 @@ begin
   if (select isbn from public.volumes where id = v) <> '9781975346508' then raise exception 'a print ISBN was refused'; end if;
   insert into public.volume_printings (volume_id, isbn) values (v, '9781975346492');
   if exists (select 1 from public.volume_printings where volume_id = v) then raise exception 'an ebook was saved as a printing'; end if;
+  -- A volume that came out only as an ebook isn't added back empty, or with that ISBN; one entered
+  -- by hand or with a print ISBN is.
+  update public.series set digital_only_books = '{standard:7,standard:8,standard:9,omnibus:7}' where id = s;
+  insert into public.volumes (series_id, number, edition, isbn, source)
+  values (s, 7, 'standard', null, 'inferred'), (s, 8, 'standard', '9781975346492', 'imported'),
+         (s, 7, 'omnibus', null, 'imported'), (s, 10, 'standard', null, 'inferred');
+  if (select array_agg(number || edition) from public.volumes where series_id = s and number > 3) <> '{10standard}' then
+    raise exception 'an ebook-only volume was added back empty, or another one was refused';
+  end if;
+  insert into public.volumes (series_id, number, edition, isbn, source)
+  values (s, 8, 'standard', '9781975346515', 'imported'), (s, 9, 'standard', null, 'manual');
+  if (select count(*) from public.volumes where series_id = s and number in (8, 9)) <> 2 then
+    raise exception 'a printed or hand-entered volume was refused';
+  end if;
   delete from public.series where id = s;
 end;
 $$;

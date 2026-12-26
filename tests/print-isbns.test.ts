@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 
+import { healthProblems, stillProblems } from '../supabase/functions/_shared/health.ts';
 import { printIsbnsOnly, printVerdict } from '../supabase/functions/_shared/volume-lookup.ts';
 import type { ParsedVolume } from '../supabase/functions/_shared/volume-parse.ts';
 
@@ -99,4 +100,27 @@ test('saving: only clearly printed ISBNs go in, and saved ones are not asked abo
     ],
   );
   assert.ok(!seen.some((u) => u.includes('9781975346539')));
+});
+
+test('needs attention: volumes that came out only as ebooks are not missing', () => {
+  const book = (number: number) => ({
+    number,
+    edition: 'standard',
+    isbn: `97816472923${number}0`,
+    source: 'imported',
+    release_date: '2022-01-01',
+    cover_path: 'x',
+    cover_checked_at: null,
+  });
+  const today = '2026-12-26';
+  // Every volume was an ebook (My Home Hero): nothing to find. With none listed, it still says so.
+  assert.deepEqual(healthProblems({ volumes: [], today, digitalOnly: ['standard:1'] }), []);
+  assert.deepEqual(healthProblems({ volumes: [], today }), ['No English volumes found']);
+  // MangaUpdates counts 5, and 4-5 are ebooks (Medaka Kuroiwa 17-24). A print one past them still counts.
+  const series = { volumes: [1, 2, 3].map(book), today, englishVolumes: 5 };
+  const short = ['MangaUpdates lists 5 English volumes; books found up to vol. 3'];
+  assert.deepEqual(healthProblems(series), short);
+  assert.deepEqual(healthProblems({ ...series, digitalOnly: ['standard:4', 'standard:5'] }), []);
+  assert.deepEqual(healthProblems({ ...series, digitalOnly: ['standard:4'] }), short);
+  assert.deepEqual(stillProblems(short, { ...series, digitalOnly: ['standard:4', 'standard:5'] }), []);
 });
