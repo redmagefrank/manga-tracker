@@ -190,19 +190,11 @@ export async function hasPrintCover(isbn: string): Promise<boolean | null> {
 
 /** Books out before this rarely had an ebook of their own, and old ones often have no picture. */
 const EBOOK_ERA = '2012-01-01';
+/** ISBN blocks first used in 2017 or later: an earlier date on one is the paperback's, not its own. */
+const EBOOK_ERA_ISBN = /^(?:979|978197[45])/;
 
-/**
- * Whether an ISBN is most likely an ebook's: a book that has been out a while, with no cover at
- * Penguin Random House and none at Amazon, which files print books under their ISBN-10 and
- * ebooks under codes of its own (No Longer Heroine 1: a picture for the paperback
- * 978-1-9753-4648-5, none for the ebook 978-1-9753-4649-2). Seven Seas and Yen Press number
- * their ebooks like their print books, so isDigitalIsbn can't tell. False whenever it can't be
- * judged: 979-8 ISBNs (Amazon has no ISBN-10 for them), older, undated or new books, no answer.
- */
-export async function likelyEbook(isbn: string, releaseDate: string | null): Promise<boolean> {
-  const settled = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
-  if (!isbn.startsWith('978') || !releaseDate || releaseDate < EBOOK_ERA || releaseDate > settled) return false;
-  if ((await hasPrintCover(isbn)) !== false) return false;
+/** Whether Amazon has a picture under this ISBN-10; null when it couldn't be asked. */
+async function hasAmazonCover(isbn: string): Promise<boolean | null> {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), 8000);
   try {
@@ -210,15 +202,73 @@ export async function likelyEbook(isbn: string, releaseDate: string | null): Pro
     const res = await fetch(url, { signal: abort.signal });
     if (!res.ok) {
       await res.body?.cancel();
-      return false;
+      return null;
     }
     const size = imageSize(new Uint8Array(await res.arrayBuffer()));
-    return !!size && isPlaceholderCover(url, size.width, size.height);
+    return size ? !isPlaceholderCover(url, size.width, size.height) : null;
   } catch {
-    return false;
+    return null;
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** 'unsure': a cover site didn't answer, so the ISBN can't be told either way for now. */
+export type PrintVerdict = 'print' | 'ebook' | 'unsure';
+
+/**
+ * Whether an ISBN is a printed book's or an ebook's. Seven Seas, Yen Press, VIZ and Kodansha
+ * number their ebooks like their print books, so the number alone can't tell (isDigitalIsbn
+ * knows only the blocks that never hold print). The cover sites can: Penguin Random House and
+ * Amazon's ISBN-10 pictures carry print books, and have none for an ebook (No Longer Heroine 1:
+ * a picture for the paperback 978-1-9753-4648-5, none for the ebook 978-1-9753-4649-2). On
+ * Dec 26, 2026 all 19,385 saved ISBNs were checked this way: of 913 with no picture, Google
+ * Books sold 607 as ebooks, against 1 of about 170 checked that had one.
+ *
+ * Without a picture, a book counts as print only when that proves nothing: it isn't out yet (or
+ * barely), or it's from before publishers sold ebooks. An undated one is held back until it has
+ * a date or a picture.
+ */
+export async function printVerdict(isbn: string, releaseDate: string | null): Promise<PrintVerdict> {
+  if (isDigitalIsbn(isbn)) return 'ebook';
+  const settled = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+  if (releaseDate && releaseDate > settled) return 'print';
+  if (releaseDate && releaseDate < EBOOK_ERA && !EBOOK_ERA_ISBN.test(isbn)) return 'print';
+  const prh = await hasPrintCover(isbn);
+  if (prh) return 'print';
+  // Amazon has no ISBN-10 for 979-8 books: Penguin Random House's answer decides.
+  const amazon = isbn.startsWith('978') ? await hasAmazonCover(isbn) : false;
+  if (amazon) return 'print';
+  return prh === null || amazon === null ? 'unsure' : 'ebook';
+}
+
+/** Whether an ISBN is most likely an ebook's (see printVerdict). */
+export async function likelyEbook(isbn: string, releaseDate: string | null): Promise<boolean> {
+  return (await printVerdict(isbn, releaseDate)) === 'ebook';
+}
+
+/** At most this many new ISBNs are checked per saved line; the rest wait for the next lookup. */
+const MAX_SAVE_CHECKS = 120;
+
+/**
+ * The last check before saving, for every source (Wikipedia's lists too, which often give
+ * Kodansha's ebook ISBNs): a book whose ISBN isn't clearly print is saved without it, and
+ * without the cover that came with it. `saved`: the ISBN each number has now, not checked again.
+ */
+export async function printIsbnsOnly<T extends ParsedVolume>(
+  found: T[],
+  saved: ReadonlyMap<number, string | null> = new Map(),
+): Promise<T[]> {
+  const fresh = found.filter((v) => v.isbn && saved.get(v.number) !== v.isbn);
+  const ok = new Set<string>();
+  const queue = fresh.slice(0, MAX_SAVE_CHECKS);
+  const worker = async () => {
+    for (let v = queue.shift(); v; v = queue.shift())
+      if ((await printVerdict(v.isbn!, v.releaseDate)) === 'print') ok.add(v.isbn!);
+  };
+  await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+  const held = new Set(fresh.filter((v) => !ok.has(v.isbn!)));
+  return held.size ? found.map((v) => (held.has(v) ? { ...v, isbn: null, coverUrl: null } : v)) : found;
 }
 
 /** At most this many books get the ebook check per lookup. */
@@ -745,8 +795,6 @@ async function saveEdition(
   endsAt: number | null = null,
 ): Promise<{ added: number; updated: number }> {
   if (!found.length) return { added: 0, updated: 0 };
-  // Printed books only: an ebook's ISBN (and the cover that came with it) is never saved.
-  found = found.map((v) => (isDigitalIsbn(v.isbn) ? { ...v, isbn: null, coverUrl: null } : v));
   const columns =
     edition !== 'standard'
       ? 'id, number, source, release_date, isbn, cover_url, covers_from, covers_to'
@@ -759,6 +807,8 @@ async function saveEdition(
     throw new Error(existingRes.error.message);
   }
   const existing = new Map((existingRes.data as unknown as ExistingRow[]).map((v) => [v.number, v]));
+  // Printed books only: an ebook's ISBN (and the cover that came with it) is never saved.
+  found = await printIsbnsOnly(found, new Map([...existing].map(([n, r]) => [n, r.isbn])));
 
   let updated = 0;
   const inserts = [];
@@ -913,6 +963,32 @@ async function dropDigitalIsbns(db: Db, seriesId: string) {
       .in('id', clear);
 }
 
+/** Books out since this rule began are checked once they've been out long enough to judge. */
+const EBOOK_RECHECK_SINCE = '2026-10-27';
+
+/**
+ * A book saved before it came out couldn't be checked then (a new book has no picture yet). Two
+ * months after its release it can: if it turns out to be an ebook, its ISBN and cover are
+ * cleared and the volume, with any marks on it, stays to be looked up again.
+ */
+async function dropSettledEbooks(db: Db, seriesId: string) {
+  const { data } = await db
+    .from('volumes')
+    .select('id, isbn, release_date')
+    .eq('series_id', seriesId)
+    .neq('source', 'manual')
+    .not('isbn', 'is', null)
+    .gte('release_date', EBOOK_RECHECK_SINCE);
+  const ids: string[] = [];
+  for (const r of ((data ?? []) as { id: string; isbn: string; release_date: string }[]).slice(0, MAX_EBOOK_CHECKS))
+    if (await likelyEbook(r.isbn, r.release_date)) ids.push(r.id);
+  if (ids.length)
+    await db
+      .from('volumes')
+      .update({ isbn: null, cover_url: null, cover_path: null, cover_checked_at: null, source: 'inferred' })
+      .in('id', ids);
+}
+
 async function dropStrayIsbns(db: Db, seriesId: string) {
   const { data } = await db
     .from('volumes')
@@ -960,7 +1036,7 @@ async function savePrintings(db: Db, seriesId: string, found: Printing[]): Promi
   const idOf = new Map(((vols.data ?? []) as { id: string; number: number }[]).map((v) => [v.number, v.id]));
   const rows = [];
   for (const p of found.filter((x) => !have.has(x.isbn) && idOf.has(x.number)).slice(0, MAX_EBOOK_CHECKS)) {
-    if (await likelyEbook(p.isbn, p.releaseDate)) continue;
+    if ((await printVerdict(p.isbn, p.releaseDate)) !== 'print') continue;
     rows.push({
       volume_id: idOf.get(p.number),
       isbn: p.isbn,
@@ -1085,9 +1161,9 @@ export async function fillMissingIsbns(
 
   let filled = 0;
   const budget = { left: MAX_NEIGHBOUR_LOOKUPS };
-  // Books likely to be ebooks (see likelyEbook) are passed over, and the next search tried.
+  // Books not clearly in print (see printVerdict) are passed over, and the next search tried.
   const print = async (hit: ParsedVolume | null | undefined) =>
-    hit?.isbn && !(await likelyEbook(hit.isbn, hit.releaseDate)) ? hit : null;
+    hit?.isbn && (await printVerdict(hit.isbn, hit.releaseDate)) === 'print' ? hit : null;
   const queue = [...todo];
   const worker = async () => {
     for (let r = queue.shift(); r; r = queue.shift()) {
@@ -1241,6 +1317,7 @@ export async function fillCollectedBooks(
       );
     if (!hit?.isbn) continue;
     used.add(hit.isbn);
+    if ((await printVerdict(hit.isbn, hit.releaseDate)) !== 'print') continue;
     // A regular line's range comes from its pattern; an irregular line's only from a listing
     // that states it (never worked out from "N-in-1").
     const from = g.size ? g.from : hit.derivedRange ? null : hit.coversFrom;
@@ -1430,6 +1507,7 @@ export async function syncEnglishVolumes(
   if (digital?.length && !wikipediaFailed) await dropDigitalSingles(db, series.id, digital);
   // Books saved earlier under an ebook's ISBN, from any source (see dropDigitalIsbns).
   await dropDigitalIsbns(db, series.id);
+  await dropSettledEbooks(db, series.id);
   let b = { added: 0, updated: 0 };
   let omnibusError: Error | null = null;
   try {

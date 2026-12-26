@@ -7,6 +7,7 @@
 # tests/rbac/security-recheck.sql checks limits and rights from the 26 Dec 2026 security recheck.
 # tests/rbac/catalog-totals.sql checks the counts on the Catalog totals page, and who can see them.
 # tests/rbac/needs-attention.sql checks that a fixed series gets its warnings worked out again.
+# tests/rbac/ebooks.sql checks that a known ebook's ISBN never gets onto a book.
 #
 #   PSQL="psql -h 127.0.0.1 -U postgres" scripts/ci/rbac-check.sh
 set -euo pipefail
@@ -28,4 +29,5 @@ run -d "$DB" < tests/rbac/library-removal.sql
 run -d "$DB" < tests/rbac/catalog-totals.sql
 run -d "$DB" < tests/rbac/security-recheck.sql
 run -d "$DB" < tests/rbac/needs-attention.sql
+run -d "$DB" < tests/rbac/ebooks.sql
 run -d postgres -c "drop database $DB"

@@ -88,7 +88,7 @@ import {
   type SweepSeries,
 } from '../_shared/health.ts';
 import { englishPublishers } from '../_shared/mangaupdates.ts';
-import { LIST_RULES_UPDATED_AT, syncEnglishVolumes } from '../_shared/volume-lookup.ts';
+import { likelyEbook, LIST_RULES_UPDATED_AT, syncEnglishVolumes } from '../_shared/volume-lookup.ts';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
 const REFRESH_AFTER_HOURS = 72; // announcements come weeks ahead, so every few days is plenty
@@ -1353,8 +1353,9 @@ async function indexCovers(db: Client, batch: number, dry: boolean, summary: Sum
       if (e instanceof GoogleBooksLimit) googleLeft = 0;
       return null;
     });
-    const isbn = hit?.isbn ?? null;
-    if (hit) {
+    // Printed books only: an ebook's ISBN has no cover to show anyway.
+    const isbn = hit && !(await likelyEbook(hit.isbn, null)) ? hit.isbn : null;
+    if (hit && isbn) {
       found++;
       bySource[hit.source] = (bySource[hit.source] ?? 0) + 1;
     }

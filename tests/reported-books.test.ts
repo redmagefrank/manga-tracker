@@ -13,6 +13,15 @@ import {
   rejectCover,
 } from '../supabase/functions/_shared/cover-sources.ts';
 
+/** A cover from Penguin Random House (300 x 450), which only print books have (see printVerdict). */
+function printCover(): Response {
+  const png = new Uint8Array(32);
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  new DataView(png.buffer).setUint32(16, 300);
+  new DataView(png.buffer).setUint32(20, 450);
+  return new Response(png);
+}
+
 type Sent = { width: number; height: number; bytes: number; printedPage?: boolean; cutOff?: boolean };
 type Case = {
   book: string;
@@ -604,6 +613,7 @@ test('reported: omnibus ranges come from the subtitle, and missing books are sea
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL) => {
     const url = new URL(String(input));
+    if (url.hostname === 'images.penguinrandomhouse.com') return printCover();
     const q = url.searchParams.get('q') ?? '';
     searched.push(q);
     // Open Library only knows the book as "One Piece Omnibus 3".
@@ -770,6 +780,7 @@ test('reported: missing books of any collected line are found and searched (Blad
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL) => {
     const url = new URL(String(input));
+    if (url.hostname === 'images.penguinrandomhouse.com') return printCover();
     const q = url.searchParams.get('q') ?? '';
     searched.push(q);
     const docs =

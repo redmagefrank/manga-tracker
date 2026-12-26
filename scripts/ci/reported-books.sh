@@ -23,7 +23,11 @@ migrate() {
   done
 }
 migrate
+# Some were reported while saved under an ebook's ISBN, which the database now turns away: the
+# gate is off while they are put back as they were.
+run -d "$DB" -c "alter table public.volumes disable trigger volumes_keep_ebooks_out"
 run -d "$DB" < tests/reported-books/seed.sql
+run -d "$DB" -c "alter table public.volumes enable trigger volumes_keep_ebooks_out"
 migrate data
 run -d "$DB" -o /dev/null < tests/reported-books/checks.sql
 run -d postgres -c "drop database $DB"

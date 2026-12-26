@@ -5,6 +5,12 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 26, 2026
 
+- Printed books only: an ebook's ISBN is no longer saved from any source. A new ISBN goes in only
+  when a cover site has the print book, or the book is too new or too old to tell, and the database
+  turns away ISBNs known to be ebooks'. A book saved before its release is checked again two months
+  after it.
+- 227 books saved under an ebook's ISBN have their print edition's, with its cover. Marks are kept.
+
 - "release dates": a book is only shown as out when something says it is. One with no date, or known
   only by its month or year, no longer counts as missing until its date passes or a later volume is
   out: it shows "Date unknown", "Dec 2026" or "2027" instead. Tapping one still adds it to your
