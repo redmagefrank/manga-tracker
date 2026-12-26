@@ -41,11 +41,11 @@ function AddSecret($name, $step, $total, $howToGetValue) {
   Read-Host '   Press Enter here when it is added'
 }
 
-$total = if ($settings['EXPO_PUBLIC_GOOGLE_BOOKS_API_KEY']) { 6 } else { 5 }
+$total = 4
 Write-Host 'This takes about five minutes. Sign in to GitHub in your browser if it asks.' -ForegroundColor Green
 
 $n = 0
-foreach ($name in @('EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_ANON_KEY', 'EXPO_PUBLIC_GOOGLE_BOOKS_API_KEY')) {
+foreach ($name in @('EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_ANON_KEY')) {
   if (-not $settings[$name]) { continue }
   $n++
   $value = $settings[$name]

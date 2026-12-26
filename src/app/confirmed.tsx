@@ -43,6 +43,13 @@ export default function Confirmed() {
         return setState('failed');
       }
       if (p.access_token && p.refresh_token) {
+        // Anyone can make a link to this page. If someone is signed in already, a link never
+        // swaps their account for another one.
+        const { data: now } = await supabase.auth.getSession();
+        if (now.session) {
+          if (!cancelled) setState('signed-in');
+          return;
+        }
         const { error } = await supabase.auth.setSession({
           access_token: p.access_token,
           refresh_token: p.refresh_token,
