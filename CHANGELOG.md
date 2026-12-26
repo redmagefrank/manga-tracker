@@ -5,6 +5,14 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 26, 2026
 
+- Printed books only: an ebook's ISBN is no longer saved from any source. A new ISBN goes in only
+  when a cover site has the print book, or the book is too new or too old to tell, and the database
+  turns away ISBNs known to be ebooks'. A book saved before its release is checked again two months
+  after it.
+- 227 books saved under an ebook's ISBN have their print edition's, with its cover. Marks are kept.
+- 229 more lose the ebook's ISBN and cover and are looked up again; the volumes and their marks stay.
+  158 volumes that seem never to have been printed (all of My Home Hero, MF Ghost 2-23) are gone,
+  none of them marked by anyone. They come back only if a print ISBN is found.
 - A one-chapter original no longer gets the volumes of the full series it became, as happened with
   Komi Can't Communicate and You and I Are Polar Opposites.
 - "release dates": a book is only shown as out when something says it is. One with no date, or known
