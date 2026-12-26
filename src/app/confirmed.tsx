@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 
 import { Button, Screen, T } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { scale, Spacing } from '@/constants/theme';
 import { supabase } from '@/lib/supabase';
 
 type State = 'working' | 'signed-in' | 'confirmed' | 'failed';
@@ -43,6 +43,13 @@ export default function Confirmed() {
         return setState('failed');
       }
       if (p.access_token && p.refresh_token) {
+        // Anyone can make a link to this page. If someone is signed in already, a link never
+        // swaps their account for another one.
+        const { data: now } = await supabase.auth.getSession();
+        if (now.session) {
+          if (!cancelled) setState('signed-in');
+          return;
+        }
         const { error } = await supabase.auth.setSession({
           access_token: p.access_token,
           refresh_token: p.refresh_token,
@@ -61,14 +68,23 @@ export default function Confirmed() {
 
   return (
     <Screen>
-      <View style={{ flex: 1, justifyContent: 'center', gap: Spacing.three }}>
+      <View
+        style={{
+          flex: 1,
+          justifyContent: 'center',
+          gap: Spacing.three,
+          width: '100%',
+          maxWidth: scale(440),
+          alignSelf: 'center',
+        }}
+      >
         {state === 'working' ? <ActivityIndicator /> : null}
         {state === 'signed-in' || state === 'confirmed' ? (
           <>
-            <T size={28} weight="700">
+            <T display size={48} style={{ textAlign: 'center' }}>
               Account confirmed
             </T>
-            <T secondary>
+            <T secondary style={{ textAlign: 'center' }}>
               {state === 'signed-in'
                 ? "Welcome to Manga Tracker. You're signed in."
                 : 'Welcome to Manga Tracker. Sign in with your email and password to start.'}
@@ -81,10 +97,12 @@ export default function Confirmed() {
         ) : null}
         {state === 'failed' ? (
           <>
-            <T size={28} weight="700">
+            <T display size={48} style={{ textAlign: 'center' }}>
               Couldn&apos;t confirm
             </T>
-            <T secondary>{problem}</T>
+            <T secondary style={{ textAlign: 'center' }}>
+              {problem}
+            </T>
             <Button label="Go to sign in" onPress={() => router.replace('/sign-in')} />
           </>
         ) : null}

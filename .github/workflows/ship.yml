@@ -8,6 +8,16 @@ on:
     branches: [main]
   workflow_dispatch: # "Run workflow" on the Actions tab: ships everything
 
+# The jobs only read the code; everything else goes through the secrets below.
+permissions:
+  contents: read
+
+# Exact versions, not "latest": these run with the keys to the database and the phone app, so a
+# bad release can't get in by itself. Raise them by hand now and then.
+env:
+  SUPABASE_CLI: supabase@3.8.0
+  EAS_CLI: eas-cli@28.5.0
+
 concurrency:
   group: ship
   cancel-in-progress: false
@@ -41,12 +51,11 @@ jobs:
   ship:
     needs: check
     runs-on: ubuntu-latest
+    # These two are in the app anyway. The tokens are given only to the steps that use them, so
+    # installing packages never sees one.
     env:
-      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
       EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
       EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
-      EXPO_PUBLIC_GOOGLE_BOOKS_API_KEY: ${{ secrets.EXPO_PUBLIC_GOOGLE_BOOKS_API_KEY }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,6 +65,8 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
           EVENT: ${{ github.event_name }}
+          HAS_SUPABASE_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN != '' }}
+          HAS_EXPO_TOKEN: ${{ secrets.EXPO_TOKEN != '' }}
         run: |
           if [ "$EVENT" = "workflow_dispatch" ] || ! git cat-file -e "$BEFORE" 2>/dev/null; then
             files=$(git ls-files)
@@ -64,11 +75,11 @@ jobs:
           fi
           echo "server=$(echo "$files" | grep -qE '^supabase/' && echo yes || echo no)" >> "$GITHUB_OUTPUT"
           echo "app=$(echo "$files" | grep -qE '^(src/|assets/|supabase/functions/_shared/|package(-lock)?\.json$)' && echo yes || echo no)" >> "$GITHUB_OUTPUT"
-          if [ -z "$SUPABASE_ACCESS_TOKEN" ] || [ -z "$EXPO_PUBLIC_SUPABASE_URL" ]; then
+          if [ "$HAS_SUPABASE_TOKEN" != true ] || [ -z "$EXPO_PUBLIC_SUPABASE_URL" ]; then
             echo "::notice::Automatic updates are off: run scripts/setup-auto-updates.ps1 once to add the secrets."
             echo "server=no" >> "$GITHUB_OUTPUT"
           fi
-          if [ -z "$EXPO_TOKEN" ] || [ -z "$EXPO_PUBLIC_SUPABASE_ANON_KEY" ]; then echo "app=no" >> "$GITHUB_OUTPUT"; fi
+          if [ "$HAS_EXPO_TOKEN" != true ] || [ -z "$EXPO_PUBLIC_SUPABASE_ANON_KEY" ]; then echo "app=no" >> "$GITHUB_OUTPUT"; fi
           # Your project's id, from its address; hidden in the (public) logs.
           ref=$(echo "$EXPO_PUBLIC_SUPABASE_URL" | sed -E 's#^https?://([^.]+)\..*#\1#')
           if [ -n "$ref" ]; then echo "::add-mask::$ref"; fi
@@ -80,29 +91,42 @@ jobs:
           cache: npm
       - name: Database changes
         if: steps.changed.outputs.server == 'yes'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: node scripts/ci/apply-migrations.mjs
       - name: Alert job
         if: steps.changed.outputs.server == 'yes'
-        run: npx --yes supabase@latest functions deploy volume-alerts --no-verify-jwt --use-api --project-ref "$SUPABASE_REF" --yes
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: npx --yes "$SUPABASE_CLI" functions deploy volume-alerts --no-verify-jwt --use-api --project-ref "$SUPABASE_REF" --yes
       - name: Bug report emailer
         if: steps.changed.outputs.server == 'yes'
-        run: npx --yes supabase@latest functions deploy bug-report --use-api --project-ref "$SUPABASE_REF" --yes
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: npx --yes "$SUPABASE_CLI" functions deploy bug-report --use-api --project-ref "$SUPABASE_REF" --yes
       - name: Volume lookup for the app
         if: steps.changed.outputs.server == 'yes'
-        run: npx --yes supabase@latest functions deploy sync-series --use-api --project-ref "$SUPABASE_REF" --yes
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: npx --yes "$SUPABASE_CLI" functions deploy sync-series --use-api --project-ref "$SUPABASE_REF" --yes
+      - name: App packages
+        if: steps.changed.outputs.app == 'yes'
+        run: npm ci --no-audit --no-fund
       - name: Phone update
         if: steps.changed.outputs.app == 'yes'
         env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           MESSAGE: ${{ github.event.head_commit.message || 'Update' }}
         run: |
-          npm ci --no-audit --no-fund
-          npx --yes eas-cli@latest update --channel phone --environment preview --platform android --non-interactive --message "$(echo "$MESSAGE" | head -n 1)"
+          npx --yes "$EAS_CLI" update --channel phone --environment preview --platform android --non-interactive --message "$(echo "$MESSAGE" | head -n 1)"
       # The same app as a web page for the computer (Expo's hosting, EAS Hosting). The first
       # time, run `npx eas-cli@latest deploy --prod` once on your computer to pick its address;
       # after that each change is published here. A failure here never holds up the phone.
       - name: Web version
         if: steps.changed.outputs.app == 'yes'
         continue-on-error: true
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           npx expo export --platform web
-          npx --yes eas-cli@latest deploy --prod --non-interactive
+          npx --yes "$EAS_CLI" deploy --prod --non-interactive

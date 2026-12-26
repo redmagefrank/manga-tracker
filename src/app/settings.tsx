@@ -2,14 +2,20 @@ import * as Linking from 'expo-linking';
 import { useEffect, useState } from 'react';
 import { Linking as SystemLinking, Pressable, View } from 'react-native';
 
-import { Button, Card, Chip, ErrorText, Field, Screen, T } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { Button, Card, Chip, ErrorText, Field, Label, Screen, T } from '@/components/ui';
+import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { exportCollection } from '@/lib/export-collection';
 import { pushStatus } from '@/lib/push';
 import { setWishlistAlerts } from '@/lib/data';
 import { deleteMyAccount, useSettings } from '@/lib/settings';
 import { supabase } from '@/lib/supabase';
+
+/** A thin line between the settings in a card. */
+function Divider() {
+  const theme = useTheme();
+  return <View style={{ height: 1, backgroundColor: theme.border }} />;
+}
 
 /** Account settings: sign-in details, alerts, search, and your data. */
 export default function AccountSettings() {
@@ -49,11 +55,17 @@ export default function AccountSettings() {
         </T>
       ) : null}
 
-      <Card>
-        <T weight="600">Account</T>
-        <T size={14} secondary>
-          Signed in as {email ?? '…'}
-        </T>
+      <Card style={{ gap: scale(12) }}>
+        <Label>Account</Label>
+        <View>
+          <T size={13} secondary>
+            Signed in as
+          </T>
+          <T size={17} weight="700">
+            {email ?? '…'}
+          </T>
+        </View>
+        <Divider />
         <Field
           label="Change email"
           placeholder="New email address"
@@ -81,6 +93,7 @@ export default function AccountSettings() {
             })
           }
         />
+        <Divider />
         <Field
           label="Change password"
           placeholder="New password (at least 6 characters)"
@@ -106,9 +119,9 @@ export default function AccountSettings() {
         />
       </Card>
 
-      <Card>
-        <T weight="600">New volume alerts</T>
-        <T size={14} secondary>
+      <Card style={{ gap: scale(12) }}>
+        <Label>New volume alerts</Label>
+        <T size={15} weight="600">
           Email
         </T>
         <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
@@ -119,7 +132,8 @@ export default function AccountSettings() {
             onPress={() => update({ email_alerts: false })}
           />
         </View>
-        <T size={14} secondary>
+        <Divider />
+        <T size={15} weight="600">
           How often
         </T>
         <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
@@ -134,7 +148,8 @@ export default function AccountSettings() {
             onPress={() => update({ alert_frequency: 'weekly' })}
           />
         </View>
-        <T size={14} secondary>
+        <Divider />
+        <T size={15} weight="600">
           Wishlisted series
         </T>
         <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
@@ -158,7 +173,8 @@ export default function AccountSettings() {
         <T size={13} secondary>
           Alerts can also be turned off for one series on its page.
         </T>
-        <T size={14} secondary>
+        <Divider />
+        <T size={15} weight="600">
           Phone notifications
         </T>
         {push === 'off' ? (
@@ -168,13 +184,15 @@ export default function AccountSettings() {
             </T>
           </Pressable>
         ) : (
-          <T size={14}>{push === 'on' ? 'On for this phone.' : 'Only in the phone app.'}</T>
+          <T size={14} secondary>
+            {push === 'on' ? 'On for this phone.' : 'Only in the phone app.'}
+          </T>
         )}
       </Card>
 
-      <Card>
-        <T weight="600">Search</T>
-        <T size={14} secondary>
+      <Card style={{ gap: scale(12) }}>
+        <Label>Search</Label>
+        <T size={15} weight="600">
           Adult (18+) titles
         </T>
         <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
@@ -183,8 +201,8 @@ export default function AccountSettings() {
         </View>
       </Card>
 
-      <Card>
-        <T weight="600">Your data</T>
+      <Card style={{ gap: scale(12) }}>
+        <Label>Your data</Label>
         <Button
           small
           kind="secondary"

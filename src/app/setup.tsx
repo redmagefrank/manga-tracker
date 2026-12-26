@@ -3,7 +3,7 @@ import { Card, Screen, T } from '@/components/ui';
 export default function Setup() {
   return (
     <Screen>
-      <T size={22} weight="700">
+      <T display size={34}>
         Connect a Supabase project
       </T>
       <Card>

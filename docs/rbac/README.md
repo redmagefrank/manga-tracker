@@ -71,7 +71,8 @@ This closes most of the risk immediately, since an attacker first needs an accou
 - Not done: an allow-list for hand-set volume cover links in the cover job. After stage 4 only
   admins and the server can set them.
 - Known gap: a brand-new AniList series is created from what the phone sends. It can't change an
-  existing series, but a made-up title for an AniList id nobody added would stand until fixed.
+  existing series' details or names (names only on one it ties to AniList, which counts towards
+  the daily limit since 26 Dec 2026), but a made-up title for an AniList id nobody added would stand until fixed.
 
 ### 4. Lock the catalog (`supabase/migrations/20261231900000_lock_catalog.sql`)
 Replaces the open insert/update rules with admin-only insert, update and delete rules. Tested in

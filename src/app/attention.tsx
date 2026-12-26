@@ -1,11 +1,11 @@
 import { needsPerson } from '@shared/health.ts';
 import { compareTitles } from '@/lib/collection';
 import { Link } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ActivityIndicator, FlatList, Pressable, View } from 'react-native';
 
-import { Card, Chip, ErrorText, Screen, T } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { Bar, Card, Chip, CountCard, ErrorText, Label, Pill, Screen, T } from '@/components/ui';
+import { MaxContentWidth, scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ExternalLink } from '@/components/external-link';
 import {
@@ -18,6 +18,67 @@ import {
   type UnmatchedEnglish,
 } from '@/lib/data';
 import { useLibrary } from '@/lib/use-library';
+
+/** One series: its title, how complete it is, and what the check couldn't fix. */
+function SeriesRow({ s, inLibrary }: { s: AttentionSeries; inLibrary: boolean }) {
+  const theme = useTheme();
+  const person = needsPerson(s);
+  return (
+    <Link href={{ pathname: '/series/[id]', params: { id: s.id } }} asChild>
+      <Pressable style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}>
+        <Card>
+          <T size={17} weight="700">
+            {s.title_display}
+          </T>
+          {person || !inLibrary ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: scale(6) }}>
+              {person ? (
+                <Pill label={`Needs a person · tried ${s.health_misses} times`} color={theme.gold} dark />
+              ) : null}
+              {inLibrary ? null : <Pill label="Not in your library" color={theme.backgroundSelected} />}
+            </View>
+          ) : null}
+          {s.completeness != null ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: scale(10) }}>
+              <View style={{ flex: 1 }}>
+                <Bar pct={s.completeness} color={theme.caughtUp} height={6} />
+              </View>
+              <T size={13} secondary>
+                {s.completeness}% complete
+              </T>
+            </View>
+          ) : null}
+          <View style={{ gap: Spacing.one }}>
+            {(s.health_problems ?? []).map((p) => (
+              <View key={p} style={{ flexDirection: 'row', gap: scale(8) }}>
+                <T size={14} color={theme.missing}>
+                  •
+                </T>
+                <T size={14} style={{ flex: 1 }}>
+                  {p}
+                </T>
+              </View>
+            ))}
+          </View>
+        </Card>
+      </Pressable>
+    </Link>
+  );
+}
+
+/** The start of a further list on the page: its heading and what it holds. */
+function ListIntro({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+  return (
+    <View style={{ gap: scale(6), marginTop: scale(Spacing.three) }}>
+      <Label>
+        {title} ({count})
+      </Label>
+      <T size={13} secondary>
+        {children}
+      </T>
+    </View>
+  );
+}
 
 /**
  * Series the catalog sweep looked up again and still couldn't get right, with what is wrong
@@ -51,9 +112,7 @@ export default function Attention() {
   // The library's copy is fresher (opening a series drops warnings that no longer apply).
   const fresh = new Map(mine.map((s) => [s.id, s]));
   const everyone = catalog
-    ? catalog
-        .filter((s) => !inLibrary.has(s.id) || fresh.has(s.id))
-        .map((s) => fresh.get(s.id) ?? s)
+    ? catalog.filter((s) => !inLibrary.has(s.id) || fresh.has(s.id)).map((s) => fresh.get(s.id) ?? s)
     : null;
   const showAll = admin && scope === 'all';
   const loaded = showAll ? everyone : library ? mine : null;
@@ -61,8 +120,9 @@ export default function Attention() {
     (a, b) => Number(needsPerson(b)) - Number(needsPerson(a)) || compareTitles(a.title_display, b.title_display),
   );
 
-  return (
-    <Screen>
+  const gap = scale(Spacing.three);
+  const header = (
+    <View style={{ gap, marginBottom: gap }}>
       <ErrorText error={error ?? (showAll ? catalogError : null)} />
       {admin ? (
         <View style={{ flexDirection: 'row', gap: Spacing.two }}>
@@ -80,50 +140,31 @@ export default function Attention() {
       ) : null}
       {!loaded && !error ? <ActivityIndicator /> : null}
       {loaded ? (
-        <T secondary>
-          {rows.length
-            ? showAll
-              ? 'Every series in the catalogue the catalog check couldn\u2019t get right, including ones nobody follows. Only you see this; nobody is alerted. It tries again daily, and after three misses marks a series for a person and checks it weekly.'
-              : 'The catalog check looked these up again and still found something wrong. It tries again daily, and after three misses marks a series for a person and checks it weekly, since book catalogues sometimes catch up later.'
-            : 'Nothing needs attention. The catalog check found every series in good shape.'}
-        </T>
+        <CountCard
+          label={showAll ? 'Whole catalogue' : 'My series'}
+          count={rows.length}
+          color={rows.length ? theme.gold : theme.complete}
+          detail={`${rows.length === 1 ? 'series needs' : 'series need'} attention`}
+        >
+          <T size={13} secondary>
+            {rows.length
+              ? showAll
+                ? 'Every series in the catalogue the catalog check couldn\u2019t get right, including ones nobody follows. Only you see this; nobody is alerted. It tries again daily, and after three misses marks a series for a person and checks it weekly.'
+                : 'The catalog check looked these up again and still found something wrong. It tries again daily, and after three misses marks a series for a person and checks it weekly, since book catalogues sometimes catch up later.'
+              : 'The catalog check found every series in good shape.'}
+          </T>
+        </CountCard>
       ) : null}
-      {rows.map((s) => (
-        <Link key={s.id} href={{ pathname: '/series/[id]', params: { id: s.id } }} asChild>
-          <Pressable>
-            <Card>
-              <T weight="600">{s.title_display}</T>
-              {s.completeness != null || needsPerson(s) || (showAll && !inLibrary.has(s.id)) ? (
-                <T size={13} secondary>
-                  {[
-                    s.completeness != null ? `${s.completeness}% complete` : null,
-                    needsPerson(s) ? `needs a person (tried ${s.health_misses} times)` : null,
-                    showAll && !inLibrary.has(s.id) ? 'not in your library' : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </T>
-              ) : null}
-              <View style={{ gap: Spacing.one }}>
-                {(s.health_problems ?? []).map((p) => (
-                  <T key={p} size={14} color={theme.gap}>
-                    {p}
-                  </T>
-                ))}
-              </View>
-            </Card>
-          </Pressable>
-        </Link>
-      ))}
+    </View>
+  );
+  const footer = (
+    <View style={{ gap }}>
       {showAll && duplicates.length ? (
         <>
-          <T weight="600" style={{ marginTop: Spacing.three }}>
-            Possible duplicates ({duplicates.length})
-          </T>
-          <T secondary>
-            These pairs of series list the same books (ISBNs). One book belongs to one series, so either a series
-            is in the catalogue twice under different names, or one took the other&apos;s books.
-          </T>
+          <ListIntro title="Possible duplicates" count={duplicates.length}>
+            These pairs of series list the same books (ISBNs). One book belongs to one series, so either a series is in
+            the catalogue twice under different names, or one took the other&apos;s books.
+          </ListIntro>
           {duplicates.map((d) => (
             <Card key={`${d.series_a}-${d.series_b}`}>
               <T size={13} secondary>
@@ -147,19 +188,18 @@ export default function Attention() {
       ) : null}
       {showAll && unmatched.total ? (
         <>
-          <T weight="600" style={{ marginTop: Spacing.three }}>
-            Printed in English, no AniList entry ({unmatched.total})
-          </T>
-          <T secondary>
-            MangaUpdates lists these as printed in English, but no AniList entry fit for sure. The catalog job
-            adds each one from MangaUpdates and looks up its books by name; check it isn&apos;t a series already
-            listed under another name.
+          <ListIntro title="Printed in English, no AniList entry" count={unmatched.total}>
+            MangaUpdates lists these as printed in English, but no AniList entry fit for sure. The catalog job adds each
+            one from MangaUpdates and looks up its books by name; check it isn&apos;t a series already listed under
+            another name.
             {unmatched.total > unmatched.rows.length ? ` The first ${unmatched.rows.length} are shown.` : ''}
-          </T>
+          </ListIntro>
           {unmatched.rows.map((u) => {
             const body = (
               <Card>
-                <T weight="600">{u.title}</T>
+                <T size={17} weight="700">
+                  {u.title}
+                </T>
                 <T size={13} secondary>
                   {[u.type, u.year, u.add_note ?? 'not added yet'].filter(Boolean).join(' · ')}
                 </T>
@@ -180,6 +220,25 @@ export default function Attention() {
           })}
         </>
       ) : null}
+    </View>
+  );
+
+  // A list that draws rows as you reach them: the whole catalogue can have hundreds.
+  return (
+    <Screen scroll={false} padded={false}>
+      <FlatList
+        data={rows}
+        keyExtractor={(s) => s.id}
+        renderItem={({ item }) => <SeriesRow s={item} inLibrary={!showAll || inLibrary.has(item.id)} />}
+        ItemSeparatorComponent={RowGap}
+        ListHeaderComponent={header}
+        ListFooterComponent={footer}
+        contentContainerStyle={{ width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', padding: gap }}
+      />
     </Screen>
   );
+}
+
+function RowGap() {
+  return <View style={{ height: scale(Spacing.three) }} />;
 }

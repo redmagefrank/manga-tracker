@@ -1,9 +1,11 @@
+import { Image } from 'expo-image';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { PasswordField } from '@/components/password-field';
-import { Button, ErrorText, Field, Screen, T } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { Button, Card, ErrorText, Field, Label, Screen, T } from '@/components/ui';
+import { scale, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { useAuthHold } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 
@@ -13,10 +15,18 @@ type Mode = 'sign-in' | 'forgot' | 'code' | 'invite';
 
 const MIN_PASSWORD = 6;
 
+const HEADING: Record<Mode, string> = {
+  'sign-in': 'Sign in',
+  forgot: 'Forgot password',
+  code: 'New password',
+  invite: 'Set up your account',
+};
+
 function Link({ label, onPress }: { label: string; onPress: () => void }) {
+  const theme = useTheme();
   return (
     <Pressable onPress={onPress} accessibilityRole="button" style={{ alignSelf: 'center', padding: Spacing.two }}>
-      <T secondary style={{ textDecorationLine: 'underline', textAlign: 'center' }}>
+      <T size={15} weight="600" color={theme.accent} style={{ textAlign: 'center' }}>
         {label}
       </T>
     </Pressable>
@@ -103,95 +113,122 @@ export default function SignIn() {
 
   return (
     <Screen>
-      <View style={{ flex: 1, justifyContent: 'center', gap: Spacing.three }}>
-        <T size={32} weight="700">
-          Manga Tracker
-        </T>
-        <T secondary>
-          {mode === 'sign-in'
-            ? 'Track what you read and what is on your shelf.'
-            : mode === 'forgot'
-              ? "Forgot your password? We'll email you a code to set a new one."
-              : mode === 'invite'
-                ? 'Invited to Manga Tracker? Enter your email, the code from the invite, and choose a password.'
-                : 'Enter the code from the email and choose a new password.'}
-        </T>
-        {mode === 'sign-in' || mode === 'forgot' || (mode === 'invite' && !verified) ? (
-          <Field
-            label="Email"
-            value={email}
-            onChangeText={setEmail}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            autoComplete="email"
+      <View
+        style={{
+          flex: 1,
+          justifyContent: 'center',
+          gap: scale(Spacing.four),
+          width: '100%',
+          maxWidth: scale(440),
+          alignSelf: 'center',
+        }}
+      >
+        <View style={{ alignItems: 'center', gap: scale(Spacing.two) }}>
+          <Image
+            source={require('@/assets/images/icon.png')}
+            style={{ width: scale(76), height: scale(76), borderRadius: scale(18) }}
           />
-        ) : null}
-        {(mode === 'code' || mode === 'invite') && !verified ? (
-          <Field
-            label={mode === 'invite' ? 'Code from the invite email' : 'Code from the email'}
-            value={code}
-            onChangeText={(t) => setCode(t.replace(/\D/g, ''))}
-            keyboardType="number-pad"
-            autoComplete="one-time-code"
-            maxLength={10}
-          />
-        ) : null}
-        {mode === 'sign-in' ? (
-          <Field
-            label="Password"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            autoComplete="password"
-          />
-        ) : null}
-        {mode === 'code' || mode === 'invite' ? (
-          <>
-            <PasswordField
-              label={`${mode === 'invite' ? 'Choose a password' : 'New password'} (at least ${MIN_PASSWORD} characters)`}
+          <T display size={52} style={{ textAlign: 'center' }}>
+            Manga Tracker
+          </T>
+        </View>
+        <Card style={{ gap: scale(Spacing.three) }}>
+          <Label>{HEADING[mode]}</Label>
+          <T size={14} secondary>
+            {mode === 'sign-in'
+              ? 'Track what you read and what is on your shelf.'
+              : mode === 'forgot'
+                ? "Forgot your password? We'll email you a code to set a new one."
+                : mode === 'invite'
+                  ? 'Invited to Manga Tracker? Enter your email, the code from the invite, and choose a password.'
+                  : 'Enter the code from the email and choose a new password.'}
+          </T>
+          {mode === 'sign-in' || mode === 'forgot' || (mode === 'invite' && !verified) ? (
+            <Field
+              label="Email"
+              value={email}
+              onChangeText={setEmail}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              autoComplete="email"
+            />
+          ) : null}
+          {(mode === 'code' || mode === 'invite') && !verified ? (
+            <Field
+              label={mode === 'invite' ? 'Code from the invite email' : 'Code from the email'}
+              value={code}
+              onChangeText={(t) => setCode(t.replace(/\D/g, ''))}
+              keyboardType="number-pad"
+              autoComplete="one-time-code"
+              maxLength={10}
+            />
+          ) : null}
+          {mode === 'sign-in' ? (
+            <Field
+              label="Password"
               value={password}
               onChangeText={setPassword}
+              secureTextEntry
+              autoComplete="password"
             />
-            <PasswordField label="Type it again" value={again} onChangeText={setAgain} />
-            {again && password !== again && again.length >= password.length ? (
-              <T size={13} secondary>
-                The two passwords don&apos;t match yet.
-              </T>
-            ) : null}
-          </>
-        ) : null}
-        <ErrorText error={error} />
-        {notice ? <T secondary>{notice}</T> : null}
+          ) : null}
+          {mode === 'code' || mode === 'invite' ? (
+            <>
+              <PasswordField
+                label={`${mode === 'invite' ? 'Choose a password' : 'New password'} (at least ${MIN_PASSWORD} characters)`}
+                value={password}
+                onChangeText={setPassword}
+              />
+              <PasswordField label="Type it again" value={again} onChangeText={setAgain} />
+              {again && password !== again && again.length >= password.length ? (
+                <T size={13} secondary>
+                  The two passwords don&apos;t match yet.
+                </T>
+              ) : null}
+            </>
+          ) : null}
+          <ErrorText error={error} />
+          {notice ? (
+            <T size={14} secondary>
+              {notice}
+            </T>
+          ) : null}
 
-        {mode === 'sign-in' ? (
-          <>
-            <Button label="Sign in" onPress={signIn} busy={busy === 'in'} disabled={!email || !password} />
-            <Link label="Forgot password?" onPress={() => go('forgot')} />
-            <Link label="Got an invite? Set up your account" onPress={() => go('invite')} />
-          </>
-        ) : null}
-        {mode === 'forgot' ? (
-          <>
-            <Button label="Email me a code" onPress={sendCode} busy={busy === 'send'} disabled={!email.includes('@')} />
-            <Link label="Back to sign in" onPress={() => go('sign-in')} />
-          </>
-        ) : null}
-        {mode === 'code' || mode === 'invite' ? (
-          <>
-            <Button
-              label={mode === 'invite' ? 'Create my account' : 'Set new password'}
-              onPress={setNewPassword}
-              busy={busy === 'reset'}
-              disabled={
-                (!verified && (code.length < 6 || (mode === 'invite' && !email.includes('@')))) ||
-                password.length < MIN_PASSWORD ||
-                password !== again
-              }
-            />
-            {!verified && mode === 'code' ? <Link label="Send a new code" onPress={() => go('forgot')} /> : null}
-            {!verified ? <Link label="Back to sign in" onPress={() => go('sign-in')} /> : null}
-          </>
-        ) : null}
+          {mode === 'sign-in' ? (
+            <>
+              <Button label="Sign in" onPress={signIn} busy={busy === 'in'} disabled={!email || !password} />
+              <Link label="Forgot password?" onPress={() => go('forgot')} />
+              <Link label="Got an invite? Set up your account" onPress={() => go('invite')} />
+            </>
+          ) : null}
+          {mode === 'forgot' ? (
+            <>
+              <Button
+                label="Email me a code"
+                onPress={sendCode}
+                busy={busy === 'send'}
+                disabled={!email.includes('@')}
+              />
+              <Link label="Back to sign in" onPress={() => go('sign-in')} />
+            </>
+          ) : null}
+          {mode === 'code' || mode === 'invite' ? (
+            <>
+              <Button
+                label={mode === 'invite' ? 'Create my account' : 'Set new password'}
+                onPress={setNewPassword}
+                busy={busy === 'reset'}
+                disabled={
+                  (!verified && (code.length < 6 || (mode === 'invite' && !email.includes('@')))) ||
+                  password.length < MIN_PASSWORD ||
+                  password !== again
+                }
+              />
+              {!verified && mode === 'code' ? <Link label="Send a new code" onPress={() => go('forgot')} /> : null}
+              {!verified ? <Link label="Back to sign in" onPress={() => go('sign-in')} /> : null}
+            </>
+          ) : null}
+        </Card>
       </View>
     </Screen>
   );

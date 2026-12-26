@@ -71,9 +71,7 @@ the hourly schedule and send a test report through.
 
 ## UI visual overhaul: next steps
 Night Market (dark theme, Bebas Neue and Space Grotesk, bottom tabs, More tab, NEW badges) is
-built. Later: restyle the remaining pages in the same look (Missing volumes, Recommendations,
-Needs attention, Account settings, Report a bug, sign-in), an optional light mode, and
-fixes and tweaks from day-to-day use.
+built, on every page. Later: an optional light mode, and fixes and tweaks from day-to-day use.
 
 ## Feature ideas
 - Release calendar with preorder reminders
