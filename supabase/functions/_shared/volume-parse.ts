@@ -1109,8 +1109,14 @@ const LATIN_NAME = /^[\p{Script=Latin}\p{N}\p{P}\p{S}\s]+$/u;
  * Frieren's other names ("Sousou no Frieren") have none of these.
  */
 function nameHeads(seriesTitles: string[]): Set<string> {
-  const out = new Set<string>();
-  const names = seriesTitles.filter(Boolean);
+  return new Set(shortNames(seriesTitles).map(matchKey));
+}
+
+/** The names themselves for nameHeads' keys ("Higehiro" for "Higehiro: After Being Rejected..."). */
+export function shortNames(seriesTitles: string[]): string[] {
+  const out = new Map<string, string>();
+  // "(Manga)" at the end says what the book is; it isn't a subtitle.
+  const names = seriesTitles.filter(Boolean).map((t) => t.replace(/\s*\((?:manga|graphic novel|comic)\)\s*$/i, ''));
   for (const t of names) {
     const [head] = t.split(SUBTITLE_SEP);
     if (!head || head.trim() === t.trim()) continue;
@@ -1129,9 +1135,9 @@ function nameHeads(seriesTitles: string[]): Set<string> {
         (nameKey(n).startsWith(`${headName} `) && SPIN_OFF_SUBTITLE.test(nameKey(n).slice(headName.length))),
     );
     if (ownSubtitle) continue;
-    out.add(matchKey(head));
+    if (!out.has(matchKey(head))) out.set(matchKey(head), head.trim());
   }
-  return out;
+  return [...out.values()];
 }
 
 // ---------------------------------------------------------------------------

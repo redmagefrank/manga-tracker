@@ -1231,7 +1231,9 @@ async function refreshStatuses(db: Client, dry: boolean, summary: Summary) {
   summary.statuses = { checked: rows.length, changed: Object.keys(changed).length };
 }
 
-const TITLE_PAGES = 200; // 50 titles a page: the 10,000 most popular manga
+// 50 titles a page: the 5,000 most popular manga. AniList refuses anything past its first 5,000
+// (400), which kept the weekly pass stuck at page 101 from December 13.
+const TITLE_PAGES = 100;
 const TITLE_PAGES_PER_RUN = 20;
 const TITLE_PASS_DAYS = 7;
 
@@ -1646,6 +1648,7 @@ async function addFromMangaUpdates(db: Client) {
     );
   const res = await syncEnglishVolumes(db, row as never, entry.titles.map((t) => t.title), {
     google: false,
+    googleIfEmpty: env('GOOGLE_BOOKS_API_KEY'),
     mangaUpdates: true,
     // AniList has no entry to say when it began: a book older than the manga is what it was
     // adapted from, or another book with its name.
@@ -1747,6 +1750,9 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
             );
           const res = await syncEnglishVolumes(db, row as never, entry.titles.map((t) => t.title), {
             google: false,
+            // One search each, for titles the other sources have nothing for: some 400 a day of
+            // Google's daily limit, about what the finished search-cover job used.
+            googleIfEmpty: env('GOOGLE_BOOKS_API_KEY'),
             mangaUpdates: true,
           });
           const { count } = await db
@@ -1818,6 +1824,7 @@ async function catalogMore(db: Client, dry: boolean) {
         const { data: titles } = await db.from('series_titles').select('title').eq('series_id', s.id);
         const res = await syncEnglishVolumes(db, s as never, (titles ?? []).map((t: { title: string }) => t.title), {
           google: false,
+          googleIfEmpty: env('GOOGLE_BOOKS_API_KEY'),
           mangaUpdates: true,
         });
         out.resynced = s.title_display;
