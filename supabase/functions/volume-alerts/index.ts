@@ -1648,6 +1648,7 @@ async function addFromMangaUpdates(db: Client) {
     );
   const res = await syncEnglishVolumes(db, row as never, entry.titles.map((t) => t.title), {
     google: false,
+    libraryIfEmpty: true,
     googleIfEmpty: env('GOOGLE_BOOKS_API_KEY'),
     mangaUpdates: true,
     // AniList has no entry to say when it began: a book older than the manga is what it was
@@ -1752,6 +1753,7 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
             google: false,
             // One search each, for titles the other sources have nothing for: some 400 a day of
             // Google's daily limit, about what the finished search-cover job used.
+            libraryIfEmpty: true,
             googleIfEmpty: env('GOOGLE_BOOKS_API_KEY'),
             mangaUpdates: true,
           });
@@ -1824,6 +1826,7 @@ async function catalogMore(db: Client, dry: boolean) {
         const { data: titles } = await db.from('series_titles').select('title').eq('series_id', s.id);
         const res = await syncEnglishVolumes(db, s as never, (titles ?? []).map((t: { title: string }) => t.title), {
           google: false,
+          libraryIfEmpty: true,
           googleIfEmpty: env('GOOGLE_BOOKS_API_KEY'),
           mangaUpdates: true,
         });

@@ -2,7 +2,8 @@
 // Shared by the app and the server job that sends new-volume alerts, so it only uses
 // fetch and a Supabase client passed in.
 // Sources: Wikipedia volume lists (English dates and ISBNs, including upcoming volumes),
-// Google Books (optional API key) and Open Library search (no key).
+// Google Books (optional API key), Open Library search and, for the catalogue job, the Library of
+// Congress (no key).
 
 import { aniListInfo } from './anilist-info.ts';
 import { imageSize, isPlaceholderCover, toIsbn10 } from './cover-sources.ts';
@@ -15,6 +16,7 @@ import {
   renamedVolume,
 } from './isbn-neighbours.ts';
 import { exactContents } from './exact-contents.ts';
+import { fetchLibraryOfCongress } from './library-of-congress.ts';
 import { mangaUpdatesInfo } from './mangaupdates.ts';
 import { normalizeTitle } from './titles.ts';
 import { wikipediaVolumes } from './wikipedia.ts';
@@ -441,6 +443,13 @@ export type LookupOptions = {
    * google: false): the catalogue job's share of the daily limit.
    */
   googleIfEmpty?: string;
+  /**
+   * One Library of Congress search when no book found has an ISBN. Only for the catalogue job,
+   * which looks series up slowly enough for the Library's limit (see LIBRARY_GAP_MS).
+   */
+  libraryIfEmpty?: boolean;
+  /** Volumes out in English by MangaUpdates' count: the Library also lists ones still to come. */
+  releasedCount?: number | null;
   /** Also ask MangaUpdates for other names and the English volume count (server only). */
   mangaUpdates?: boolean;
   /** false: skip the Penguin Random House check that prefers print ISBNs over ebook ones. */
@@ -582,6 +591,23 @@ export async function findEnglishVolumes(
       bookNames.push(short);
       break;
     }
+  // No ISBN from any of them: one search at the Library of Congress. Wikipedia may have listed the
+  // volumes without ISBNs, so its answer is read together with what was found.
+  if (options.libraryIfEmpty && ![...volumes, ...omnibuses].some((v) => v.isbn)) {
+    const found = await fetchLibraryOfCongress(queries[0], {
+      publishers: options.publishers,
+      startYear,
+      releasedCount: options.releasedCount,
+    });
+    if (found.length) {
+      listings.push(...found);
+      omnibuses = mergeOmnibuses(wiki.omnibuses, parseOmnibuses(listings, allNames));
+      if (!omnibusOnly)
+        volumes = parseVolumes(listings, allNames, wiki.volumes, options.finishedCount).filter(
+          (v) => !digital.has(v.number),
+        );
+    }
+  }
   // Still nothing: one search at Google Books, which lists many English books Open Library
   // doesn't. It's an extra, so its daily limit running out isn't reported as an outage.
   if (options.googleIfEmpty && !volumes.length && !omnibuses.length && !googleOut()) {
@@ -764,7 +790,9 @@ async function saveEdition(
       // Never the cover link: on a hand-entered volume that link is treated as one a person chose,
       // and a listing's thumbnail (an Open Library upload, a guide book) must not pass for one.
     } else if (!v.inferred) {
-      if (v.releaseDate !== row.release_date)
+      // A source that doesn't know the date never clears a known one: a book still to come would
+      // then count as released.
+      if (v.releaseDate && v.releaseDate !== row.release_date)
         Object.assign(patch, { release_date: v.releaseDate, date_approximate: v.approximateDate });
       // A corrected ISBN brings its own cover.
       if (v.isbn && v.isbn !== row.isbn) Object.assign(patch, { isbn: v.isbn, cover_url: v.coverUrl });
@@ -1347,6 +1375,7 @@ export async function syncEnglishVolumes(
       ...options,
       authors: options.authors ?? al?.authors,
       publishers: options.publishers ?? mu?.englishPublishers,
+      releasedCount: options.releasedCount ?? mu?.englishVolumes,
       oneVolume: options.oneVolume ?? (al?.volumes === 1 || al?.format === 'ONE_SHOT' || mu?.englishVolumes === 1),
       // The English edition's count wins: I Want to Eat Your Pancreas is two books in Japan, one here.
       multiVolume: options.multiVolume ?? (mu?.englishVolumes ?? al?.volumes ?? 0) > 1,
