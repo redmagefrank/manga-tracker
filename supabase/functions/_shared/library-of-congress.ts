@@ -69,17 +69,56 @@ function publisherIsOneOf(publisher: string, expected: readonly string[], title:
   });
 }
 
+type LibraryOptions = {
+  publishers?: readonly string[];
+  startYear?: number | null;
+  /** Volumes out in English by another source's count (MangaUpdates). */
+  releasedCount?: number | null;
+  today?: string;
+};
+
+/** "2610", the month a book not yet out is planned for: its last day, October 31, 2026. */
+function plannedMonth(raw: string | undefined): string | null {
+  const m = raw?.match(/^(\d{2})(0[1-9]|1[0-2])/);
+  if (!m) return null;
+  return new Date(Date.UTC(2000 + Number(m[1]), Number(m[2]), 0)).toISOString().slice(0, 10);
+}
+
+/**
+ * When a volume came out, going by the record, or null when it can't be told whether it's out. The
+ * Library lists volumes months ahead and dates only the first, and the app counts a book with no
+ * date as released, so one that may still be to come is left out until something says it's out. A
+ * first volume planned for a coming month keeps that date and is shown as upcoming.
+ */
+function volumeDate(
+  number: number,
+  record: { type: string; began: string | null; ended: string | null; planned: string | null },
+  o: { today: string; releasedCount: number },
+): Pick<BookListing, 'publishedDate' | 'approximateDate'> | null {
+  const thisYear = o.today.slice(0, 4);
+  const first = number === 1;
+  if (first && record.planned) return { publishedDate: record.planned, approximateDate: true };
+  if (first && record.began && record.began < thisYear) return { publishedDate: record.began };
+  // The whole run ended in an earlier year ("2019-2023"), or another source counts this volume.
+  const last = record.type === 's' ? record.began : record.ended;
+  const out = Boolean(last && last < thisYear) || number <= o.releasedCount;
+  if (!out || (record.began && record.began > thisYear)) return null;
+  return { publishedDate: first ? record.began : null };
+}
+
 /**
  * The printed English comics in a search answer (MARC XML), one listing per volume. Left out: a
  * record that doesn't say it's a comic (the light novel or novel of the same name), one from a
  * publisher that isn't the series', ebooks and library bindings. A volume in both paperback and
- * hardcover is listed once, as the paperback.
+ * hardcover is listed once, as the paperback, and one that may not be out yet isn't listed (see
+ * volumeDate).
  */
 export function libraryListings(
   xml: string,
-  opts: { publishers?: readonly string[]; startYear?: number | null } = {},
+  opts: LibraryOptions = {},
 ): BookListing[] {
   const out: BookListing[] = [];
+  const today = opts.today ?? new Date().toISOString().slice(0, 10);
   for (const [, record] of xml.matchAll(/<record\b[^>]*>([\s\S]*?)<\/record>/g)) {
     const about = record.match(/<controlfield tag="008">([^<]*)</)?.[1] ?? '';
     if (about.slice(35, 38) !== 'eng') continue;
@@ -103,6 +142,13 @@ export function libraryListings(
 
     const year = about.slice(7, 11);
     const began = /^\d{4}$/.test(year) ? year : null;
+    const end = about.slice(11, 15);
+    const run = {
+      type: about[6] ?? '',
+      began,
+      ended: /^\d{4}$/.test(end) && end !== '9999' ? end : null,
+      planned: plannedMonth(values(['263'], 'a')[0]),
+    };
     // Position 24-27 lists what the book holds; 6 is comics.
     const comic =
       about.slice(24, 28).includes('6') ||
@@ -134,15 +180,19 @@ export function libraryListings(
     }
     // Several numbered volumes: an ISBN that doesn't say which one it is can't be placed.
     if (volumes.size > 1) volumes.delete(null);
-    for (const [number, { isbn }] of volumes)
+    for (const [number, { isbn }] of volumes) {
+      // A record for one volume may number it in the title only ("No longer human. Volume 2").
+      const inTitle = Number(part.join(' ').match(VOLUME)?.[1] ?? title.match(VOLUME)?.[1]) || null;
+      const date = volumeDate(number ?? inTitle ?? 1, run, { today, releasedCount: opts.releasedCount ?? 0 });
+      if (!date) continue;
       out.push({
-        title: number && !VOLUME.test(part.join(' ')) ? `${title}, Vol. ${number}` : title,
+        title: number && !inTitle ? `${title}, Vol. ${number}` : title,
         language: 'en',
         publisher,
-        // The record's year is when its first volume came out, so it says nothing of the others.
-        publishedDate: number === null || number === 1 ? began : null,
+        ...date,
         isbn13: isbn,
       });
+    }
   }
   return out;
 }
@@ -162,7 +212,7 @@ async function turn(gap: number) {
  */
 export async function fetchLibraryOfCongress(
   name: string,
-  opts: { publishers?: readonly string[]; startYear?: number | null; gapMs?: number } = {},
+  opts: LibraryOptions & { gapMs?: number } = {},
 ): Promise<BookListing[]> {
   // Words only: quotes and other signs mean something in its search language.
   const words = name

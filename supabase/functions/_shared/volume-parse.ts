@@ -8,6 +8,8 @@ export type BookListing = {
   publisher?: string | null;
   authors?: string[];
   publishedDate?: string | null; // "2024", "2024-05" or "2024-05-14"
+  /** A full publishedDate that stands for its month: the last day of a month still to come. */
+  approximateDate?: boolean;
   isbn13?: string | null;
   thumbnail?: string | null;
 };
@@ -192,6 +194,12 @@ export function toIsoDate(d: string | null | undefined): { date: string | null; 
   return { date: null, approximate: false };
 }
 
+/** A listing's date, see toIsoDate and BookListing.approximateDate. */
+function listingDate(l: BookListing): { date: string | null; approximate: boolean } {
+  const { date, approximate } = toIsoDate(l.publishedDate);
+  return { date, approximate: approximate || Boolean(date && l.approximateDate) };
+}
+
 /** Pulls the volume number out of a listing title and returns the series-name part before it. */
 export function splitVolume(fullTitle: string): { base: string; number: number } | null {
   const title = fullTitle.trim();
@@ -368,7 +376,7 @@ export function singleVolume(listings: BookListing[], seriesTitles: string[], sh
     if (splitVolume(l.title)) continue; // numbered: handled by parseVolumes
     const keys = [...baseKeys(l.title), ...(l.subtitle ? baseKeys(`${l.title} ${l.subtitle}`) : [])];
     if (!keys.some((k) => wanted.has(k))) continue;
-    const { date, approximate } = toIsoDate(l.publishedDate);
+    const { date, approximate } = listingDate(l);
     if (best && (!date || (best.releaseDate && best.releaseDate <= date))) {
       if (!best.coverUrl && l.thumbnail && best.isbn === l.isbn13) best.coverUrl = l.thumbnail;
       continue;
@@ -439,7 +447,7 @@ export function parseVolumes(
     // anything else is usually the Japanese edition, not yet published in English.
     if (reference.length && split.number > refMax && !l.isbn13) continue;
 
-    const { date, approximate } = toIsoDate(l.publishedDate);
+    const { date, approximate } = listingDate(l);
     if (l.isbn13) {
       const list = isbnsByNumber.get(split.number) ?? [];
       const same = list.find((c) => c.isbn === l.isbn13);
@@ -1442,7 +1450,7 @@ export function parseOmnibuses(listings: BookListing[], seriesTitles: string[]):
     if (!parts) continue;
     // Kept apart by the name it's listed under, so two parts of a series stay apart (see splitParts).
     const key = `${parts.line}|${nameKey(parts.base)}|${parts.from !== null ? `r${parts.from}-${parts.to}` : `n${parts.number}`}`;
-    const { date, approximate } = toIsoDate(l.publishedDate);
+    const { date, approximate } = listingDate(l);
     const prev = found.get(key);
     if (!prev) {
       found.set(key, {

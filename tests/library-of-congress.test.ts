@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fetchLibraryOfCongress, libraryListings } from '../supabase/functions/_shared/library-of-congress.ts';
 import { findEnglishVolumes } from '../supabase/functions/_shared/volume-lookup.ts';
 
-type Rec = { about: string; title: string; b?: string; n?: string; publisher: string; isbns: [string, string?][]; genre?: string };
+type Rec = { about: string; title: string; b?: string; n?: string; publisher: string; isbns: [string, string?][]; genre?: string; planned?: string };
 const COMIC = '181114m20192023nyua     6    000 1 eng  ';
 const PROSE = '220429m20229999nyua          000 1 eng  ';
 const record = (r: Rec) => `<zs:record><zs:recordData><record xmlns="http://www.loc.gov/MARC21/slim">
@@ -17,10 +17,11 @@ const record = (r: Rec) => `<zs:record><zs:recordData><record xmlns="http://www.
     <subfield code="a">${r.title}</subfield>${r.b ? `<subfield code="b">${r.b}</subfield>` : ''}${r.n ? `<subfield code="n">${r.n}</subfield>` : ''}
   </datafield>
   <datafield tag="264" ind1=" " ind2="1"><subfield code="a">New York :</subfield><subfield code="b">${r.publisher}</subfield></datafield>
+  ${r.planned ? `<datafield tag="263" ind1=" " ind2=" "><subfield code="a">${r.planned}</subfield></datafield>` : ''}
   ${r.genre ? `<datafield tag="655" ind1=" " ind2="7"><subfield code="a">${r.genre}</subfield></datafield>` : ''}
 </record></zs:recordData></zs:record>`;
 const answer = (...recs: Rec[]) => `<?xml version="1.0"?><zs:searchRetrieveResponse><zs:records>${recs.map(record).join('')}</zs:records></zs:searchRetrieveResponse>`;
-const short = (xml: string, opts = {}) => libraryListings(xml, opts).map((l) => [l.title, l.isbn13, l.publishedDate]);
+const short = (xml: string, opts = {}) => libraryListings(xml, { today: '2026-12-26', releasedCount: 9, ...opts }).map((l) => [l.title, l.isbn13, l.publishedDate]);
 
 const plunderer: Rec = {
   about: COMIC,
@@ -34,6 +35,31 @@ test('one record gives a listing for each volume; only the first has a year', ()
     ['Plunderer, Vol. 1', '9781975383466', '2019'],
     ['Plunderer, Vol. 2', '9781975383497', null],
   ]);
+});
+
+test('a volume that may not be out yet is never listed as released', () => {
+  const listed = (r: Partial<Rec>, releasedCount: number | null = null) =>
+    libraryListings(answer({ ...plunderer, ...r }), { today: '2026-12-26', releasedCount }).map((l) => [
+      l.isbn13,
+      l.publishedDate,
+      l.approximateDate ?? false,
+    ]);
+  const [one, two] = ['9781975383466', '9781975383497'];
+  // The run ended in 2023: both are out.
+  assert.deepEqual(listed({}), [[one, '2019', false], [two, null, false]]);
+  // Still running: the second only counts once MangaUpdates counts it.
+  const running = COMIC.replace('20192023', '20199999');
+  assert.deepEqual(listed({ about: running }), [[one, '2019', false]]);
+  assert.deepEqual(listed({ about: running }, 1), [[one, '2019', false]]);
+  assert.deepEqual(listed({ about: running }, 2), [[one, '2019', false], [two, null, false]]);
+  // Began this year with no month: not known to be out, unless it's counted.
+  const thisYear = COMIC.replace('20192023', '20269999');
+  assert.deepEqual(listed({ about: thisYear }), []);
+  assert.deepEqual(listed({ about: thisYear }, 1), [[one, '2026', false]]);
+  // Planned for a month: upcoming until that month is over, even if it's already counted.
+  const next = COMIC.replace('20192023', '20279999');
+  assert.deepEqual(listed({ about: next, planned: '2702' }, 1), [[one, '2027-02-28', true]]);
+  assert.deepEqual(listed({ about: next }, 2), []);
 });
 
 test('light novels and other prose of the same name are left out', () => {
