@@ -319,3 +319,51 @@ test('Twisted-Wonderland: The Manga - Anthology: found through the edition subti
     ],
   );
 });
+
+test("Komi's one-chapter original is not given the full series' 37 volumes", async () => {
+  // MangaUpdates only has the full series, under the very name AniList gives the one-shot.
+  const lookup = async (format: string) => {
+    fakeWeb({
+      'graphql.anilist.co': () => ({ data: { Media: { volumes: null, format, status: 'FINISHED' } } }),
+      'api.mangaupdates.com': (url) =>
+        url.pathname.endsWith('/search')
+          ? { results: [{ record: { series_id: 1, title: 'Komi-san wa Komyushou desu.' } }] }
+          : {
+              title: 'Komi-san wa Komyushou desu.',
+              associated: [{ title: "Komi Can't Communicate" }],
+              publishers: [{ type: 'English', publisher_name: 'Viz', notes: '37 Volumes; Complete' }],
+            },
+      'openlibrary.org': () => ({ docs: [], numFound: 0 }),
+    });
+    const saved: { number: number }[] = [];
+    // Stands in for the database: an empty catalogue that notes the books saved to it.
+    const table = (name: string) => {
+      const q: unknown = new Proxy(() => {}, {
+        get: (_, key) => {
+          if (key === 'then') return (done: (r: unknown) => void) => done({ data: [], error: null, count: 0 });
+          return (rows: unknown) => {
+            if (name === 'volumes' && (key === 'insert' || key === 'upsert')) saved.push(...[rows].flat() as never[]);
+            return q;
+          };
+        },
+      });
+      return q;
+    };
+    await syncEnglishVolumes(
+      { from: table },
+      {
+        id: 'x',
+        anilist_id: 86813,
+        title_english: null,
+        title_display: 'Komi-san wa Komyushou desu.',
+        title_romaji: 'Komi-san wa Komyushou desu.',
+        format,
+      },
+      [],
+      { mangaUpdates: true },
+    );
+    return saved.length;
+  };
+  assert.equal(await lookup('ONE_SHOT'), 0);
+  assert.equal(await lookup('MANGA'), 37); // the full series still gets its numbers
+});

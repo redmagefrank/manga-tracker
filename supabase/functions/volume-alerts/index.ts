@@ -70,6 +70,7 @@ import {
   ENGLISH_INDEX_TYPES,
   muYear,
   muSeries,
+  oneShotOfSeries,
   pickAniListMatch,
   printedInEnglish,
   searchNames,
@@ -87,7 +88,7 @@ import {
   type HealthVolume,
   type SweepSeries,
 } from '../_shared/health.ts';
-import { englishPublishers } from '../_shared/mangaupdates.ts';
+import { englishPublishers, englishVolumes } from '../_shared/mangaupdates.ts';
 import { likelyEbook, LIST_RULES_UPDATED_AT, syncEnglishVolumes } from '../_shared/volume-lookup.ts';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
@@ -1598,16 +1599,16 @@ async function feedEnglishIndex(db: Client, dry: boolean, checks = ENGLISH_CHECK
   // 3. Matched to AniList.
   const { data: toMatch } = await db
     .from('english_index')
-    .select('mu_id, title, type, year, names')
+    .select('mu_id, title, type, year, names, publishers')
     .eq('print', true)
     .is('matched_at', null)
     .order('checked_at')
     .limit(ENGLISH_MATCHES_PER_RUN);
   const matched: string[] = [];
   const unmatched: string[] = [];
-  for (const r of (toMatch ?? []) as { mu_id: number; title: string; type: string; year: number | null; names: string[] | null }[]) {
+  for (const r of (toMatch ?? []) as { mu_id: number; title: string; type: string; year: number | null; names: string[] | null; publishers: MuPublisher[] | null }[]) {
     const names = [r.title, ...(r.names ?? [])];
-    const series = { names, year: r.year, countries: ENGLISH_INDEX_TYPES[r.type] };
+    const series = { names, year: r.year, countries: ENGLISH_INDEX_TYPES[r.type], englishVolumes: englishVolumes({ publishers: r.publishers ?? [] }) };
     // Searched by its own name, then by its other names until one entry fits.
     const candidates: AniListCandidate[] = [];
     let hit: AniListCandidate | null = null;
@@ -1750,6 +1751,31 @@ async function addFromMangaUpdates(db: Client) {
   return `${r.title}: added (${count} books)`;
 }
 
+/**
+ * MangaUpdates series of several volumes matched earlier to this one-shot (see oneShotOfSeries):
+ * put back to be matched again, and the one-shot no longer counts as printed. Returns whether
+ * nothing else says it was, so it isn't added.
+ */
+async function unmatchFromOneShot(db: Client, anilistId: number): Promise<boolean> {
+  const { data, error } = await db
+    .from('english_index')
+    .select('mu_id, publishers')
+    .eq('anilist_id', anilistId)
+    .eq('print', true);
+  if (error) throw new Error(error.message);
+  const rows = (data ?? []) as { mu_id: number; publishers: MuPublisher[] | null }[];
+  const wrong = rows.filter((r) => oneShotOfSeries('ONE_SHOT', englishVolumes({ publishers: r.publishers ?? [] })));
+  if (!wrong.length) return false;
+  const { error: uErr } = await db
+    .from('english_index')
+    .update({ anilist_id: null, matched_at: null, match_note: null })
+    .in('mu_id', wrong.map((r) => r.mu_id));
+  if (uErr) throw new Error(uErr.message);
+  if (wrong.length < rows.length) return false;
+  await db.from('title_index').update({ english_print: false }).eq('anilist_id', anilistId);
+  return true;
+}
+
 async function catalogLane(db: Client, dry: boolean, summary: Summary) {
   const started = Date.now();
   const timeLeft = () => Date.now() - started < 100e3;
@@ -1817,6 +1843,10 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
         }
         const name = String(entry.row.title_display);
         try {
+          if (m?.format === 'ONE_SHOT' && (await unmatchFromOneShot(db, id))) {
+            await markChecked([id]);
+            continue;
+          }
           const { data: row, error } = await db.from('series').insert(entry.row).select('*').single();
           if (error || !row) throw new Error(error?.message ?? 'not saved');
           await db
