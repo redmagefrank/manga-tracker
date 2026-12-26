@@ -237,6 +237,11 @@ select pg_temp.expect('Josee, the Tiger and the Fish', 1, '9781975341732', null,
 select pg_temp.expect_range('Vinland Saga', 'deluxe', 1, 1, 3);
 select pg_temp.expect_range('Vinland Saga', 'deluxe', 9, 25, 27);
 
+select pg_temp.expect('Sleepy Princess in the Demon Castle', 2, '9781974700196');
+select pg_temp.expect('Haruka: Beyond the Stream of Time', 5, '9781421524863');
+select pg_temp.expect('Haruka: Beyond the Stream of Time', 6, '9781421524870');
+select pg_temp.expect('Arifureta: From Commonplace to World''s Strongest', 11, '9798888430286');
+
 do $$
 declare n int; msg text;
 begin

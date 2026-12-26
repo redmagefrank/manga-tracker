@@ -5,6 +5,13 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 26, 2026
 
+- "fixed series leave": a series leaves Needs attention once it's fixed. The page reads its lists
+  again each time you come back to it, and a series whose books changed gets its warnings worked
+  out again right away there, and within the hour by the server, followed or not.
+- Possible duplicates name the shared books ("vol. 2") instead of "1 book in both", which read as
+  if Komi Can't Communicate had only one book.
+- Six books that held another series' ISBN have their own: Sleepy Princess in the Demon Castle 2
+  (it had Komi 2's), Haruka 5 and 6, Yu-Gi-Oh! GX 2, Arifureta 11 and Flower of Life 1.
 - "restyled pages": the last pages with the old look now match the rest of the app: Missing
   volumes, Recommendations, Needs attention, Account settings, Report a bug and sign-in. Missing
   volumes shows each series' cover and a big total, and Needs attention shows how complete each
