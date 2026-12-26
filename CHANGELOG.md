@@ -13,6 +13,8 @@ version line (☰ menu) shows once that change has reached your phone.
   Adding a series that's already here no longer adds names to it, and warnings can only be cleared
   on a series you follow. Bug reports and screenshots are limited to 20 a day per person.
 - A confirmation link opened while you're signed in no longer switches you to another account.
+- The Own all warning is smaller. When another section holds some of the same volumes, it is now one
+  plain line ("Some are also in Deluxe.") above the buttons, with no red box.
 
 ## December 25, 2026
 

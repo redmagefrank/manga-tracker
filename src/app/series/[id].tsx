@@ -361,7 +361,7 @@ export default function SeriesScreen() {
   const ownAllFor = (section: string) => {
     const inputs = toVolumeInputs(detail).map((v, i) => ({ ...v, volume: detail.volumes[i] }));
     const plan = ownAllPlan(inputs, section, today);
-    return { volumes: plan.toOwn.map((v) => v.volume), warning: ownAllWarning(section, plan.overlaps) };
+    return { volumes: plan.toOwn.map((v) => v.volume), warning: ownAllWarning(plan.overlaps) };
   };
 
   const ownAll = (section: string) => {
@@ -424,17 +424,8 @@ export default function SeriesScreen() {
           </View>
         ) : null}
         {asking && warning ? (
-          <View
-            style={{
-              gap: Spacing.two,
-              padding: Spacing.two,
-              borderRadius: 10,
-              borderWidth: 1,
-              borderColor: theme.gap,
-              backgroundColor: theme.gapSoft,
-            }}
-          >
-            <T size={13} color={theme.gap} weight="600">
+          <View style={{ gap: Spacing.one }}>
+            <T size={12} secondary>
               {warning}
             </T>
             <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>

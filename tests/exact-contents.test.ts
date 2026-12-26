@@ -148,16 +148,15 @@ test('Own all: marks the released books of one section and warns about shared vo
     [2, 3, 4, 5, 6],
   ); // not 1 (owned) or 7 (upcoming)
   assert.deepEqual(regular.overlaps, [{ section: 'omnibus', owned: 1, total: 2, volumes: [1, 2, 3, 4, 5, 6] }]);
-  assert.equal(
-    ownAllWarning('standard', regular.overlaps),
-    'Some of these volumes are also in Omnibus (vols. 1–6; you own 1 of 2). Owning all regular volumes may mean owning the same volumes twice.',
-  );
+  assert.equal(ownAllWarning(regular.overlaps), 'Some are also in Omnibus.');
   const omni = ownAllPlan(vs, 'omnibus', today);
   assert.deepEqual(
     omni.toOwn.map((v) => v.number),
     [2],
   );
-  assert.match(ownAllWarning('omnibus', omni.overlaps)!, /Regular volumes \(vols\. 1–6; you own 1 of 7\)/);
+  assert.equal(ownAllWarning(omni.overlaps), 'Some are also in the regular volumes.');
+  const both = ownAllPlan([...vs, book('deluxe', 1, 1, 3)], 'standard', today);
+  assert.equal(ownAllWarning(both.overlaps), 'Some are also in Omnibus and Deluxe.');
 });
 
 test('Own all: no warning when no other section holds the same volumes', () => {
@@ -165,7 +164,7 @@ test('Own all: no warning when no other section holds the same volumes', () => {
   const vs = [...singles(3), { number: 1, edition: 'named:Fullmetal Edition', owned: false, read: false }];
   const plan = ownAllPlan(vs, 'named:Fullmetal Edition', today);
   assert.equal(plan.toOwn.length, 1);
-  assert.equal(ownAllWarning('named:Fullmetal Edition', plan.overlaps), null);
+  assert.equal(ownAllWarning(plan.overlaps), null);
 });
 
 test('Ranma ½ 2-in-1s run past the last single: shown as a set of their own, singles kept', () => {
