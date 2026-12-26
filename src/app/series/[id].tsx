@@ -247,7 +247,10 @@ export default function SeriesScreen() {
           : null,
         wishlist: Boolean(cv.wishlist),
         preordered: Boolean(cv.preordered),
-        dateLabel: cv.state === 'upcoming' && v.release_date ? shortDate(v.release_date, v.date_approximate) : null,
+        dateLabel:
+          (cv.state === 'upcoming' || cv.state === 'unknown') && v.release_date
+            ? shortDate(v.release_date, v.date_approximate)
+            : null,
         covers: volumeCoverSources(v),
         unit: cv.unit,
       };
@@ -321,7 +324,7 @@ export default function SeriesScreen() {
   /** "Read up to…": the released main-shelf volumes up to `upTo` become read, the rest unread. */
   const readUpTo = (upTo: number) => {
     const changes = grid
-      .filter((g) => g.state !== 'upcoming' && g.read !== g.number <= upTo)
+      .filter((g) => g.state !== 'upcoming' && g.state !== 'unknown' && g.read !== g.number <= upTo)
       .map((g) => detail.volumes.find((v) => v.id === g.id))
       .filter((v): v is NonNullable<typeof v> => Boolean(v));
     if (!changes.length) return;
@@ -553,7 +556,7 @@ export default function SeriesScreen() {
               totals={totals}
               finished={shelfBadge(series.status, totals) === 'complete' && totals.allRead}
               units={grid
-                .filter((g) => g.state !== 'upcoming')
+                .filter((g) => g.state !== 'upcoming' && g.state !== 'unknown')
                 .map((g) => ({ id: g.id, number: g.number, read: g.read, owned: g.state === 'owned' }))}
               onFinished={(u) => flip(u.id, 'read')}
               onReadUpTo={readUpTo}

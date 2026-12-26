@@ -34,7 +34,7 @@ export type GridVolume = {
   coverKind?: string;
   /** Cover images to try, best first. */
   covers: string[];
-  /** Release date shown on upcoming volumes, e.g. "Mar 3, 2027". */
+  /** Release date shown on volumes not known to be out, e.g. "Mar 3, 2027" or "2027". */
   dateLabel?: string | null;
 };
 
@@ -43,6 +43,7 @@ const STATE_LABEL: Record<VolumeState, string> = {
   'missing-gap': 'Missing',
   missing: 'Missing',
   upcoming: 'Upcoming',
+  unknown: 'Date unknown',
   optional: 'Not owned',
 };
 
@@ -184,7 +185,7 @@ export function VolumeGrid({
               : theme.textSecondary;
         const extra = v.preordered ? 'Preordered' : v.wishlist ? 'Wishlist' : null;
         const label =
-          v.state === 'upcoming' && v.dateLabel
+          (v.state === 'upcoming' || v.state === 'unknown') && v.dateLabel
             ? v.dateLabel
             : v.viaOmnibus
               ? v.omnibusLabel === 'Special edition'
@@ -226,7 +227,7 @@ export function VolumeGrid({
                   {
                     borderColor: v.state === 'owned' && !v.viaOmnibus ? 'transparent' : tone,
                     borderWidth: v.state === 'owned' && !v.viaOmnibus ? 0 : 1.5,
-                    borderStyle: v.state === 'upcoming' ? 'dashed' : 'solid',
+                    borderStyle: v.state === 'upcoming' || v.state === 'unknown' ? 'dashed' : 'solid',
                     margin: v.state === 'owned' && !v.viaOmnibus ? 3 : 1.5,
                   },
                 ]}

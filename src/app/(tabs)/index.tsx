@@ -108,7 +108,7 @@ export default function Library() {
         return false;
       if (extras.includes('unread') && t.ownedReadCount >= t.readingOwnedCount) return false;
       if (extras.includes('soon')) {
-        const d = t.nextVolume?.releaseDate;
+        const d = t.nextVolume?.dueDate;
         if (!d || d > in30Days()) return false;
       }
       switch (filter) {
@@ -134,7 +134,7 @@ export default function Library() {
     // Just-released volumes you haven't bought come first, then the soonest dated next volume.
     if (sort === 'next') {
       const next = (x: (typeof list)[number]) =>
-        x.t.newRelease ? `0${x.t.newRelease.releaseDate}` : (x.t.nextVolume?.releaseDate ?? '9999');
+        x.t.newRelease ? `0${x.t.newRelease.releaseDate}` : (x.t.nextVolume?.dueDate ?? '9999');
       list.sort(
         (a, b) => next(a).localeCompare(next(b)) || compareTitles(a.e.series.title_display, b.e.series.title_display),
       );

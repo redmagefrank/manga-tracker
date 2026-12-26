@@ -1,7 +1,7 @@
 // The collection as a spreadsheet (CSV): one row per volume, with what you own.
 // Pure functions with no imports beyond collection logic, so they can be unit tested.
 
-import { classifyVolumes, editionLabel, type VolumeInput, type VolumeState } from './collection.ts';
+import { classifyVolumes, editionLabel, shortDate, type VolumeInput, type VolumeState } from './collection.ts';
 
 export type ExportSeries = {
   title: string;
@@ -14,6 +14,7 @@ const STATE_LABEL: Record<VolumeState, string> = {
   'missing-gap': 'Missing',
   missing: 'Missing',
   upcoming: 'Not out yet',
+  unknown: 'Release date unknown',
   optional: 'Not owned (optional)',
 };
 
@@ -44,7 +45,7 @@ export function libraryCsv(series: ExportSeries[], today: string): string {
         !v.edition || v.edition === 'standard' ? 'Standard' : (editionLabel(v.edition) ?? v.edition),
         v.number,
         v.coversFrom != null && v.coversTo != null ? `Vols. ${v.coversFrom}-${v.coversTo}` : '',
-        v.releaseDate ?? '',
+        v.releaseDate ? (v.dateApproximate ? shortDate(v.releaseDate, true) : v.releaseDate) : '',
         STATE_LABEL[v.state] + (v.state === 'owned' && v.viaOmnibus ? ' (in an omnibus)' : ''),
         v.read ? 'Yes' : '',
         (v as { isbn?: string | null }).isbn ?? '',

@@ -2,6 +2,7 @@
 // biggest gaps, and upcoming releases by month. Pure, so it can be unit tested.
 
 import { classifyVolumes, seriesTotals, shelfBadge, type VolumeInput } from './collection.ts';
+import { yearOnly } from '../../supabase/functions/_shared/release.ts';
 import { AUDIENCES, GENRES, THEMES } from './genres.ts';
 
 export type StatsSeries = {
@@ -24,7 +25,14 @@ export type BigSeries = { id: string; title: string; owned: number; released: nu
 export const CM_PER_VOLUME = 1.8;
 
 export type SeriesCount = { id: string; title: string; missing: number };
-export type Upcoming = { id: string; title: string; number: number; date: string; preordered: boolean };
+export type Upcoming = {
+  id: string;
+  title: string;
+  number: number;
+  date: string;
+  approximate: boolean;
+  preordered: boolean;
+};
 
 export type CollectionStats = {
   series: number;
@@ -56,7 +64,7 @@ export type CollectionStats = {
   longestRun: number;
   closest: SeriesCount[];
   biggestGaps: SeriesCount[];
-  /** "2027-03" → releases that month, soonest first. */
+  /** "2027-03" (or "2027" when only the year is known) → releases then, soonest first. */
   upcomingByMonth: { month: string; releases: Upcoming[] }[];
 };
 
@@ -83,14 +91,15 @@ export function collectionStats(list: StatsSeries[], today: string, top = 5): Co
         readable++;
         if (!v.read && !v.readViaOmnibus && !v.readViaVolumes) unread++;
       }
-      if (v.state === 'upcoming') {
+      if (v.state === 'upcoming' || v.state === 'unknown') {
         if (v.preordered) preordered++;
-        if (v.releaseDate)
+        if (v.state === 'upcoming' && v.releaseDate)
           upcoming.push({
             id: s.id,
             title: s.title,
             number: v.number,
             date: v.releaseDate,
+            approximate: Boolean(v.dateApproximate),
             preordered: Boolean(v.preordered),
           });
       }
@@ -112,7 +121,7 @@ export function collectionStats(list: StatsSeries[], today: string, top = 5): Co
   const byTitle = (a: SeriesCount, b: SeriesCount) => a.title.localeCompare(b.title);
   const months = new Map<string, Upcoming[]>();
   for (const u of upcoming.sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title))) {
-    const m = u.date.slice(0, 7);
+    const m = u.date.slice(0, yearOnly(u.date, u.approximate) ? 4 : 7);
     months.set(m, [...(months.get(m) ?? []), u]);
   }
   const count = (names: string[]) =>
@@ -170,7 +179,7 @@ const MONTH_NAMES = [
 /** "2027-03" → "March 2027" */
 export function monthName(month: string): string {
   const [y, m] = month.split('-').map(Number);
-  return `${MONTH_NAMES[m - 1]} ${y}`;
+  return m ? `${MONTH_NAMES[m - 1]} ${y}` : String(y);
 }
 
 /** A count with thousands separators ("21,372"). */

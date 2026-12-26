@@ -13,7 +13,6 @@ import { useTheme } from '@/hooks/use-theme';
 import { wishlistText } from '@/lib/share-text';
 import {
   classifyVolumes,
-  formatDate,
   isCollected,
   matchesStatus,
   publicationStatus,
@@ -128,11 +127,11 @@ export default function Wishlist() {
       .filter((e) => matchesStatus(e.series.status, status))
       .filter((e) => matchesGenres(e, audiences, topics))
       .map((e) => ({ e, t: seriesTotals(toVolumeInputs(e), today) }))
-      .filter(({ t }) => !soon || (t.nextVolume?.releaseDate ?? '9999') <= in30Days());
+      .filter(({ t }) => !soon || (t.nextVolume?.dueDate ?? '9999') <= in30Days());
     if (sort === 'title') list.sort((a, b) => compareTitles(a.e.series.title_display, b.e.series.title_display));
     if (sort === 'volumes') list.sort((a, b) => b.t.releasedCount - a.t.releasedCount);
     if (sort === 'next') {
-      const next = (x: (typeof list)[number]) => x.t.nextVolume?.releaseDate ?? '9999';
+      const next = (x: (typeof list)[number]) => x.t.nextVolume?.dueDate ?? '9999';
       list.sort(
         (a, b) => next(a).localeCompare(next(b)) || compareTitles(a.e.series.title_display, b.e.series.title_display),
       );
@@ -294,7 +293,7 @@ function WishCard({
           {totals.nextVolume ? (
             <T size={13} secondary>
               Next: {totals.unitLabel} {totals.nextVolume.number}
-              {totals.nextVolume.releaseDate ? ` · ${formatDate(totals.nextVolume.releaseDate)}` : ''}
+              {totals.nextVolume.dateText ? ` · ${totals.nextVolume.dateText}` : ''}
             </T>
           ) : null}
           {editing ? (

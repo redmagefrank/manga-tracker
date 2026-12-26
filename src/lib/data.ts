@@ -9,6 +9,7 @@ import { exactContents } from './exact-contents';
 import { supabase } from './supabase';
 import { logUsage } from './usage';
 import { immediateProblems, stillProblems } from '@shared/health.ts';
+import { releaseStates } from '@shared/release.ts';
 import { titleCase } from '@shared/volume-parse.ts';
 
 export type Series = {
@@ -718,16 +719,26 @@ export async function knownEnglishVolumes(anilistIds: number[]): Promise<Map<num
   const vols = check(
     await supabase
       .from('volumes')
-      .select('series_id, release_date')
+      .select('series_id, number, release_date, date_approximate, source')
       .in('series_id', [...anilistOf.keys()])
       .eq('edition', 'standard')
       .not('isbn', 'is', null)
       .range(0, 999),
-  ) as { series_id: string; release_date: string | null }[];
-  for (const v of vols) {
-    if (v.release_date && v.release_date > today) continue;
-    const id = anilistOf.get(v.series_id)!;
-    out.set(id, (out.get(id) ?? 0) + 1);
+  ) as Pick<Volume, 'series_id' | 'number' | 'release_date' | 'date_approximate' | 'source'>[];
+  for (const [seriesId, id] of anilistOf) {
+    const mine = vols.filter((v) => v.series_id === seriesId);
+    const states = releaseStates(
+      mine.map((v) => ({
+        number: v.number,
+        edition: 'standard',
+        date: v.release_date,
+        approximate: v.date_approximate,
+        source: v.source,
+      })),
+      today,
+    );
+    const count = states.filter((s) => s === 'released').length;
+    if (count) out.set(id, count);
   }
   return out;
 }

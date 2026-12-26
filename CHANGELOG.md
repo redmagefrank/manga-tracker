@@ -5,6 +5,13 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 26, 2026
 
+- "release dates": a book is only shown as out when something says it is. One with no date, or known
+  only by its month or year, no longer counts as missing until its date passes or a later volume is
+  out: it shows "Date unknown", "Dec 2026" or "2027" instead. Tapping one still adds it to your
+  shelf. Old books that just lack a date still count as out.
+- Alerts follow the same rule, and a book first listed without a date now gets its "coming" and
+  "out now" alerts once the date is known. Before, it was quietly marked as already out.
+
 - "fixed series leave": a series leaves Needs attention once it's fixed. The page reads its lists
   again each time you come back to it, and a series whose books changed gets its warnings worked
   out again right away there, and within the hour by the server, followed or not.
