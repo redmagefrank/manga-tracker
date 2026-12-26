@@ -795,10 +795,10 @@ async function recheckChanged(db: Client): Promise<string[]> {
 }
 
 /** A catalogue was down during this series' lookup: it waits a few hours before its next one. */
-async function retryLater(db: Client, seriesId: string) {
+async function retryLater(db: Client, seriesId: string, hours = SWEEP_RETRY_HOURS) {
   await db
     .from('series')
-    .update({ health_retry_after: new Date(Date.now() + SWEEP_RETRY_HOURS * 3600e3).toISOString() })
+    .update({ health_retry_after: new Date(Date.now() + hours * 3600e3).toISOString() })
     .eq('id', seriesId);
 }
 
@@ -1439,6 +1439,8 @@ async function refreshTitleIndex(db: Client, dry: boolean, summary: Summary, pag
 }
 
 const LANE_NEW_PER_RUN = 4; // new series per 10-minute run: every English-printed series in a few weeks
+const LANE_SEARCH_MS = 90e3; // missing books are looked up one by one until then: a run ends at 150 s
+const LANE_CUT_OFF_HOURS = 24; // a series whose lookup never finished waits this long
 const LANE_RESYNC_DAYS = 60; // series nobody follows are looked up again this often
 const LANE_RECHECK_DAYS = 60; // titles AniList gave no usable entry for are tried again
 const LANE_LINKS_PER_RUN = 30; // volumes of unfollowed series given a checked cover link per run
@@ -1925,12 +1927,17 @@ async function catalogMore(db: Client, dry: boolean) {
       .from('series')
       .select('*')
       .lt('volumes_synced_at', before)
+      .or(`health_retry_after.is.null,health_retry_after.lte.${new Date().toISOString()}`)
       .order('volumes_synced_at', { ascending: true })
       .limit(1);
     type S = Record<string, unknown> & SweepSeries & { id: string; title_display: string };
     let s = (stale ?? [])[0] as S | undefined;
     if (!s) s = await unfollowedDue(db);
     if (s) {
+      // Its next turn is set before the lookup: one cut off by the function's time limit saves
+      // nothing, and would be picked again every run ("Version", with 41 books missing, held this
+      // place for five hours on Dec 26). A lookup that finishes sets its own time below.
+      await retryLater(db, s.id, LANE_CUT_OFF_HOURS);
       try {
         const { data: titles } = await db.from('series_titles').select('title').eq('series_id', s.id);
         const res = await syncEnglishVolumes(db, s as never, (titles ?? []).map((t: { title: string }) => t.title), {
@@ -1938,6 +1945,7 @@ async function catalogMore(db: Client, dry: boolean) {
           libraryIfEmpty: true,
           googleIfEmpty: env('GOOGLE_BOOKS_API_KEY'),
           mangaUpdates: true,
+          searchUntil: started + LANE_SEARCH_MS,
         });
         out.resynced = s.title_display;
         // A catalogue was down: no score this time (it would report an outage as gaps).
@@ -1951,6 +1959,7 @@ async function catalogMore(db: Client, dry: boolean) {
           out.retryLater = res.problems ?? [];
           await retryLater(db, s.id);
         } else if (!follows) out.health = await saveHealth(db, s, res.mangaUpdates);
+        else await db.from('series').update({ health_retry_after: null }).eq('id', s.id);
       } catch (e) {
         out.resyncFailed = `${s.title_display}: ${e instanceof Error ? e.message : e}`;
       }

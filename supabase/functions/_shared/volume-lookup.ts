@@ -528,6 +528,11 @@ export type LookupOptions = {
   shortNames?: string[];
   /** Year the series began: a book published before it is another book with the same name. */
   startYear?: number | null;
+  /**
+   * When to stop looking missing books up one by one (a Date.now() time). What was found is kept
+   * and the rest is left for the next lookup. For jobs cut off at a time limit.
+   */
+  searchUntil?: number;
 };
 
 export async function findEnglishVolumes(
@@ -1083,14 +1088,14 @@ async function findByNeighbours(
   used: ReadonlySet<string | null>,
   names: string[],
   collected: { from: number; to: number } | null,
-  budget: { left: number },
+  budget: { left: number; until: number },
   authors: readonly string[] = [],
 ): Promise<ParsedVolume | null> {
   const fits: ParsedVolume[] = [];
   // Before the first known book or after the last: the ISBNs the run points to.
   if (!collected)
     for (const isbn of edgeIsbns(line, slot, used)) {
-      if (budget.left <= 0) return null;
+      if (budget.left <= 0 || Date.now() > budget.until) return null;
       budget.left--;
       const listings = await fetchOpenLibrary('q', `isbn:${isbn}`).catch(() => [] as BookListing[]);
       for (const l of listings.map((x) => ({ ...x, isbn13: isbn }))) {
@@ -1099,7 +1104,7 @@ async function findByNeighbours(
       }
     }
   for (const isbn of neighbourIsbns(line, slot, used)) {
-    if (budget.left <= 0) return null; // not every ISBN was looked at: a single fit isn't proof
+    if (budget.left <= 0 || Date.now() > budget.until) return null; // not every ISBN was looked at: a single fit isn't proof
     budget.left--;
     const listings = await fetchOpenLibrary('q', `isbn:${isbn}`).catch(() => [] as BookListing[]);
     const fit = listings.map((l) => listingFitsSlot({ ...l, isbn13: isbn }, names, slot, collected)).find(Boolean);
@@ -1125,6 +1130,7 @@ export async function fillMissingIsbns(
   knownCount = 0,
   /** Family names of the writer and artist, for books filed under an earlier title. */
   authors: string[] = [],
+  searchUntil = Infinity,
 ): Promise<number> {
   const { data, error } = await db
     .from('volumes')
@@ -1179,13 +1185,14 @@ export async function fillMissingIsbns(
   if (!name) return 0;
 
   let filled = 0;
-  const budget = { left: MAX_NEIGHBOUR_LOOKUPS };
+  const budget = { left: MAX_NEIGHBOUR_LOOKUPS, until: searchUntil };
   // Books not clearly in print (see printVerdict) are passed over, and the next search tried.
   const print = async (hit: ParsedVolume | null | undefined) =>
     hit?.isbn && (await printVerdict(hit.isbn, hit.releaseDate)) === 'print' ? hit : null;
   const queue = [...todo];
   const worker = async () => {
     for (let r = queue.shift(); r; r = queue.shift()) {
+      if (Date.now() > searchUntil) return;
       // Open Library first; Google only when it has nothing, to save Google's daily limit.
       const pick = (listings: BookListing[]) =>
         parseVolumes(listings, names).find(
@@ -1258,6 +1265,7 @@ export async function fillCollectedBooks(
   googleKey = '',
   useGoogle = true,
   publisher = '',
+  searchUntil = Infinity,
 ): Promise<number> {
   const { data, error } = await db
     .from('volumes')
@@ -1278,9 +1286,10 @@ export async function fillCollectedBooks(
   const name = searchNames(names)[0];
   if (!name) return 0;
   const used = new Set(rows.map((r) => r.isbn).filter(Boolean));
-  const budget = { left: MAX_NEIGHBOUR_LOOKUPS };
+  const budget = { left: MAX_NEIGHBOUR_LOOKUPS, until: searchUntil };
   let filled = 0;
   for (const g of gaps.slice(0, MAX_ISBN_SEARCHES)) {
+    if (Date.now() > searchUntil) break;
     const row = rows.find((r) => r.edition === g.edition && r.number === g.number);
     if (row?.source === 'manual' && row.isbn) continue;
     if (g.hasIsbn) {
@@ -1578,6 +1587,7 @@ export async function syncEnglishVolumes(
     series.publisher_en?.trim() ?? '',
     series.publisher_en ? 0 : (mu?.englishVolumes ?? 0),
     options.authors ?? al?.authors,
+    options.searchUntil,
   ).catch(() => 0);
   if (printings?.length && !series.publisher_en) await savePrintings(db, series.id, printings).catch(() => 0);
   // A regular 3-in-1 (etc.) line with books missing or without the volumes they hold.
@@ -1588,6 +1598,7 @@ export async function syncEnglishVolumes(
     options.googleKey,
     options.google !== false,
     series.publisher_en?.trim() ?? '',
+    options.searchUntil,
   ).catch(() => 0);
   const found = volumes.length + omnibuses.length;
   const note = found ? null : 'No English volumes found. It may not be licensed in English yet.';
