@@ -65,13 +65,22 @@ export function isbndbListings(
   return kept
     .sort((a, b) => hardcover(a) - hardcover(b))
     .map((b) => ({
-      title: b.title || b.title_long || '',
-      // The long title often holds the volume number the short one lacks.
-      subtitle: b.title && b.title_long && b.title_long !== b.title ? b.title_long : null,
+      ...fullTitle(b),
       language: 'en',
       publisher: b.publisher,
       isbn13: b.isbn13,
     }));
+}
+
+/**
+ * The long title often holds the volume number the short one lacks ("Darwin's Game" and
+ * "Darwin's Game Vol. 2"), so it is the one read when it only adds to the short one.
+ */
+function fullTitle(b: IsbndbBook): { title: string; subtitle: string | null } {
+  const short = b.title?.trim() ?? '';
+  const long = b.title_long?.trim() ?? '';
+  if (!short || long.toLowerCase().startsWith(short.toLowerCase())) return { title: long || short, subtitle: null };
+  return { title: short, subtitle: long || null };
 }
 
 export type IsbndbMatch = { edition: string; number: number; isbn: string };

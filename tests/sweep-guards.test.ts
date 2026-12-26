@@ -292,3 +292,33 @@ test('possible duplicates name the shared books of each series', async () => {
     'vol. 1–3, Omnibus 1',
   );
 });
+
+test('looking up missing books stops at its time limit, keeping what was found', async () => {
+  const { fillMissingIsbns, fillCollectedBooks } = await import('../supabase/functions/_shared/volume-lookup.ts');
+  const rows = [
+    { id: 'a', number: 1, edition: 'standard', isbn: '9781320909815', release_date: '2010-01-01', covers_from: null, covers_to: null, source: 'imported' },
+    ...[2, 3, 4, 5, 6].map((n) => ({ id: `v${n}`, number: n, edition: 'standard', isbn: null, release_date: n === 6 ? '2012-01-01' : null, covers_from: null, covers_to: null, source: 'inferred' })),
+    ...[1, 3].map((n) => ({ id: `o${n}`, number: n, edition: 'omnibus', isbn: `978197470001${n}`, release_date: '2015-01-01', covers_from: n * 3 - 2, covers_to: n * 3, source: 'imported' })),
+  ];
+  const db = { from: () => ({ select: () => ({ eq: async () => ({ data: rows, error: null }) }) }) };
+  const real = globalThis.fetch;
+  let asked = 0;
+  globalThis.fetch = (async () => {
+    asked++;
+    return new Response(JSON.stringify({ docs: [], numFound: 0 }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const run = async (until?: number) => {
+      asked = 0;
+      await fillMissingIsbns(db as never, 's', ['Version'], '', false, '', 6, [], until);
+      const singles = asked;
+      await fillCollectedBooks(db as never, 's', ['Version'], '', false, '', until);
+      return [singles, asked - singles];
+    };
+    const [singles, collected] = await run();
+    assert.ok(singles >= 5 && collected >= 1, `${singles} and ${collected}`); // no limit: every gap is searched
+    assert.deepEqual(await run(Date.now() - 1), [0, 0]); // time is up: nothing more is asked
+  } finally {
+    globalThis.fetch = real;
+  }
+});

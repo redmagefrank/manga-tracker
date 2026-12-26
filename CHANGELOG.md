@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 26, 2026
 
+- One series that takes too long to look up no longer blocks the others. "Version", with 41 books
+  missing, had held up the second look at every incomplete series since the morning. A lookup now
+  stops in time and keeps what it found, and one that is cut off waits a day before its next try.
 - A test of ISBNdb, a paid ISBN catalogue, is ready to run once its key is added: 100 series with no
   ISBNs, and 25 with known ones to compare. It changes nothing in the catalogue.
 - Printed books only: an ebook's ISBN is no longer saved from any source. A new ISBN goes in only
