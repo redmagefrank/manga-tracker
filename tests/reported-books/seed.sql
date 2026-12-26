@@ -223,4 +223,17 @@ begin
   s := 'd2461a57-ad01-4b72-9bbf-b49e4565d2c6';
   perform pg_temp.vol(s, 1, '9781646519781', 'deluxe', 'imported');
   perform pg_temp.vol(s, 9, '9781646519866', 'deluxe', 'imported');
+
+  -- Dec 26: books saved with another series' ISBN.
+  insert into public.series (id, title_display, title_english)
+  select id::uuid, title, title from (values
+    ('b62f6d35-64cb-4497-a427-a3ab87a9cc66', 'Sleepy Princess in the Demon Castle'),
+    ('7fee83f4-e9e8-4b03-8427-6846683d5276', 'Haruka: Beyond the Stream of Time'),
+    ('eb7d832c-cbfb-4c85-9b29-3d0477fb5c52', 'Arifureta: From Commonplace to World''s Strongest')
+  ) as t(id, title)
+  on conflict (id) do nothing;
+  perform pg_temp.vol('b62f6d35-64cb-4497-a427-a3ab87a9cc66', 2, '9781974707133', 'standard', 'imported');
+  perform pg_temp.vol('7fee83f4-e9e8-4b03-8427-6846683d5276', 5, '9781421524337', 'standard', 'imported');
+  perform pg_temp.vol('7fee83f4-e9e8-4b03-8427-6846683d5276', 6, '9781421527970', 'standard', 'imported');
+  perform pg_temp.vol('eb7d832c-cbfb-4c85-9b29-3d0477fb5c52', 11, '9781648273803', 'standard', 'imported');
 end $$;
