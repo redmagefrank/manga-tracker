@@ -21,11 +21,13 @@ import { wikipediaVolumes } from './wikipedia.ts';
 import {
   isDigitalIsbn,
   mangaPublisherFits,
+  matchKey,
   mergeOmnibuses,
   notMangaBook,
   oddPublisherIsbn,
   ownNames,
   shortenedNames,
+  shortNames,
   OPEN_LIBRARY_FIELDS,
   openLibraryListings,
   parseOmnibuses,
@@ -434,6 +436,11 @@ export type LookupOptions = {
   googlePages?: number;
   /** false: don't use Google at all (the background job leaves its daily limit to the app). */
   google?: boolean;
+  /**
+   * Google Books key for one search, made only when the other sources have no book at all (with
+   * google: false): the catalogue job's share of the daily limit.
+   */
+  googleIfEmpty?: string;
   /** Also ask MangaUpdates for other names and the English volume count (server only). */
   mangaUpdates?: boolean;
   /** false: skip the Penguin Random House check that prefers print ISBNs over ebook ones. */
@@ -454,6 +461,11 @@ export type LookupOptions = {
   multiVolume?: boolean;
   /** Publishers of the printed English edition, from MangaUpdates (see mangaPublisherFits). */
   publishers?: string[];
+  /**
+   * The name without its English subtitle ("Higehiro"), when no other series goes by it: looked
+   * for only when nothing is found under the full name.
+   */
+  shortNames?: string[];
   /** Year the series began: a book published before it is another book with the same name. */
   startYear?: number | null;
 };
@@ -496,6 +508,9 @@ export async function findEnglishVolumes(
     }
     return out;
   })();
+  // Books that name a publisher the series could be from, for searches by a shorter name.
+  const fitting = (found: BookListing[]) =>
+    found.filter((l) => l.publisher && mangaPublisherFits(l.publisher, options.publishers ?? []));
   const openLibrary = (async () => {
     const requests: ['title' | 'q', string, string?][] = [
       ['title', queries[0]],
@@ -513,6 +528,11 @@ export async function findEnglishVolumes(
       );
       out.push(...batch.flat());
     }
+    // Open Library files some books without the leading "The" ("Great Jahy Will Not Be
+    // Defeated! 03"), and a search has to match every word. The name is less telling without
+    // it (Valiant's comic Shadowman for The Shadowman), so the publisher has to fit.
+    for (const q of queries.filter((n) => /^the\s+\S/i.test(n)).slice(0, 2))
+      out.push(...fitting(await fetchOpenLibrary('q', q.replace(/^the\s+/i, ''), publisher).catch(() => [])));
     return out;
   })();
 
@@ -536,7 +556,7 @@ export async function findEnglishVolumes(
   // Hearts: My Fanatic Rabbit" for AniList's "...of the Heart: ..."): same subtitle, same series.
   const bookNames = subtitleTwins(listings, allNames);
   allNames.push(...bookNames);
-  const omnibuses = mergeOmnibuses(wiki.omnibuses, parseOmnibuses(listings, allNames));
+  let omnibuses = mergeOmnibuses(wiki.omnibuses, parseOmnibuses(listings, allNames));
   // Wikipedia shows the English release is omnibus-only: don't guess singles from stray listings.
   const omnibusOnly = wiki.omnibuses.length > 0 && wiki.volumes.length === 0;
   if (wiki.failed) trouble.add("Wikipedia couldn't be reached, so the list may be incomplete");
@@ -548,6 +568,32 @@ export async function findEnglishVolumes(
   if (digital.size) volumes = volumes.filter((v) => !digital.has(v.number));
   if (options.printCheck !== false)
     volumes = await preferPrintIsbns(volumes, listings, allNames, wiki.volumes, options.finishedCount);
+  // Nothing found: the books may be listed under the name without its subtitle ("Higehiro
+  // Volume 1"). Only numbered books from a publisher that fits count, as the name is shorter.
+  if (!volumes.length && !omnibuses.length && !wiki.failed)
+    for (const short of options.shortNames ?? []) {
+      const found = fitting(await fetchOpenLibrary('q', short, publisher).catch(() => [])).filter(
+        (l) => !startYear || !l.publishedDate || Number(l.publishedDate.slice(0, 4)) >= startYear,
+      );
+      volumes = parseVolumes(found, [...allNames, short], [], options.finishedCount);
+      if (!volumes.length) continue;
+      listings.push(...found);
+      allNames.push(short);
+      bookNames.push(short);
+      break;
+    }
+  // Still nothing: one search at Google Books, which lists many English books Open Library
+  // doesn't. It's an extra, so its daily limit running out isn't reported as an outage.
+  if (options.googleIfEmpty && !volumes.length && !omnibuses.length && !googleOut()) {
+    const reported = new Set(trouble);
+    const found = fitting(await fetchListings(options.googleIfEmpty, queries[0], 1).catch(() => [])).filter(
+      (l) => !startYear || !l.publishedDate || Number(l.publishedDate.slice(0, 4)) >= startYear,
+    );
+    trouble = reported;
+    listings.push(...found);
+    omnibuses = parseOmnibuses(found, allNames);
+    volumes = parseVolumes(found, allNames, [], options.finishedCount).filter((v) => !digital.has(v.number));
+  }
   // Nothing numbered: a series printed as one book is listed under its name alone. A series
   // known to have several volumes isn't: an unnumbered listing could be any of them, or another
   // book with the same name, so no volume is guessed from it.
@@ -1210,6 +1256,35 @@ export async function withoutParentNames(
   return otherNames.filter((n) => !short.includes(n) || !taken.has(key(n)));
 }
 
+/**
+ * This series' names without their English subtitle (see shortNames) that no other series in the
+ * catalogue goes by: another series' name would bring that series' books.
+ */
+async function unsharedShortNames(
+  db: Db,
+  seriesId: string,
+  mainTitles: (string | null | undefined)[],
+  otherNames: string[],
+): Promise<string[]> {
+  const mains = mainTitles.filter((n): n is string => Boolean(n));
+  // Its other names only tell whether the subtitle is its own; many are translations.
+  const short = shortNames([...mains, ...otherNames]).filter(
+    (n) => matchKey(n).length >= 5 && mains.some((m) => m.startsWith(n)),
+  );
+  if (!short.length) return [];
+  const { data, error } = await db
+    .from('series_titles')
+    .select('series_id, normalized')
+    .in('normalized', short.map(normalizeTitle));
+  if (error || !data) return [];
+  const taken = new Set(
+    (data as { series_id: string; normalized: string }[])
+      .filter((r) => r.series_id !== seriesId)
+      .map((r) => r.normalized),
+  );
+  return short.filter((n) => !taken.has(normalizeTitle(n))).slice(0, 2);
+}
+
 /** The series' books as saved before this sync, and the lines that ended. */
 async function savedBooks(db: Db, seriesId: string): Promise<{ saved: SavedBook[]; lineEnds: string[] }> {
   const [books, own] = await Promise.all([
@@ -1273,7 +1348,9 @@ export async function syncEnglishVolumes(
       authors: options.authors ?? al?.authors,
       publishers: options.publishers ?? mu?.englishPublishers,
       oneVolume: options.oneVolume ?? (al?.volumes === 1 || al?.format === 'ONE_SHOT' || mu?.englishVolumes === 1),
-      multiVolume: options.multiVolume ?? ((al?.volumes ?? 0) > 1 || (mu?.englishVolumes ?? 0) > 1),
+      // The English edition's count wins: I Want to Eat Your Pancreas is two books in Japan, one here.
+      multiVolume: options.multiVolume ?? (mu?.englishVolumes ?? al?.volumes ?? 0) > 1,
+      shortNames: options.shortNames ?? (await unsharedShortNames(db, series.id, mainTitles, otherNames)),
       startYear: options.startYear ?? al?.startYear,
       finishedCount:
         options.finishedCount ??

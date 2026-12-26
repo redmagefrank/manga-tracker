@@ -16,6 +16,15 @@ version line (☰ menu) shows once that change has reached your phone.
 - The Own all warning is smaller. When another section holds some of the same volumes, it is now one
   plain line ("Some are also in Deluxe.") above the buttons, with no red box.
 
+## December 26, 2026
+
+- More books are found for new series: ones Open Library lists without the leading "The" (The Great
+  Jahy Will Not Be Defeated!) or without the English subtitle (Higehiro), and a series in one
+  English book that was several in Japan (I Want to Eat Your Pancreas).
+- New series the other sources have no books for are also looked up at Google Books, one search each.
+- The weekly refresh of the search list runs again. AniList only gives out its 5,000 most popular
+  titles, and the refresh had been asking for more, and failing, since mid-December.
+
 ## December 25, 2026
 
 - New for admins: More > Catalog totals. It counts, live, the series, books and saved covers in the

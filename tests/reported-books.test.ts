@@ -966,3 +966,99 @@ test('reported: digital-only books are never listed or warned about (Dec 2026)',
   );
   assert.deepEqual(healthProblems({ volumes: volumes2, today: '2026-12-21', lineEnds: ['omnibus:9'] }), []);
 });
+
+// New series arrived with no books because Open Library files them under a slightly different name.
+test('books listed without the leading "The" or the English subtitle are found (Dec 2026)', async () => {
+  const { findEnglishVolumes } = await import('../supabase/functions/_shared/volume-lookup.ts');
+  const { shortNames } = await import('../supabase/functions/_shared/volume-parse.ts');
+  const realFetch = globalThis.fetch;
+  const doc = (title: string, isbn: string, publisher: string) => ({ title, isbn: [isbn], language: ['eng'], publisher: [publisher] });
+  let answers: Record<string, Record<string, unknown>[]> = {};
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'openlibrary.org') return Response.json({ docs: answers[url.searchParams.get('q') ?? ''] ?? [] });
+    return Response.json({});
+  }) as typeof fetch;
+  const find = async (name: string, options: Record<string, unknown> = {}) =>
+    (
+      await findEnglishVolumes({ title_english: name, title_display: name, title_romaji: null } as never, [], {
+        google: false,
+        printCheck: false,
+        multiVolume: true,
+        ...options,
+      })
+    ).volumes
+      .filter((v) => v.isbn)
+      .map((v) => [v.number, v.isbn]);
+  try {
+    answers = { 'Great Jahy Will Not Be Defeated!': [doc('Great Jahy Will Not Be Defeated! 03', '9781646090785', 'Square Enix')] };
+    assert.deepEqual(await find('The Great Jahy Will Not Be Defeated!'), [[3, '9781646090785']]);
+    // Another publisher's book with the shorter name isn't taken.
+    answers = { Shadowman: [doc('Shadowman, Volume 1', '9781682152393', 'Valiant Entertainment')] };
+    assert.deepEqual(await find('The Shadowman', { publishers: ['JManga'] }), []);
+
+    const higehiro = 'Higehiro: After Being Rejected, I Shaved and Took In a High School Runaway';
+    answers = {
+      Higehiro: [
+        doc('Higehiro Volume 1', '9781642731446', 'One Peace Books'),
+        doc('Higehiro Volume 2', '9781642731453', 'Some Novel House'),
+      ],
+    };
+    // Only from a publisher that fits, and only when the sync found the short name free.
+    assert.deepEqual(await find(higehiro, { shortNames: ['Higehiro'], publishers: ['One Peace Books'] }), [[1, '9781642731446']]);
+    assert.deepEqual(await find(higehiro), []);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.deepEqual(shortNames(['Higehiro: After Being Rejected', 'Hige o Soru (Manga)']), ['Higehiro']);
+  // The other name has the subtitle too: the part before it is the series it comes from.
+  assert.deepEqual(shortNames(['Solo Leveling: Ragnarok', 'Na Honjaman Level Up: Ragnarok']), []);
+});
+
+test('Google Books is asked once, only when no other source has a book, and its limit is no outage (Dec 2026)', async () => {
+  const { findEnglishVolumes } = await import('../supabase/functions/_shared/volume-lookup.ts');
+  const realFetch = globalThis.fetch;
+  let asked = 0;
+  let library: Record<string, unknown>[] = [];
+  let limit = false;
+  const book = (title: string, isbn: string, publisher: string) => ({
+    volumeInfo: { title, publisher, language: 'en', industryIdentifiers: [{ type: 'ISBN_13', identifier: isbn }] },
+  });
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'openlibrary.org') return Response.json({ docs: library });
+    if (url.hostname === 'www.googleapis.com') {
+      asked++;
+      if (limit) return Response.json({ error: { message: 'Quota exceeded' } }, { status: 429 });
+      return Response.json({
+        totalItems: 2,
+        items: [
+          book('A Kiss with a Cat 1', '9781632360001', 'Kodansha USA'),
+          book('A Kiss with a Cat 2', '9781632360002', 'Some Novel House'),
+        ],
+      });
+    }
+    return Response.json({});
+  }) as typeof fetch;
+  const name = 'A Kiss with a Cat';
+  const find = () =>
+    findEnglishVolumes({ title_english: name, title_display: name, title_romaji: null } as never, [], {
+      google: false,
+      googleIfEmpty: 'key',
+      printCheck: false,
+      multiVolume: true,
+    });
+  try {
+    assert.deepEqual((await find()).volumes.map((v) => [v.number, v.isbn]), [[1, '9781632360001']]);
+    assert.equal(asked, 1);
+    library = [{ title: 'A Kiss with a Cat 1', isbn: ['9781632360001'], language: ['eng'], publisher: ['Kodansha USA'] }];
+    assert.equal((await find()).volumes.length, 1);
+    assert.equal(asked, 1);
+    library = [];
+    limit = true;
+    const out = await find();
+    assert.deepEqual([out.volumes.length, out.problems], [0, []]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
