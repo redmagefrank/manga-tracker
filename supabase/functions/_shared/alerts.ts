@@ -1,6 +1,8 @@
 // New-volume alerts: which volumes are news for whom, and the digest email.
 // Pure functions, shared by the server job and the unit tests.
 
+import { latestDate, releaseDateText, releaseStates, yearOnly, type ReleaseState } from './release.ts';
+
 export type AlertKind = 'announced' | 'released';
 
 export type AlertVolume = {
@@ -8,8 +10,9 @@ export type AlertVolume = {
   series_id: string;
   number: number;
   edition: string;
-  release_date: string | null; // null = released, date unknown
+  release_date: string | null; // null = no source gives one (see release.ts)
   date_approximate?: boolean;
+  source?: string | null;
   covers_from?: number | null;
   covers_to?: number | null;
 };
@@ -34,12 +37,56 @@ function daysBefore(iso: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** Whether each volume is out, by id. */
+function volumeStates(volumes: AlertVolume[], today: string): Map<string, ReleaseState> {
+  const bySeries = new Map<string, AlertVolume[]>();
+  for (const v of volumes) bySeries.set(v.series_id, [...(bySeries.get(v.series_id) ?? []), v]);
+  const out = new Map<string, ReleaseState>();
+  for (const vols of bySeries.values()) {
+    const states = releaseStates(
+      vols.map((v) => ({
+        number: v.number,
+        edition: v.edition,
+        date: v.release_date,
+        approximate: Boolean(v.date_approximate),
+        source: v.source,
+      })),
+      today,
+    );
+    vols.forEach((v, i) => out.set(v.id, states[i]));
+  }
+  return out;
+}
+
+/** Came out on or after `since`, as far as its date says; a bare year is too rough to be news. */
+function releasedSince(v: AlertVolume, since: string): boolean {
+  if (!v.release_date) return false;
+  const approximate = Boolean(v.date_approximate);
+  return !yearOnly(v.release_date, approximate) && latestDate(v.release_date, approximate) >= since;
+}
+
+export type SeenAlert = { user_id: string; volume_id: string; kind: string; notify: boolean };
+
+/**
+ * Quiet "released" records of volumes that aren't out after all (they had no date when they were
+ * recorded). Left in place, they would swallow the alert on the day the volume does come out.
+ */
+export function mistakenReleases(seen: SeenAlert[], volumes: AlertVolume[], today: string): SeenAlert[] {
+  const states = volumeStates(volumes, today);
+  return seen.filter((a) => {
+    const state = states.get(a.volume_id);
+    return a.kind === 'released' && !a.notify && state !== undefined && state !== 'released';
+  });
+}
+
 /**
  * Works out the alerts to record. `known` holds "user|volume|kind" for alerts already recorded.
  * - The first time a series is checked for a person, everything already listed is recorded as
  *   known without notifying, so adding a series never floods the inbox.
  * - After that, a newly listed upcoming volume is "announced", and a volume reaching its
  *   release date (or newly listed with a recent date) is "released".
+ * - A volume that may or may not be out, or is coming without a date, isn't recorded at all, so
+ *   it's still news once its date is known.
  */
 export function alertEvents(
   follows: AlertFollow[],
@@ -55,16 +102,19 @@ export function alertEvents(
     bySeries.set(v.series_id, list);
   }
   const recent = daysBefore(today, RECENT_RELEASE_DAYS);
+  const states = volumeStates(volumes, today);
   const out: AlertEvent[] = [];
   for (const f of follows) {
     if (!f.alerts_enabled) continue;
     const baseline = !f.alerts_baselined_at;
     for (const v of bySeries.get(f.series_id) ?? []) {
-      const released = !v.release_date || v.release_date <= today;
+      const state = states.get(v.id);
+      if (state === 'unknown' || (state === 'upcoming' && !v.release_date)) continue;
+      const released = state === 'released';
       const kind: AlertKind = released ? 'released' : 'announced';
       if (known.has(`${f.user_id}|${v.id}|${kind}`)) continue;
       let notify = !baseline;
-      if (released && (!v.release_date || v.release_date < recent)) notify = false;
+      if (released && !releasedSince(v, recent)) notify = false;
       out.push({ user_id: f.user_id, volume_id: v.id, kind, notify });
     }
   }
@@ -88,7 +138,6 @@ export type DigestItem = {
   omnibusIsShelf?: boolean;
 };
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const EDITION_NAME: Record<string, string> = {
   omnibus: 'Omnibus',
   deluxe: 'Deluxe edition',
@@ -96,11 +145,6 @@ const EDITION_NAME: Record<string, string> = {
   perfect: 'Perfect edition',
   complete: 'Complete edition',
 };
-
-function dateText(iso: string, approximate = false): string {
-  const [y, m, d] = iso.split('-').map(Number);
-  return approximate ? `${MONTHS[m - 1]} ${y}` : `${MONTHS[m - 1]} ${d}, ${y}`;
-}
 
 export function itemLabel(i: DigestItem): string {
   if (i.edition === 'omnibus' && i.omnibusIsShelf) return `${i.seriesTitle}, Vol. ${i.number}`;
@@ -124,9 +168,9 @@ export function digestEmail(items: DigestItem[]): { subject: string; text: strin
   const announced = items.filter((i) => i.kind === 'announced').sort(sort);
   const note = (i: DigestItem) => (i.owned ? ' (already on your shelf)' : i.preordered ? ' (you preordered it)' : '');
   const outLine = (i: DigestItem) =>
-    `${itemLabel(i)}${i.releaseDate ? `, out ${dateText(i.releaseDate, i.dateApproximate)}` : ''}${note(i)}`;
+    `${itemLabel(i)}${i.releaseDate ? `, out ${releaseDateText(i.releaseDate, i.dateApproximate)}` : ''}${note(i)}`;
   const annLine = (i: DigestItem) =>
-    `${itemLabel(i)}, coming ${i.releaseDate ? dateText(i.releaseDate, i.dateApproximate) : 'soon'}${note(i)}`;
+    `${itemLabel(i)}, coming ${i.releaseDate ? releaseDateText(i.releaseDate, i.dateApproximate) : 'soon'}${note(i)}`;
 
   const parts: string[] = [];
   if (out.length) parts.push(`${out.length} out now`);

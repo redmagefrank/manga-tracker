@@ -34,11 +34,14 @@ import { AwsClient } from 'npm:aws4fetch@1.0.20';
 import {
   alertEvents,
   digestEmail,
+  mistakenReleases,
   pushMessage,
   type AlertFollow,
   type AlertVolume,
   type DigestItem,
+  type SeenAlert,
 } from '../_shared/alerts.ts';
+import { releaseStates } from '../_shared/release.ts';
 import {
   amazonPreviewUrl,
   coverCandidates,
@@ -179,29 +182,42 @@ async function refresh(db: Client, batch: number, dry: boolean, summary: Summary
   const vols = await everyRow<AlertVolume>((from, to) =>
     db
       .from('volumes')
-      .select('id, series_id, number, edition, release_date')
+      .select('id, series_id, number, edition, release_date, date_approximate, source')
       .in('series_id', ids)
       .order('id')
       .range(from, to),
   );
   const users = [...new Set(rows.map((r) => r.user_id))];
-  const seen = await everyRow<{ user_id: string; volume_id: string; kind: string }>((from, to) =>
+  const seen = await everyRow<SeenAlert>((from, to) =>
     db
       .from('volume_alerts')
-      .select('user_id, volume_id, kind')
+      .select('user_id, volume_id, kind, notify')
       .in('user_id', users)
       .order('user_id')
       .order('volume_id')
       .order('kind')
       .range(from, to),
   );
-  const known = new Set(
-    seen.map((a: { user_id: string; volume_id: string; kind: string }) => `${a.user_id}|${a.volume_id}|${a.kind}`),
-  );
+  const mistaken = mistakenReleases(seen, vols, today());
+  if (mistaken.length) summary.notOutAfterAll = mistaken.length;
+  const known = new Set(seen.map((a) => `${a.user_id}|${a.volume_id}|${a.kind}`));
   const events = alertEvents(rows, vols, known, today());
   summary.newAlerts = events.filter((e) => e.notify).length;
   summary.recordedQuietly = events.filter((e) => !e.notify).length;
   if (dry) return;
+  for (const userId of new Set(mistaken.map((a) => a.user_id))) {
+    const theirs = mistaken.filter((a) => a.user_id === userId).map((a) => a.volume_id);
+    for (let i = 0; i < theirs.length; i += 100) {
+      const { error: dErr } = await db
+        .from('volume_alerts')
+        .delete()
+        .eq('user_id', userId)
+        .eq('kind', 'released')
+        .eq('notify', false)
+        .in('volume_id', theirs.slice(i, i + 100));
+      if (dErr) throw new Error(dErr.message);
+    }
+  }
   for (let i = 0; i < events.length; i += 500) {
     const { error: iErr } = await db
       .from('volume_alerts')
@@ -566,29 +582,31 @@ async function test(db: Client, email: string, summary: Summary) {
       if (digest.length >= 3) break;
       // The newest English single, or the newest 2-in-1 etc. for a series published only that way.
       const shelf = (await seriesWithSingles(db, [r.series_id])).size ? 'standard' : 'omnibus';
-      const cols = 'number, edition, release_date, date_approximate, covers_from, covers_to';
-      // The next volume coming out, if one is announced; otherwise the newest one.
-      const { data: next } = await db
+      const { data: line } = await db
         .from('volumes')
-        .select(cols)
+        .select('number, edition, release_date, date_approximate, source, covers_from, covers_to')
         .eq('series_id', r.series_id)
         .eq('edition', shelf)
-        .gt('release_date', today())
-        .order('release_date', { ascending: true })
-        .limit(1);
-      const { data: newest } = next?.length
-        ? { data: next }
-        : await db
-            .from('volumes')
-            .select(cols)
-            .eq('series_id', r.series_id)
-            .eq('edition', shelf)
-            .order('number', { ascending: false })
-            .limit(1);
-      const v = newest?.[0];
+        .order('number', { ascending: false });
+      const books = line ?? [];
+      const states = releaseStates(
+        books.map((b) => ({
+          number: b.number,
+          edition: b.edition,
+          date: b.release_date,
+          approximate: b.date_approximate,
+          source: b.source,
+        })),
+        today(),
+      );
+      // The next volume coming out, if one is announced; otherwise the newest one that is out.
+      const next = books
+        .filter((b, i) => states[i] === 'upcoming' && b.release_date)
+        .sort((a, b) => a.release_date.localeCompare(b.release_date))[0];
+      const v = next ?? books.find((_, i) => states[i] === 'released');
       if (!v) continue;
       digest.push({
-        kind: v.release_date && v.release_date > today() ? 'announced' : 'released',
+        kind: next ? 'announced' : 'released',
         seriesTitle: r.series.title_display,
         seriesId: r.series_id,
         number: v.number,

@@ -2,12 +2,21 @@
 // Pure functions (importing only other pure files) so they can be unit tested with plain Node.
 
 import { exactContents, lineMismatch } from './exact-contents.ts';
+import {
+  latestDate,
+  releaseDateText,
+  releaseStates,
+  yearOnly,
+  type ReleaseState,
+} from '../../supabase/functions/_shared/release.ts';
 
 export type VolumeInput = {
   number: number;
   edition?: string;
-  /** ISO date (YYYY-MM-DD). Null or undefined means released, date unknown. */
+  /** ISO date (YYYY-MM-DD). Null or undefined: no source gives one (see release.ts). */
   releaseDate?: string | null;
+  /** Only the month or the year of releaseDate is known. */
+  dateApproximate?: boolean;
   owned: boolean;
   read: boolean;
   wishlist?: boolean;
@@ -23,10 +32,11 @@ export type VolumeInput = {
  * missing-gap: released, not owned, and below the highest owned volume (a hole in the shelf).
  * missing:     released, not owned, after the highest owned volume.
  * upcoming:    not released yet.
+ * unknown:     no date, or only a month or year that isn't over, and nothing says it is out.
  * owned:       owned (read or not; read is shown separately), or collected in an owned omnibus.
  * optional:    an omnibus you don't own, when the series is tracked by single volumes.
  */
-export type VolumeState = 'owned' | 'missing-gap' | 'missing' | 'upcoming' | 'optional';
+export type VolumeState = 'owned' | 'missing-gap' | 'missing' | 'upcoming' | 'unknown' | 'optional';
 
 export type VolumeView = VolumeInput & {
   state: VolumeState;
@@ -72,14 +82,21 @@ export type SeriesTotals = {
   /** The volume after the highest one read (or the first), when it is out and not read yet. */
   nextToRead: number | null;
   latestReleased: number | null;
-  nextVolume: { number: number; releaseDate: string | null } | null;
+  nextVolume: {
+    number: number;
+    releaseDate: string | null;
+    /** The date in words: "Mar 3, 2027", "Mar 2027" or "2027". */
+    dateText: string | null;
+    /** The day to sort and filter by; null when no month is known. */
+    dueDate: string | null;
+  } | null;
   /** "vol." or "omnibus": what the numbers in the totals count. */
   unitLabel: 'vol.' | 'omnibus';
   /**
    * The newest volume out in the last NEW_RELEASE_DAYS days that isn't owned yet: shown as a
    * "New" badge on the series until it's bought or the days pass.
    */
-  newRelease: { number: number; releaseDate: string } | null;
+  newRelease: { number: number; releaseDate: string; dateApproximate?: boolean } | null;
 };
 
 /** How long a newly released volume is flagged as new. */
@@ -90,8 +107,19 @@ export function daysBefore(today: string, days: number): string {
   return new Date(Date.parse(`${today}T00:00:00Z`) - days * 86400e3).toISOString().slice(0, 10);
 }
 
-export function isReleased(releaseDate: string | null | undefined, today: string): boolean {
-  return !releaseDate || releaseDate <= today;
+/** Whether each book is out, judged from its date and the books around it (see release.ts). */
+export function volumeReleases(volumes: VolumeInput[], today: string): ReleaseState[] {
+  return releaseStates(
+    volumes.map((v) => ({
+      number: v.number,
+      edition: v.edition ?? 'standard',
+      date: v.releaseDate ?? null,
+      approximate: Boolean(v.dateApproximate),
+      source: v.source,
+      held: v.owned || v.read,
+    })),
+    today,
+  );
 }
 
 export function todayIso(now: Date = new Date()): string {
@@ -279,17 +307,20 @@ export function classifyVolumes(volumes: VolumeInput[], today: string): VolumeVi
   const highestOwned = volumes
     .filter(isUnit)
     .reduce((max, v) => (ownedUnit(v) && v.number > max ? v.number : max), -Infinity);
+  const releases = volumeReleases(volumes, today);
+  const releaseOf = new Map(volumes.map((v, i) => [v, releases[i]]));
   return [...volumes]
     .sort((a, b) => (a.edition ?? '').localeCompare(b.edition ?? '') || a.number - b.number)
     .map((v) => {
-      const released = isReleased(v.releaseDate, today);
+      const release = releaseOf.get(v)!;
+      const released = release === 'released';
       const unit = isUnit(v);
       const via = isStandard(v) ? covered.get(v.number) : undefined;
       const viaOmnibus = !v.owned && Boolean(via);
       const readViaOmnibus = !v.read && Boolean(via?.read);
       let state: VolumeState;
       if (v.owned || viaOmnibus) state = 'owned';
-      else if (!released) state = 'upcoming';
+      else if (release !== 'released') state = release;
       else if (!unit) state = 'optional';
       else if (v.number < highestOwned) state = 'missing-gap';
       else state = 'missing';
@@ -323,14 +354,28 @@ export function readingLine(t: SeriesTotals): string | null {
 /** Read itself, inside an owned omnibus that's marked read, or (an edition) read as its volumes. */
 const isRead = (v: VolumeView) => v.read || v.readViaOmnibus || v.readViaVolumes;
 
+function nextDate({ releaseDate, dateApproximate = false }: VolumeInput) {
+  if (!releaseDate) return { releaseDate: null, dateText: null, dueDate: null };
+  return {
+    releaseDate,
+    dateText: releaseDateText(releaseDate, dateApproximate),
+    dueDate: yearOnly(releaseDate, dateApproximate) ? null : latestDate(releaseDate, dateApproximate),
+  };
+}
+
 export function seriesTotals(volumes: VolumeInput[], today: string): SeriesTotals {
   const views = classifyVolumes(volumes, today).filter((v) => v.unit);
   const released = views.filter((v) => v.released);
   const upcoming = views.filter((v) => !v.released);
-  const next = upcoming[0];
+  // A dated one says more than one whose date isn't known.
+  const next = upcoming.find((v) => v.state === 'upcoming' && v.releaseDate) ?? upcoming[0];
   const omnibusUnits = views.length > 0 && isCollected(views[0].edition);
   const newSince = daysBefore(today, NEW_RELEASE_DAYS);
-  const fresh = released.filter((v) => v.releaseDate && v.releaseDate > newSince && v.state !== 'owned').pop();
+  const isNew = (v: VolumeView) =>
+    v.releaseDate &&
+    !yearOnly(v.releaseDate, Boolean(v.dateApproximate)) &&
+    latestDate(v.releaseDate, Boolean(v.dateApproximate)) > newSince;
+  const fresh = released.filter((v) => isNew(v) && v.state !== 'owned').pop();
   return {
     releasedCount: released.length,
     ownedCount: released.filter((v) => v.state === 'owned').length,
@@ -342,25 +387,23 @@ export function seriesTotals(volumes: VolumeInput[], today: string): SeriesTotal
     allRead: released.length > 0 && released.every(isRead),
     nextToRead: nextToRead(released.map((v) => ({ number: v.number, read: isRead(v) }))),
     latestReleased: released.length ? released[released.length - 1].number : null,
-    nextVolume: next ? { number: next.number, releaseDate: next.releaseDate ?? null } : null,
+    nextVolume: next ? { number: next.number, ...nextDate(next) } : null,
     // A main omnibus line that is the shelf unit is numbered like volumes ("Vol. 2").
     unitLabel: omnibusUnits && views[0].edition !== 'omnibus' ? 'omnibus' : 'vol.',
-    newRelease: fresh?.releaseDate ? { number: fresh.number, releaseDate: fresh.releaseDate } : null,
+    newRelease: fresh?.releaseDate
+      ? {
+          number: fresh.number,
+          releaseDate: fresh.releaseDate,
+          ...(fresh.dateApproximate ? { dateApproximate: true } : {}),
+        }
+      : null,
   };
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const formatDate = (iso: string): string => releaseDateText(iso);
 
-export function formatDate(iso: string): string {
-  const [y, m, d] = iso.split('-').map(Number);
-  return `${MONTHS[m - 1]} ${d}, ${y}`;
-}
-
-/** "Mar 3, 2027", or "Mar 2027" when only the month is known. */
-export function shortDate(iso: string, approximate = false): string {
-  const [y, m] = iso.split('-').map(Number);
-  return approximate ? `${MONTHS[m - 1]} ${y}` : formatDate(iso);
-}
+/** "Mar 3, 2027", "Mar 2027" when only the month is known, "2027" when only the year is. */
+export const shortDate = releaseDateText;
 
 /** "Owned 12 of 15 · 3 missing · latest vol. 15 (next: vol. 16, Mar 3, 2027)" */
 /** With `complete` (a finished series the user owns in full), only the owned count is shown. */
@@ -372,7 +415,7 @@ export function totalsLine(t: SeriesTotals, complete = false): string {
   if (t.latestReleased !== null) parts.push(`latest ${t.unitLabel} ${t.latestReleased}`);
   let line = parts.join(' · ');
   if (t.nextVolume) {
-    const when = t.nextVolume.releaseDate ? `, ${formatDate(t.nextVolume.releaseDate)}` : '';
+    const when = t.nextVolume.dateText ? `, ${t.nextVolume.dateText}` : '';
     line += ` (next: ${t.unitLabel} ${t.nextVolume.number}${when})`;
   }
   return line;
@@ -473,7 +516,7 @@ export type SectionOverlap = {
 /**
  * What "Own all" would do in one section of a series: the released books in it you don't own
  * yet, and the other sections holding some of the same volumes (only books whose volume lists
- * are exact count; see exact-contents). Upcoming books aren't included: they toggle Preordered.
+ * are exact count; see exact-contents). Books that aren't out, or may not be, aren't included.
  */
 export function ownAllPlan<V extends VolumeInput>(
   volumes: V[],
@@ -481,7 +524,9 @@ export function ownAllPlan<V extends VolumeInput>(
   today: string,
 ): { toOwn: V[]; overlaps: SectionOverlap[] } {
   const inSection = volumes.filter((v) => sectionOf(v) === section);
-  const toOwn = inSection.filter((v) => !v.owned && isReleased(v.releaseDate, today));
+  const releases = volumeReleases(volumes, today);
+  const out = new Set(volumes.filter((_, i) => releases[i] === 'released'));
+  const toOwn = inSection.filter((v) => !v.owned && out.has(v));
   const rows = volumes.map((v) => ({
     v,
     number: v.number,

@@ -330,7 +330,7 @@ export default function Stats() {
                         <T size={14}>
                           {r.title} vol. {r.number}
                           <T size={14} secondary>
-                            {` · ${shortDate(r.date)}${r.preordered ? ' · pre-ordered' : ''}`}
+                            {` · ${shortDate(r.date, r.approximate)}${r.preordered ? ' · pre-ordered' : ''}`}
                           </T>
                         </T>
                       </Pressable>

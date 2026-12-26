@@ -6,7 +6,7 @@ import { SeriesCover } from '@/components/series-cover';
 import { T } from '@/components/ui';
 import { Colors, scale } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { formatDate, readingLine, shelfBadge, seriesTotals, todayIso, totalsLine } from '@/lib/collection';
+import { formatDate, readingLine, shelfBadge, seriesTotals, shortDate, todayIso, totalsLine } from '@/lib/collection';
 import { seriesCoverSources } from '@/lib/covers';
 import { userVolume, type LibraryEntry } from '@/lib/data';
 
@@ -15,6 +15,7 @@ export function toVolumeInputs(entry: Pick<LibraryEntry, 'volumes'>) {
     number: v.number,
     edition: v.edition,
     releaseDate: v.release_date,
+    dateApproximate: v.date_approximate,
     coversFrom: v.covers_from,
     coversTo: v.covers_to,
     source: v.source,
@@ -64,7 +65,7 @@ export const SeriesCard = memo(function SeriesCard({
             />
             {totals.newRelease ? (
               <View
-                accessibilityLabel={`New: ${totals.unitLabel} ${totals.newRelease.number} out ${formatDate(totals.newRelease.releaseDate)}`}
+                accessibilityLabel={`New: ${totals.unitLabel} ${totals.newRelease.number} out ${shortDate(totals.newRelease.releaseDate, totals.newRelease.dateApproximate)}`}
                 style={[styles.newBadge, { backgroundColor: theme.gold }]}
               >
                 <T size={11} weight="700" color="#17171F">
@@ -126,15 +127,18 @@ export const SeriesCard = memo(function SeriesCard({
           </T>
           {totals.newRelease && !showNext ? (
             <T size={12} weight="600" color={theme.gold} numberOfLines={1}>
-              New: {totals.unitLabel} {totals.newRelease.number} · out {shortDay(totals.newRelease.releaseDate)}
+              New: {totals.unitLabel} {totals.newRelease.number} · out{' '}
+              {totals.newRelease.dateApproximate
+                ? shortDate(totals.newRelease.releaseDate, true)
+                : shortDay(totals.newRelease.releaseDate)}
             </T>
           ) : null}
           <T size={12} secondary numberOfLines={2}>
             {showNext
               ? totals.newRelease
-                ? `New: ${totals.unitLabel} ${totals.newRelease.number} · out ${formatDate(totals.newRelease.releaseDate)}`
+                ? `New: ${totals.unitLabel} ${totals.newRelease.number} · out ${shortDate(totals.newRelease.releaseDate, totals.newRelease.dateApproximate)}`
                 : totals.nextVolume
-                  ? `Next: ${totals.unitLabel} ${totals.nextVolume.number}${totals.nextVolume.releaseDate ? ` · ${formatDate(totals.nextVolume.releaseDate)}` : ''}`
+                  ? `Next: ${totals.unitLabel} ${totals.nextVolume.number}${totals.nextVolume.dateText ? ` · ${totals.nextVolume.dateText}` : ''}`
                   : 'No upcoming volume known'
               : totalsLine(totals, shelf === 'complete')}
           </T>
