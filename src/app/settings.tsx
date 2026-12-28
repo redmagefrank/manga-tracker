@@ -26,12 +26,26 @@ export default function AccountSettings() {
   const [newPassword, setNewPassword] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
+  const [wishlistError, setWishlistError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const push = pushStatus();
 
   useEffect(() => {
     void supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? null));
   }, []);
+
+  const switchWishlistAlerts = async (on: boolean) => {
+    setWishlistError(null);
+    const failed = "That couldn't be saved, so your wishlist alerts haven't changed. Try again.";
+    if (!(await update({ wishlist_alerts: on }))) return setWishlistError(failed);
+    try {
+      await setWishlistAlerts(on);
+    } catch {
+      // The series themselves weren't switched: put the setting back to match them.
+      await update({ wishlist_alerts: !on });
+      setWishlistError(failed);
+    }
+  };
 
   const run = async (key: string, work: () => Promise<string | null>) => {
     setBusy(key);
@@ -156,23 +170,18 @@ export default function AccountSettings() {
           <Chip
             label="Alert me too"
             selected={settings?.wishlist_alerts !== false}
-            onPress={() => {
-              void update({ wishlist_alerts: true });
-              void setWishlistAlerts(true);
-            }}
+            onPress={() => void switchWishlistAlerts(true)}
           />
           <Chip
             label="Collection only"
             selected={settings?.wishlist_alerts === false}
-            onPress={() => {
-              void update({ wishlist_alerts: false });
-              void setWishlistAlerts(false);
-            }}
+            onPress={() => void switchWishlistAlerts(false)}
           />
         </View>
         <T size={13} secondary>
-          Alerts can also be turned off for one series on its page.
+          Alerts can also be switched for one series on its page. This setting leaves those alone.
         </T>
+        <ErrorText error={wishlistError} />
         <Divider />
         <T size={15} weight="600">
           Phone notifications

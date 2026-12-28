@@ -1,6 +1,8 @@
 // New-volume alerts, run on a schedule (see README):
-//   mode "refresh": re-checks the English volume lists of the followed series that are due,
-//                   and records new announcements and releases as pending alerts.
+//   mode "refresh": records new announcements and releases as pending alerts, and re-checks the
+//                   English volume lists of the followed series that are due (hourly at :00).
+//   mode "health":  publication statuses, the check behind Needs attention, the search's title
+//                   index, and bug reports still to be emailed (hourly at :30).
 //   mode "send":    emails each person one digest of their pending alerts.
 //   mode "all":     both (the default; handy for a manual run).
 //   mode "covers":  copies a verified cover of each volume into Supabase Storage (also done
@@ -96,6 +98,10 @@ import { likelyEbook, LIST_RULES_UPDATED_AT, printVerdict, syncEnglishVolumes } 
 
 const env = (k: string) => Deno.env.get(k) ?? '';
 const REFRESH_AFTER_HOURS = 72; // announcements come weeks ahead, so every few days is plenty
+// The hourly run has 150 seconds. No list is read past the first, and no missing book is looked for
+// past the second.
+const LIST_START_MS = 65e3;
+const LIST_SEARCH_MS = 85e3;
 const DEFAULT_BATCH = 8; // series refreshed per run; each takes a dozen or so requests
 
 type Summary = Record<string, unknown>;
@@ -123,10 +129,13 @@ function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-async function refresh(db: Client, batch: number, dry: boolean, summary: Summary) {
-  type Row = AlertFollow & { series: Record<string, unknown> & { id: string; volumes_synced_at: string | null } };
-  // Every follow, a page at a time: past 1,000 a single query would quietly drop the rest.
-  const allRows = await everyRow<Row>((from, to) =>
+type FollowRow = AlertFollow & {
+  series: Record<string, unknown> & { id: string; volumes_synced_at: string | null };
+};
+
+/** Every follow, a page at a time: past 1,000 a single query would quietly drop the rest. */
+const followRows = (db: Client) =>
+  everyRow<FollowRow>((from, to) =>
     db
       .from('user_series')
       .select('user_id, series_id, alerts_enabled, alerts_baselined_at, series(*)')
@@ -134,13 +143,18 @@ async function refresh(db: Client, batch: number, dry: boolean, summary: Summary
       .order('series_id')
       .range(from, to),
   );
-  // Every followed series is kept up to date (ISBNs and covers too); alerts only where they're on.
-  const rows = allRows.filter((r) => r.alerts_enabled);
-  summary.followed = allRows.length;
 
+/**
+ * Re-reads the volume lists of the followed series that are due, then records what's new. No list
+ * is started late in the run: one lookup can take most of a minute, and a run cut off at the
+ * function's 150 seconds loses everything after it (8 of 24 were, on Dec 27).
+ */
+async function refresh(db: Client, batch: number, dry: boolean, summary: Summary, started: number) {
+  // What's already known comes first, so nothing later in the run can hold up an alert.
+  await recordAlerts(db, dry, summary);
+  // Every followed series is kept up to date (ISBNs and covers too); alerts only where they're on.
   // Refresh the series whose lists are oldest, a few per run.
-  const listed = new Map(allRows.map((r) => [r.series_id, r.series]));
-  const series = new Map(rows.map((r) => [r.series_id, r.series]));
+  const listed = new Map((await followRows(db)).map((r) => [r.series_id, r.series]));
   const due = [...listed.values()]
     .filter(
       (s) =>
@@ -152,7 +166,12 @@ async function refresh(db: Client, batch: number, dry: boolean, summary: Summary
     .slice(0, batch);
   const refreshed: string[] = [];
   const failed: string[] = [];
-  for (const s of due) {
+  let leftForNextRun = 0;
+  for (const [i, s] of due.entries()) {
+    if (Date.now() - started > LIST_START_MS) {
+      leftForNextRun = due.length - i;
+      break;
+    }
     const title = String(s.title_display);
     if (dry) {
       refreshed.push(title);
@@ -165,7 +184,7 @@ async function refresh(db: Client, batch: number, dry: boolean, summary: Summary
         s as never,
         (titles ?? []).map((t: { title: string }) => t.title),
         // No Google here: its daily limit is left for searches in the app.
-        { google: false, mangaUpdates: true },
+        { google: false, mangaUpdates: true, searchUntil: started + LIST_SEARCH_MS },
       );
       refreshed.push(title);
       // The same lookup the health check makes: save what still looks wrong now, so Needs
@@ -178,10 +197,20 @@ async function refresh(db: Client, batch: number, dry: boolean, summary: Summary
     }
   }
   summary.refreshed = refreshed;
+  if (leftForNextRun) summary.leftForNextRun = leftForNextRun;
   if (failed.length) summary.failed = failed;
 
-  // Record what's new for each person.
-  const ids = [...series.keys()];
+  // And again with the lists just read.
+  if (refreshed.length && !dry) await recordAlerts(db, dry, summary);
+}
+
+/** Records what's new for each person, as pending alerts ("send" delivers them). */
+async function recordAlerts(db: Client, dry: boolean, summary: Summary) {
+  const allRows = await followRows(db);
+  summary.followed = allRows.length;
+  // A series whose list was never read yet waits: its first books would all look newly announced.
+  const rows = allRows.filter((r) => r.alerts_enabled && (r.alerts_baselined_at || r.series.volumes_synced_at));
+  const ids = [...new Set(rows.map((r) => r.series_id))];
   if (!ids.length) return;
   const vols = await everyRow<AlertVolume>((from, to) =>
     db
@@ -206,8 +235,10 @@ async function refresh(db: Client, batch: number, dry: boolean, summary: Summary
   if (mistaken.length) summary.notOutAfterAll = mistaken.length;
   const known = new Set(seen.map((a) => `${a.user_id}|${a.volume_id}|${a.kind}`));
   const events = alertEvents(rows, vols, known, today());
-  summary.newAlerts = events.filter((e) => e.notify).length;
-  summary.recordedQuietly = events.filter((e) => !e.notify).length;
+  // Added up over the run, which records twice (see refresh).
+  const count = (key: string, n: number) => (summary[key] = ((summary[key] as number | undefined) ?? 0) + n);
+  count('newAlerts', events.filter((e) => e.notify).length);
+  count('recordedQuietly', events.filter((e) => !e.notify).length);
   if (dry) return;
   for (const userId of new Set(mistaken.map((a) => a.user_id))) {
     const theirs = mistaken.filter((a) => a.user_id === userId).map((a) => a.volume_id);
@@ -803,6 +834,8 @@ async function retryLater(db: Client, seriesId: string, hours = SWEEP_RETRY_HOUR
 }
 
 const HEALTH_BATCH = 4; // series looked over per hourly run (a retry is a full lookup)
+const HEALTH_START_MS = 75e3; // its own run (at :30) has 150 seconds: no lookup is started past this
+const HEALTH_SEARCH_MS = 95e3; // and no missing book looked for past this
 // Series whose problems are worked out again from saved books per run (no lookups: cheap).
 const HEALTH_CATCH_UP = 40;
 // Hard cases: a series the sweep already missed once (Open Library, Wikipedia and MangaUpdates
@@ -819,7 +852,7 @@ const HEALTH_GOOGLE_EVERY_HOURS = 4;
  * list, with how complete the series is. Missing covers are retried by the cover search
  * every few days on their own.
  */
-async function health(db: Client, dry: boolean, summary: Summary) {
+async function health(db: Client, dry: boolean, summary: Summary, started: number) {
   const follows = await everyRow<unknown>((from, to) =>
     db.from('user_series').select('series(*)').order('user_id').order('series_id').range(from, to),
   );
@@ -845,7 +878,11 @@ async function health(db: Client, dry: boolean, summary: Summary) {
   const picked = due.filter((s) => s !== withGoogle).slice(0, withGoogle ? HEALTH_BATCH - 1 : HEALTH_BATCH);
   if (withGoogle) picked.push(withGoogle);
   const report: Record<string, string[]> = {};
-  for (const s of picked) {
+  for (const s of [...picked]) {
+    if (Date.now() - started > HEALTH_START_MS) {
+      picked.splice(picked.indexOf(s)); // the rest keep their turn for the next run
+      break;
+    }
     try {
       if (dry) {
         report[s.title_display] = healthProblems({
@@ -863,8 +900,8 @@ async function health(db: Client, dry: boolean, summary: Summary) {
         s as never,
         (titles ?? []).map((t: { title: string }) => t.title),
         s === withGoogle
-          ? { google: true, googleKey, googlePages: 1, mangaUpdates: true }
-          : { google: false, mangaUpdates: true },
+          ? { google: true, googleKey, googlePages: 1, mangaUpdates: true, searchUntil: started + HEALTH_SEARCH_MS }
+          : { google: false, mangaUpdates: true, searchUntil: started + HEALTH_SEARCH_MS },
       );
       // A catalogue was down or limiting requests: try again next hour rather than report
       // problems that are really an outage.
@@ -1242,27 +1279,68 @@ async function cacheCovers(db: Client, limit: number, dry: boolean, summary: Sum
   };
 }
 
-const STATUS_BATCH = 50; // series per hourly run: one AniList request
+const STATUS_BATCH = 50; // one AniList request
+// Requests per hourly run. 300 series an hour is 7,200 a day, so all of them get their daily check;
+// at one request an hour the catalogue had outgrown it, and labels ran up to four days old.
+const STATUS_BATCHES = 6;
 const STATUS_EVERY_HOURS = 24;
+const STATUS_MS = 25e3; // and no request is started later than this into the step
+
+type StatusRow = { id: string; anilist_id: number; status: string | null; cover_url: string | null };
 
 /**
  * Re-reads the publication status (ongoing, finished, on hiatus, ...) of the series least
- * recently checked, from AniList in one request. AniList's newer status field is the one
- * that tells hiatus apart from ongoing.
+ * recently checked, from AniList, 50 to a request: the ones somebody follows first. AniList's
+ * newer status field is the one that tells hiatus apart from ongoing.
  */
 async function refreshStatuses(db: Client, dry: boolean, summary: Summary) {
-  const before = new Date(Date.now() - STATUS_EVERY_HOURS * 3600e3).toISOString();
-  const { data, error } = await db
-    .from('series')
-    .select('id, anilist_id, status, cover_url')
-    .not('anilist_id', 'is', null)
-    .or(`status_checked_at.is.null,status_checked_at.lt.${before}`)
-    .order('status_checked_at', { ascending: true, nullsFirst: true })
-    .limit(STATUS_BATCH);
-  // Before the migration that adds status_checked_at: skip quietly.
+  const started = Date.now();
+  const before = new Date(started - STATUS_EVERY_HOURS * 3600e3).toISOString();
+  const columns = 'id, anilist_id, status, cover_url, status_checked_at';
+  const due = `status_checked_at.is.null,status_checked_at.lt.${before}`;
+  const limit = STATUS_BATCH * STATUS_BATCHES;
+  const oldestFirst = { ascending: true, nullsFirst: true };
+  const [followed, all] = await Promise.all([
+    db
+      .from('series')
+      .select(`${columns}, user_series!inner(series_id)`)
+      .not('anilist_id', 'is', null)
+      .or(due)
+      .order('status_checked_at', oldestFirst)
+      .limit(limit),
+    db
+      .from('series')
+      .select(columns)
+      .not('anilist_id', 'is', null)
+      .or(due)
+      .order('status_checked_at', oldestFirst)
+      .limit(limit),
+  ]);
+  const error = followed.error ?? all.error;
   if (error) return void (summary.statuses = `skipped: ${error.message}`);
-  const rows = (data ?? []) as { id: string; anilist_id: number; status: string | null; cover_url: string | null }[];
-  if (!rows.length) return void (summary.statuses = { checked: 0 });
+  const rows = [
+    ...new Map(
+      [...(followed.data ?? []), ...(all.data ?? [])].map((r) => [r.id as string, r as unknown as StatusRow]),
+    ).values(),
+  ].slice(0, limit);
+  let checked = 0;
+  let changed = 0;
+  for (let i = 0; i < rows.length && Date.now() - started < STATUS_MS; i += STATUS_BATCH) {
+    if (i) await new Promise((r) => setTimeout(r, 800)); // stay well under AniList's rate limit
+    const batch = rows.slice(i, i + STATUS_BATCH);
+    const res = await saveStatuses(db, batch, dry);
+    if (typeof res === 'string') {
+      summary.statuses = { checked, changed, stopped: res };
+      return;
+    }
+    checked += batch.length;
+    changed += res;
+  }
+  summary.statuses = { checked, changed };
+}
+
+/** One request's worth of statuses. Returns how many changed, or why AniList gave no answer. */
+async function saveStatuses(db: Client, rows: StatusRow[], dry: boolean): Promise<number | string> {
   const res = await fetch('https://graphql.anilist.co', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -1272,7 +1350,7 @@ async function refreshStatuses(db: Client, dry: boolean, summary: Summary) {
       variables: { ids: rows.map((r) => r.anilist_id) },
     }),
   }).catch(() => null);
-  if (!res?.ok) return void (summary.statuses = `AniList unavailable (${res?.status ?? 'no answer'})`);
+  if (!res?.ok) return `AniList unavailable (${res?.status ?? 'no answer'})`;
   const json = await res.json();
   const media = (json.data?.Page?.media ?? []) as {
     id: number;
@@ -1290,10 +1368,10 @@ async function refreshStatuses(db: Client, dry: boolean, summary: Summary) {
     media.map((m) => [m.id, (m.tags ?? []).filter((t) => t.rank >= 60 && !t.isMediaSpoiler).map((t) => t.name)]),
   );
   const now = new Date().toISOString();
-  const changed: Record<string, string> = {};
-  for (const r of rows) {
+  let changed = 0;
+  const save = async (r: StatusRow) => {
     const status = statusOf.get(r.anilist_id) ?? r.status;
-    if (status !== r.status) changed[r.id] = `${r.status} → ${status}`;
+    if (status !== r.status) changed++;
     const genres = genresOf.get(r.anilist_id);
     if (!dry)
       await db
@@ -1306,8 +1384,9 @@ async function refreshStatuses(db: Client, dry: boolean, summary: Summary) {
           ...(!r.cover_url && coverOf.get(r.anilist_id) ? { cover_url: coverOf.get(r.anilist_id) } : {}),
         })
         .eq('id', r.id);
-  }
-  summary.statuses = { checked: rows.length, changed: Object.keys(changed).length };
+  };
+  for (let i = 0; i < rows.length; i += 10) await Promise.all(rows.slice(i, i + 10).map(save));
+  return changed;
 }
 
 // 50 titles a page: the 5,000 most popular manga. AniList refuses anything past its first 5,000
@@ -1377,7 +1456,14 @@ async function indexCovers(db: Client, batch: number, dry: boolean, summary: Sum
  * Fills the title index used by the search's suggestions: AniList's most popular manga,
  * a few pages per hourly run, starting a fresh pass once a week so new series join it.
  */
-async function refreshTitleIndex(db: Client, dry: boolean, summary: Summary, pages = TITLE_PAGES_PER_RUN) {
+async function refreshTitleIndex(
+  db: Client,
+  dry: boolean,
+  summary: Summary,
+  pages = TITLE_PAGES_PER_RUN,
+  /** No page is asked for after this: the rest wait for the next run. */
+  until = Infinity,
+) {
   const { data: state, error } = await db
     .from('title_index_state')
     .select('next_page, pass_started_at')
@@ -1394,7 +1480,7 @@ async function refreshTitleIndex(db: Client, dry: boolean, summary: Summary, pag
   }
   let saved = 0;
   let fetched = 0;
-  while (fetched < pages && page <= TITLE_PAGES) {
+  while (fetched < pages && page <= TITLE_PAGES && Date.now() < until) {
     const res = await fetch('https://graphql.anilist.co', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -2258,6 +2344,7 @@ Deno.serve(async (req) => {
   const batch = Number(url.searchParams.get('batch') ?? body.batch ?? DEFAULT_BATCH);
   const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
   const summary: Summary = { mode, dry_run: dry };
+  const started = Date.now();
   try {
     if (mode === 'test') await test(db, String(url.searchParams.get('email') ?? body.email ?? ''), summary);
     if (mode === 'accounts') await accounts(db, summary);
@@ -2271,11 +2358,16 @@ Deno.serve(async (req) => {
         summary,
       );
     }
-    if (mode === 'refresh' || mode === 'all') await refresh(db, batch, dry, summary);
-    if (mode === 'refresh' || mode === 'all' || mode === 'statuses') await refreshStatuses(db, dry, summary);
-    if (mode === 'refresh' || mode === 'all' || mode === 'health') await health(db, dry, summary);
-    if (mode === 'refresh' || mode === 'all') await refreshTitleIndex(db, dry, summary);
-    if ((mode === 'refresh' || mode === 'all') && !dry) summary.bugReports = await emailPendingBugReports(db);
+    // The volume lists and the health check are the slow parts. Each has a run of its own ("health"
+    // at :30), and stops in time; the quick steps have run by then.
+    if (mode === 'refresh' || mode === 'all') await refresh(db, batch, dry, summary, started);
+    if (mode === 'all' || mode === 'health') {
+      if (!dry) summary.bugReports = await emailPendingBugReports(db);
+      await refreshStatuses(db, dry, summary);
+      await health(db, dry, summary, started);
+      await refreshTitleIndex(db, dry, summary, TITLE_PAGES_PER_RUN, started + 120e3);
+    }
+    if (mode === 'statuses') await refreshStatuses(db, dry, summary);
     if (mode === 'titles')
       await refreshTitleIndex(
         db,

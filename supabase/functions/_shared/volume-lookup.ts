@@ -776,6 +776,93 @@ export function isbnSavedElsewhere(
   return Boolean(isbn) && saved.some((b) => b.isbn === isbn && (b.edition !== edition || b.number !== number));
 }
 
+/** One book of a line, as saved now or as just found. */
+type LineIsbn = { number: number; isbn: string | null; source?: string | null };
+
+/**
+ * Settles ISBNs that would end up on two books of one line. Wikipedia's lists repeat one by
+ * mistake now and then (Ao Haru Ride 4 was given volume 3's, Black Butler 28 volume 27's), and the
+ * second book then showed the first one's ISBN and cover.
+ * - `drop`: numbers whose found ISBN isn't to be used. One that already saved the same ISBN is in
+ *   `clear` too, so its own can be looked up.
+ * - `shared`: the ISBNs concerned, which no other book of the line may take afterwards.
+ * An ISBN on three books or more is a collected book's (Genshiken 1-3), so none of them keeps it.
+ * Of two, the book it belongs to is the one entered by hand, else the one whose place between its
+ * neighbours fits the number best, else the one that has it saved, else the first.
+ */
+export function settleRepeatedIsbns(
+  saved: readonly LineIsbn[],
+  found: readonly LineIsbn[],
+  fillOnly = false,
+): { drop: Set<number>; clear: Set<number>; shared: Set<string> } {
+  const drop = new Set<number>();
+  const clear = new Set<number>();
+  const shared = new Set<string>();
+  const rowOf = new Map(saved.map((r) => [r.number, r]));
+  const foundOf = new Map(found.map((v) => [v.number, v]));
+  const manual = (n: number) => rowOf.get(n)?.source === 'manual' && Boolean(rowOf.get(n)?.isbn);
+  /** The ISBN a book has once this list is saved. */
+  const after = (n: number): string | null => {
+    const row = rowOf.get(n);
+    const own = clear.has(n) ? null : (row?.isbn ?? null);
+    if (own && (fillOnly || row?.source === 'manual')) return own;
+    return (drop.has(n) ? null : foundOf.get(n)?.isbn) || own;
+  };
+  const numbers = [...new Set([...rowOf.keys(), ...foundOf.keys()])].sort((a, b) => a - b);
+  // Refusing a found ISBN can bring back a saved one that is itself repeated: looked at again.
+  for (let round = 0; round < 5; round++) {
+    const holders = new Map<string, number[]>();
+    for (const n of numbers) {
+      const isbn = after(n);
+      if (isbn) holders.set(isbn, [...(holders.get(isbn) ?? []), n]);
+    }
+    const repeated = [...holders].filter(([, ns]) => ns.length > 1);
+    if (!repeated.length) break;
+    const doubtful = new Set(repeated.flatMap(([, ns]) => ns));
+    const sure = numbers.flatMap((n) => {
+      const isbn = after(n);
+      return isbn && !doubtful.has(n) ? [{ number: n, isbn }] : [];
+    });
+    for (const [isbn, ns] of repeated) {
+      shared.add(isbn);
+      const byHand = ns.filter(manual);
+      let keep: number[] = byHand;
+      if (!byHand.length && ns.length === 2) {
+        const off = ns.map((n) => distanceFromRun(sure, n, isbn));
+        const holds = ns.filter((n) => rowOf.get(n)?.isbn === isbn);
+        if (off[0] !== off[1]) keep = [off[0] < off[1] ? ns[0] : ns[1]];
+        else keep = [holds.length === 1 ? holds[0] : ns[0]];
+      }
+      for (const n of ns) {
+        if (keep.includes(n)) continue;
+        if (foundOf.get(n)?.isbn === isbn) drop.add(n);
+        if (rowOf.get(n)?.isbn === isbn) clear.add(n);
+      }
+    }
+  }
+  return { drop, clear, shared };
+}
+
+/**
+ * How far an ISBN is from where book `number` of a run would have it, going by the nearest books
+ * on each side (publishers number a run in order, some leaving one between for the ebook).
+ * Infinity when neither neighbour is close enough to be of the same run.
+ */
+function distanceFromRun(line: readonly { number: number; isbn: string }[], number: number, isbn: string): number {
+  const at = (i: string) => Number(i.slice(0, 12));
+  const below = line.filter((b) => b.number < number).at(-1);
+  const above = line.find((b) => b.number > number);
+  if (below && above && at(above.isbn) > at(below.isbn) && at(above.isbn) - at(below.isbn) <= 40) {
+    const step = (at(above.isbn) - at(below.isbn)) / (above.number - below.number);
+    return Math.abs(at(below.isbn) + step * (number - below.number) - at(isbn));
+  }
+  const off = [below, above].flatMap((b) => {
+    if (!b || Math.abs(at(isbn) - at(b.isbn)) > 12) return [];
+    return [Math.abs(at(isbn) - at(b.isbn) - (number - b.number))];
+  });
+  return Math.min(Infinity, ...off);
+}
+
 /** Lines that ended ("omnibus:3", series.line_ends): the last book of `edition`, if it ended. */
 export function lineEnd(lineEnds: readonly string[] | null | undefined, edition: string): number | null {
   for (const e of lineEnds ?? []) {
@@ -799,7 +886,7 @@ async function saveEdition(
    */
   saved: readonly SavedBook[] = [],
   endsAt: number | null = null,
-): Promise<{ added: number; updated: number }> {
+): Promise<{ added: number; updated: number; shared?: Set<string> }> {
   if (!found.length) return { added: 0, updated: 0 };
   const columns =
     edition !== 'standard'
@@ -815,8 +902,20 @@ async function saveEdition(
   const existing = new Map((existingRes.data as unknown as ExistingRow[]).map((v) => [v.number, v]));
   // Printed books only: an ebook's ISBN (and the cover that came with it) is never saved.
   found = await printIsbnsOnly(found, new Map([...existing].map(([n, r]) => [n, r.isbn])));
+  // One ISBN is one book: never saved on two of the line.
+  const { drop, clear, shared } = settleRepeatedIsbns([...existing.values()], found, fillOnly);
+  if (drop.size) found = found.map((v) => (drop.has(v.number) ? { ...v, isbn: null, coverUrl: null } : v));
 
+  const otherLines = new Set(saved.filter((b) => b.edition !== edition && b.isbn).map((b) => b.isbn));
   let updated = 0;
+  for (const n of clear) {
+    const row = existing.get(n)!;
+    // The cover goes with the ISBN. A reader's marks stay: the volume itself is right.
+    const { error } = await db.from('volumes').update({ isbn: null, cover_url: null }).eq('id', row.id);
+    if (error) throw new Error(error.message);
+    Object.assign(row, { isbn: null, cover_url: null });
+    updated++;
+  }
   const inserts = [];
   for (const v of found) {
     const source = v.inferred ? 'inferred' : 'imported';
@@ -842,7 +941,7 @@ async function saveEdition(
     if (row.source === 'manual' || fillOnly) {
       if (!row.release_date && v.releaseDate)
         Object.assign(patch, { release_date: v.releaseDate, date_approximate: v.approximateDate });
-      if (!row.isbn && v.isbn) patch.isbn = v.isbn;
+      if (!row.isbn && v.isbn && !otherLines.has(v.isbn)) patch.isbn = v.isbn;
       // Never the cover link: on a hand-entered volume that link is treated as one a person chose,
       // and a listing's thumbnail (an Open Library upload, a guide book) must not pass for one.
     } else if (!v.inferred) {
@@ -851,8 +950,10 @@ async function saveEdition(
       if (v.releaseDate && v.releaseDate !== row.release_date)
         Object.assign(patch, { release_date: v.releaseDate, date_approximate: v.approximateDate });
       // A corrected ISBN brings its own cover.
-      if (v.isbn && v.isbn !== row.isbn) Object.assign(patch, { isbn: v.isbn, cover_url: v.coverUrl });
-      if (v.coverUrl && !row.cover_url) patch.cover_url = v.coverUrl;
+      // Not one another line of the series already has (an omnibus listed under a single's number).
+      const taken = v.isbn !== row.isbn && otherLines.has(v.isbn);
+      if (v.isbn && v.isbn !== row.isbn && !taken) Object.assign(patch, { isbn: v.isbn, cover_url: v.coverUrl });
+      if (v.coverUrl && !row.cover_url && !taken) patch.cover_url = v.coverUrl;
       if (row.source === 'inferred') patch.source = 'imported';
     }
     // The volumes a hand-entered book holds were set by a person: kept.
@@ -876,7 +977,7 @@ async function saveEdition(
       .upsert(inserts, { onConflict: 'series_id,number,edition', ignoreDuplicates: true });
     if (error) throw new Error(error.message);
   }
-  return { added: inserts.length, updated };
+  return { added: inserts.length, updated, shared };
 }
 
 /**
@@ -1131,6 +1232,8 @@ export async function fillMissingIsbns(
   /** Family names of the writer and artist, for books filed under an earlier title. */
   authors: string[] = [],
   searchUntil = Infinity,
+  /** ISBNs found on more than one volume (see settleRepeatedIsbns): never given to another. */
+  refused: ReadonlySet<string> = new Set(),
 ): Promise<number> {
   const { data, error } = await db
     .from('volumes')
@@ -1167,7 +1270,7 @@ export async function fillMissingIsbns(
   // or differently numbered range must not stop the search for the single.
   const exact = exactContents(rows);
   const covered = (n: number) => !hasSingles && rows.some((r) => exact(r) && r.covers_from! <= n && n <= r.covers_to!);
-  const used = new Set(rows.map((r) => r.isbn).filter(Boolean));
+  const used = new Set([...rows.map((r) => r.isbn).filter(Boolean), ...refused]);
   // A hit that looks like another book with the same name (see strayIsbns) is skipped.
   const stray = (hit: { number: number; isbn: string | null; releaseDate: string | null }) =>
     strayIsbns([
@@ -1524,7 +1627,18 @@ export async function syncEnglishVolumes(
     }
   const fillOnly = Boolean(wikipediaFailed);
   const { saved, lineEnds } = await savedBooks(db, series.id);
-  const a = await saveEdition(db, series.id, 'standard', volumes, fillOnly, saved, lineEnd(lineEnds, 'standard'));
+  const elsewhere = await linesHeldElsewhere(db, series.id, omnibuses);
+  const repeated = repeatedLines(saved, omnibuses);
+  // A collected book's ISBN is that book's, not also the single's with its number (Twinkle Stars'
+  // omnibus 1 was listed as volume 1 too).
+  const collected = new Set(
+    omnibuses
+      .filter((o) => o.isbn && o.coversFrom != null && o.coversTo! > o.coversFrom)
+      .filter((o) => !elsewhere.has(o.line) && !repeated.has(o.line))
+      .map((o) => o.isbn),
+  );
+  const singles = volumes.map((v) => (v.isbn && collected.has(v.isbn) ? { ...v, isbn: null, coverUrl: null } : v));
+  const a = await saveEdition(db, series.id, 'standard', singles, fillOnly, saved, lineEnd(lineEnds, 'standard'));
   // Wikipedia's list ends here: numbers past it with no book (digital-only volumes, like
   // Beck 13-34, saved before those were left out) are removed. Books entered by hand stay, and
   // so do ones a reader marked.
@@ -1540,8 +1654,8 @@ export async function syncEnglishVolumes(
   let b = { added: 0, updated: 0 };
   let omnibusError: Error | null = null;
   try {
-    const elsewhere = await linesHeldElsewhere(db, series.id, omnibuses);
-    const repeated = repeatedLines(saved, omnibuses);
+    // With the singles just saved, so no book is added under an ISBN one of them now has.
+    const { saved: savedNow } = await savedBooks(db, series.id);
     for (const line of new Set(omnibuses.map((o) => o.line))) {
       if (elsewhere.has(line) || repeated.has(line)) continue;
       const r = await saveEdition(
@@ -1550,7 +1664,7 @@ export async function syncEnglishVolumes(
         line,
         omnibuses.filter((o) => o.line === line),
         fillOnly,
-        saved,
+        savedNow,
         lineEnd(lineEnds, line),
       );
       b = { added: b.added + r.added, updated: b.updated + r.updated };
@@ -1588,6 +1702,7 @@ export async function syncEnglishVolumes(
     series.publisher_en ? 0 : (mu?.englishVolumes ?? 0),
     options.authors ?? al?.authors,
     options.searchUntil,
+    a.shared,
   ).catch(() => 0);
   if (printings?.length && !series.publisher_en) await savePrintings(db, series.id, printings).catch(() => 0);
   // A regular 3-in-1 (etc.) line with books missing or without the volumes they hold.

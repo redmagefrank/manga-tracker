@@ -229,7 +229,7 @@ export default function Stats() {
                 </T>
               </T>
               <T size={14} secondary style={{ flexShrink: 1 }}>
-                of released volumes owned ({stats.owned} of {stats.released})
+                of released volumes owned ({stats.ownedReleased} of {stats.released})
               </T>
             </View>
             <Bar pct={stats.completionPercent} color={theme.complete} />

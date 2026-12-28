@@ -32,6 +32,7 @@ import {
   totalsLine,
 } from '@/lib/collection';
 import {
+  addToLibrary,
   isAdmin,
   loadSeries,
   READING_STATUSES,
@@ -491,7 +492,11 @@ export default function SeriesScreen() {
       </View>
 
       {!follow ? (
-        <Button label="Add to my library" onPress={() => router.push('/search')} />
+        <Button
+          label="Add to my library"
+          busy={busy === 'add'}
+          onPress={() => run('add', () => addToLibrary(series.id))}
+        />
       ) : (
         <>
           {follow.wishlist ? (
@@ -543,7 +548,7 @@ export default function SeriesScreen() {
               <Chip
                 label={follow.alerts_enabled ? '✓ New volume alerts on' : 'New volume alerts off'}
                 selected={follow.alerts_enabled}
-                onPress={() => run('alerts', () => updateFollow(series.id, { alerts_enabled: !follow.alerts_enabled }))}
+                onPress={() => run('alerts', () => updateFollow(series.id, { alerts_enabled: !follow.alerts_enabled, alerts_chosen: true }))}
               />
               <T size={12} secondary style={{ flexShrink: 1 }}>
                 Email when a new English volume is announced or comes out.
