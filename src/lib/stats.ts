@@ -46,6 +46,8 @@ export type CollectionStats = {
   readable: number;
   /** Released volumes on the main shelves, and the share of them owned, 0–100. */
   released: number;
+  /** Of those, the ones owned: a book marked owned before it's out isn't counted. */
+  ownedReleased: number;
   completionPercent: number;
   shelfMix: ShelfMix;
   publication: Publication;
@@ -75,6 +77,7 @@ export function collectionStats(list: StatsSeries[], today: string, top = 5): Co
   let unread = 0;
   let readable = 0;
   let released = 0;
+  let ownedReleased = 0;
   let fullyRead = 0;
   const mix: ShelfMix = { complete: 0, caughtUp: 0, missing: 0 };
   const publication: Publication = { ongoing: 0, finished: 0, hiatus: 0 };
@@ -105,6 +108,7 @@ export function collectionStats(list: StatsSeries[], today: string, top = 5): Co
       }
     }
     released += t.releasedCount;
+    ownedReleased += t.ownedCount;
     if (t.allRead && t.readingOwnedCount > 0) fullyRead++;
     const shelf = shelfBadge(s.status, t);
     if (t.missingCount > 0 || !shelf) mix.missing++;
@@ -136,7 +140,8 @@ export function collectionStats(list: StatsSeries[], today: string, top = 5): Co
   const read = readable - unread;
   return {
     released,
-    completionPercent: released ? Math.round((owned / released) * 100) : 0,
+    ownedReleased,
+    completionPercent: released ? Math.round((ownedReleased / released) * 100) : 0,
     shelfMix: mix,
     publication,
     read,

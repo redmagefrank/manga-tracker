@@ -56,6 +56,8 @@ export type UserSeries = {
   reading_status: ReadingStatus;
   collects_physical: boolean;
   alerts_enabled: boolean;
+  /** Alerts were turned on or off for this series itself, so the wishlist setting leaves them be. */
+  alerts_chosen?: boolean;
   notes: string | null;
   /** On the wishlist: wanted, not collected yet. Kept out of My Manga, Missing volumes and stats. */
   wishlist: boolean;
@@ -211,6 +213,11 @@ async function follow(seriesId: string, wishlist: boolean): Promise<{ alreadyFol
   return { alreadyFollowed: !existing.wishlist || wishlist };
 }
 
+/** Adds a series already in the catalogue to My Manga (or moves it there from the wishlist). */
+export async function addToLibrary(seriesId: string) {
+  await follow(seriesId, false);
+}
+
 async function wishlistAlertsOn(): Promise<boolean> {
   const { data } = await supabase.from('user_settings').select('wishlist_alerts').maybeSingle();
   return (data as { wishlist_alerts?: boolean } | null)?.wishlist_alerts !== false;
@@ -221,15 +228,18 @@ export async function startCollecting(seriesId: string) {
   check(
     await supabase
       .from('user_series')
-      .update({ wishlist: false, alerts_enabled: true, updated_at: new Date().toISOString() })
+      .update({ wishlist: false, alerts_enabled: true, alerts_chosen: false, updated_at: new Date().toISOString() })
       .eq('series_id', seriesId),
   );
   logUsage('series_added');
 }
 
-/** Turns new-volume alerts for every wishlisted series on or off (Account settings). */
+/**
+ * Turns new-volume alerts for the wishlisted series on or off (Account settings), except those
+ * where they were switched on the series' own page.
+ */
 export async function setWishlistAlerts(on: boolean) {
-  check(await supabase.from('user_series').update({ alerts_enabled: on }).eq('wishlist', true));
+  check(await supabase.from('user_series').update({ alerts_enabled: on }).eq('wishlist', true).eq('alerts_chosen', false));
 }
 
 /**

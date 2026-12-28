@@ -586,6 +586,7 @@ test('alerts: first check records what exists; later checks notify announcements
     [
       ['v1', 'released', false],
       ['v2', 'announced', false],
+      ['box', 'announced', false],
     ],
   );
   const known = new Set(first.map((e) => `${e.user_id}|${e.volume_id}|${e.kind}`));
@@ -599,7 +600,10 @@ test('alerts: first check records what exists; later checks notify announcements
   );
   assert.deepEqual(
     alertEvents([armed], vols, known, '2027-02-02').map((e) => [e.volume_id, e.kind, e.notify]),
-    [['v2', 'released', true]],
+    [
+      ['v2', 'released', true],
+      ['box', 'released', true],
+    ],
   );
   // Old volumes newly found in a catalogue are recorded, not announced as news.
   const old = [...vols, { id: 'v0', series_id: 's', number: 9, edition: 'standard', release_date: '2019-05-05' }];
@@ -2077,4 +2081,79 @@ test('health: a series whose printed singles ended is not short of MangaUpdates\
   assert.deepEqual(healthProblems({ ...input, lineEnds: ['standard:20'] }), [flag]);
   assert.deepEqual(stillProblems([flag], { ...input, lineEnds: ['standard:18'] }), []);
   assert.deepEqual(stillProblems([flag], input), [flag]);
+});
+
+test('alerts: special and named editions are news too, under their own names', () => {
+  const follow = { user_id: 'u', series_id: 's', alerts_enabled: true, alerts_baselined_at: '2026-12-01T00:00:00Z' };
+  const vols = ['special', 'named:Grimoire Edition'].map((edition) => ({
+    id: edition,
+    series_id: 's',
+    number: 4,
+    edition,
+    release_date: '2027-08-03',
+  }));
+  assert.deepEqual(
+    alertEvents([follow], vols, new Set(), '2026-12-28').map((e) => [e.volume_id, e.kind, e.notify]),
+    [
+      ['special', 'announced', true],
+      ['named:Grimoire Edition', 'announced', true],
+    ],
+  );
+  const mail = digestEmail([
+    {
+      kind: 'announced',
+      seriesTitle: 'Witch Hat Atelier',
+      number: 4,
+      edition: 'named:Grimoire Edition',
+      releaseDate: '2027-08-03',
+    },
+  ]);
+  assert.equal(mail.subject, 'Announced: Witch Hat Atelier, Grimoire Edition 4');
+});
+
+test('stats: a book marked owned before it is out never takes the total past 100%', async () => {
+  const { collectionStats } = await import('../src/lib/stats.ts');
+  const volumes = [
+    { number: 1, owned: true, read: false, releaseDate: '2026-01-01' },
+    { number: 2, owned: true, read: false, releaseDate: '2027-03-01' },
+  ];
+  const s = collectionStats([{ id: 'a', title: 'A', volumes }], '2026-12-28');
+  assert.deepEqual([s.owned, s.ownedReleased, s.released, s.completionPercent], [2, 1, 1, 100]);
+});
+
+test('spreadsheet: a volume read in its omnibus is marked read', async () => {
+  const { libraryCsv } = await import('../src/lib/export-csv.ts');
+  const single = (number: number) => ({ number, owned: false, read: false, releaseDate: '2020-01-01' });
+  const omnibus = (number: number, read: boolean) => ({
+    number,
+    edition: 'omnibus',
+    owned: true,
+    read,
+    releaseDate: '2021-01-01',
+    coversFrom: number * 2 - 1,
+    coversTo: number * 2,
+  });
+  const csv = libraryCsv(
+    [{ title: 'A', status: null, volumes: [1, 2, 3, 4].map(single).concat([omnibus(1, true), omnibus(2, false)] as never) }],
+    '2026-12-28',
+  );
+  const read = csv.trim().split('\r\n').slice(1).filter((l) => l.includes(',Standard,'));
+  assert.deepEqual(read.map((l) => l.split(',')[7]), ['Yes', 'Yes', '', '']);
+});
+
+test('needs attention: the same ISBN on two volumes is flagged', async () => {
+  const { healthProblems } = await import('../supabase/functions/_shared/health.ts');
+  const v = (number: number, isbn: string) => ({
+    number,
+    isbn,
+    edition: 'standard',
+    source: 'imported',
+    release_date: '2020-01-01',
+    cover_path: 'x',
+    cover_checked_at: null,
+  });
+  const problems = (isbn: string) =>
+    healthProblems({ volumes: [v(1, '9781974702657'), v(2, '9781974702664'), v(3, isbn)], today: '2026-12-28' });
+  assert.deepEqual(problems('9781974702664'), ['Same ISBN saved on more than one book, for vol. 2–3']);
+  assert.deepEqual(problems('9781974702671'), []);
 });

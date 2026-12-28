@@ -110,6 +110,15 @@ export function healthProblems({ volumes, englishVolumes, today, digitalOnly, li
     .map((v) => v.number);
   if (oddPublisher.length)
     out.push(`ISBN from a different publisher than the volumes around it, for ${volumeList(oddPublisher)}`);
+  // One ISBN on two singles, or on a single and the collected book that holds it: at least one is
+  // another book's. The lookup settles most of these itself (see settleRepeatedIsbns).
+  const collectedIsbns = new Set(
+    volumes.filter((v) => v.edition !== 'standard' && v.covers_from != null && v.covers_to! > v.covers_from).map((v) => v.isbn),
+  );
+  const repeatedIsbn = withIsbn
+    .filter((v) => collectedIsbns.has(v.isbn) || withIsbn.some((o) => o !== v && o.isbn === v.isbn))
+    .map((v) => v.number);
+  if (repeatedIsbn.length) out.push(`Same ISBN saved on more than one book, for ${volumeList(repeatedIsbn)}`);
   // Released books the cover search has looked at and found nothing for.
   const noCover = volumes
     .filter((v) => v.isbn && !v.cover_path && !v.cover_link && v.cover_checked_at && (!v.release_date || v.release_date <= today))

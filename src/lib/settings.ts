@@ -42,14 +42,17 @@ export function useSettings() {
   useEffect(() => {
     void loadSettings().then(setSettings);
   }, []);
-  const update = useCallback(async (patch: Partial<Settings>) => {
+  /** True once saved; when it couldn't be, the old setting is shown again with the error. */
+  const update = useCallback(async (patch: Partial<Settings>): Promise<boolean> => {
     setSettings((s) => ({ ...(s ?? DEFAULT_SETTINGS), ...patch }));
     try {
       await saveSettings(patch);
       setError(null);
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setSettings(await loadSettings());
+      return false;
     }
   }, []);
   return { settings, update, error };

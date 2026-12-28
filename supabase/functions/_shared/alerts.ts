@@ -27,7 +27,6 @@ export type AlertFollow = {
 
 export type AlertEvent = { user_id: string; volume_id: string; kind: AlertKind; notify: boolean };
 
-const TRACKED_EDITIONS = new Set(['standard', 'omnibus', 'deluxe', 'collector', 'perfect', 'complete']);
 /** A release found long after the fact (an old volume newly listed) isn't news. */
 const RECENT_RELEASE_DAYS = 14;
 
@@ -96,7 +95,6 @@ export function alertEvents(
 ): AlertEvent[] {
   const bySeries = new Map<string, AlertVolume[]>();
   for (const v of volumes) {
-    if (!TRACKED_EDITIONS.has(v.edition)) continue;
     const list = bySeries.get(v.series_id) ?? [];
     list.push(v);
     bySeries.set(v.series_id, list);
@@ -144,14 +142,20 @@ const EDITION_NAME: Record<string, string> = {
   collector: "Collector's edition",
   perfect: 'Perfect edition',
   complete: 'Complete edition',
+  special: 'Special edition',
+  black: 'Black Edition',
+  allinone: 'All-in-One Edition',
 };
+/** A line stored under the publisher's own name for it ("named:Grimoire Edition"). */
+const editionName = (edition: string) =>
+  EDITION_NAME[edition] ?? (edition.startsWith('named:') ? edition.slice('named:'.length) : 'Edition');
 
 export function itemLabel(i: DigestItem): string {
   if (i.edition === 'omnibus' && i.omnibusIsShelf) return `${i.seriesTitle}, Vol. ${i.number}`;
   const name =
     i.edition === 'standard'
       ? `Vol. ${i.number}`
-      : `${EDITION_NAME[i.edition] ?? 'Edition'} ${i.number}${i.coversFrom != null ? ` (vols. ${i.coversFrom}–${i.coversTo})` : ''}`;
+      : `${editionName(i.edition)} ${i.number}${i.coversFrom != null ? ` (vols. ${i.coversFrom}–${i.coversTo})` : ''}`;
   return `${i.seriesTitle}, ${name}`;
 }
 

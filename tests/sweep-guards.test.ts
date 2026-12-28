@@ -8,6 +8,7 @@ import {
   isbnSavedElsewhere,
   lineEnd,
   repeatedLines,
+  settleRepeatedIsbns,
   withoutParentNames,
 } from '../supabase/functions/_shared/volume-lookup.ts';
 import {
@@ -321,4 +322,54 @@ test('looking up missing books stops at its time limit, keeping what was found',
   } finally {
     globalThis.fetch = real;
   }
+});
+
+const book = (number: number, isbn: string | null, source = 'imported') => ({ number, isbn, source });
+
+test('one ISBN is never saved on two volumes: the one whose place it fits keeps it', () => {
+  // Wikipedia gives Ao Haru Ride 4 volume 3's ISBN.
+  const list = [
+    book(2, '9781974702664'),
+    book(3, '9781974702671'),
+    book(4, '9781974702671'),
+    book(5, '9781974702695'),
+  ];
+  const fresh = settleRepeatedIsbns([], list);
+  assert.deepEqual([[...fresh.drop], [...fresh.clear]], [[4], []]);
+  assert.deepEqual([...fresh.shared], ['9781974702671']);
+  // Saved that way already: the wrong one is cleared, to be looked up.
+  const again = settleRepeatedIsbns(list, list);
+  assert.deepEqual([[...again.drop], [...again.clear]], [[4], [4]]);
+  // Once volume 4 has its own, the list's mistake doesn't undo it.
+  const right = list.map((b) => (b.number === 4 ? book(4, '9781974702688') : b));
+  const kept = settleRepeatedIsbns(right, list);
+  assert.deepEqual([[...kept.drop], [...kept.clear]], [[4], []]);
+});
+
+test('a repeated ISBN: later volumes, books entered by hand and two that swap', () => {
+  // The Devil Does Exist 11 was given volume 6's.
+  const devil = [
+    book(5, '9781401205492'),
+    book(6, '9781401210205'),
+    book(7, '9781401210212'),
+    book(10, '9781401210243'),
+    book(11, '9781401210205'),
+  ];
+  assert.deepEqual([...settleRepeatedIsbns([], devil).drop], [11]);
+  // Entered by hand: always right.
+  const byHand = settleRepeatedIsbns([book(1, '9781598163476', 'manual')], [book(10, '9781598163476')]);
+  assert.deepEqual([...byHand.drop], [10]);
+  // A corrected list that swaps two volumes' ISBNs repeats nothing.
+  const swap = settleRepeatedIsbns(
+    [book(1, '9781974702657'), book(2, '9781974702664')],
+    [book(1, '9781974702664'), book(2, '9781974702657')],
+  );
+  assert.equal(swap.drop.size + swap.clear.size, 0);
+});
+
+test("an ISBN on three volumes is a collected book's: none of them keeps it (Genshiken 1-3)", () => {
+  const isbn = '9781935429364';
+  const r = settleRepeatedIsbns([book(1, isbn), book(2, isbn), book(3, isbn)], [book(1, isbn), book(2, isbn)]);
+  assert.deepEqual([...r.clear], [1, 2, 3]);
+  assert.deepEqual([...r.drop], [1, 2]);
 });

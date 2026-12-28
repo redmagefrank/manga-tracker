@@ -47,7 +47,8 @@ export function libraryCsv(series: ExportSeries[], today: string): string {
         v.coversFrom != null && v.coversTo != null ? `Vols. ${v.coversFrom}-${v.coversTo}` : '',
         v.releaseDate ? (v.dateApproximate ? shortDate(v.releaseDate, true) : v.releaseDate) : '',
         STATE_LABEL[v.state] + (v.state === 'owned' && v.viaOmnibus ? ' (in an omnibus)' : ''),
-        v.read ? 'Yes' : '',
+        // Read as itself, or in the collected book that holds it (as the series page shows).
+        v.read || v.readViaOmnibus || v.readViaVolumes ? 'Yes' : '',
         (v as { isbn?: string | null }).isbn ?? '',
       ]);
     }
