@@ -12,8 +12,8 @@
 //                   `after` to continue. Used by scripts/cache-covers.ps1.
 //   mode "catalog-more": adds a series known only from MangaUpdates, and looks up again a
 //                   series nobody follows (every 10 minutes at :01).
-//   mode "isbndb":  the test of ISBNdb on about 100 series with no ISBNs (every 10 minutes at
-//                   :03, until done). Needs ISBNDB_API_KEY; saves nothing to the catalogue.
+//   mode "isbndb":  ISBNs from ISBNdb for the series still missing some, each asked about once
+//                   (every 10 minutes at :03). Needs ISBNDB_API_KEY. See docs/isbndb.md.
 //   mode "catalog-links": checks cover links for volumes of series nobody follows, and saves
 //                   copies of them in Cloudflare R2 when switched on (every 10 minutes at :09).
 //   mode "inspect": reports a volume's saved cover and every cover source as the server sees
@@ -92,8 +92,9 @@ import {
   type HealthVolume,
   type SweepSeries,
 } from '../_shared/health.ts';
-import { englishPublishers, englishVolumes } from '../_shared/mangaupdates.ts';
-import { isbndbVolumes, IsbndbRefused } from '../_shared/isbndb.ts';
+import { creatorsOf } from '../_shared/creators.ts';
+import { englishComplete, englishPublishers, englishVolumes } from '../_shared/mangaupdates.ts';
+import { isbndbPicks, IsbndbRefused, isbndbVolume, isbndbVolumes, REFUSED, settler } from '../_shared/isbndb.ts';
 import { likelyEbook, LIST_RULES_UPDATED_AT, printVerdict, syncEnglishVolumes } from '../_shared/volume-lookup.ts';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
@@ -2059,52 +2060,96 @@ async function catalogMore(db: Client, dry: boolean) {
   return out;
 }
 
-const ISBNDB_TEST_PER_RUN = 30;
+const ISBNDB_PER_RUN = 30;
+const ISBNDB_VOLUME_SEARCHES = 5; // missing volumes of a series searched for by number
 
 /**
- * The test of ISBNdb (mode "isbndb"): looks up series the free sources found no ISBN for, plus
- * some whose ISBNs are known, and notes which volumes it has and whether each is a print book.
- * Writes only to isbndb_test. Does nothing without a key, or once every picked series is done.
+ * ISBNs from ISBNdb for the series the free sources left without some (mode "isbndb"). It moves in
+ * steps, by the setting admin.settings isbndb (docs/isbndb.md): 'test' asks again about the test's
+ * 125 series and saves nothing, 'batch' saves for 50 series and then waits for its covers to be
+ * looked at, 'on' does the rest, followed ones first. Each series is asked about once.
+ * isbndb_test notes what was found and what was held back, and why. Only isbndb_save puts an ISBN
+ * in the catalogue. Does nothing without a key.
  */
-async function isbndbTest(db: Client, dry: boolean) {
+async function isbndbRun(db: Client, dry: boolean) {
   const key = env('ISBNDB_API_KEY');
   if (!key) return 'no key yet';
-  const started = WORKER_STARTED;
-  const { data, error } = await db.rpc('isbndb_test_next', { p_limit: ISBNDB_TEST_PER_RUN });
+  const { data, error } = await db.rpc('isbndb_run_next', { p_limit: ISBNDB_PER_RUN });
   if (error) return `skipped: ${error.message}`;
   const todo = (data ?? []) as {
     id: string;
     kind: string;
+    stage: 'test' | 'run';
+    anilist_id: number | null;
+    mu_id: number | null;
     titles: (string | null)[];
     names: string[] | null;
     publishers: MuPublisher[] | null;
     year: number | null;
+    volumes: { number: number; edition: string; isbn: string | null; release_date: string | null }[] | null;
   }[];
-  if (!todo.length) return 'nothing left to test';
-  const out = { looked: 0, withBooks: 0, isbns: 0, requests: 0, failed: [] as string[], stopped: '' };
+  if (!todo.length) return 'nothing left to look for';
+  const out = { looked: 0, withBooks: 0, saved: 0, held: 0, refused: 0, requests: 0, failed: [] as string[], stopped: '' };
+  const creators = await creatorsOf(todo);
+  const verdict = (isbn: string) => printVerdict(isbn, null);
   for (const s of todo) {
-    if (Date.now() - started > 100e3) break;
+    if (Date.now() - WORKER_STARTED > LANE_SEARCH_MS) break;
     const names = [...new Set([...s.titles, ...(s.names ?? [])].filter((n): n is string => Boolean(n)))];
     const detail = { publishers: s.publishers ?? [] };
-    const row: Record<string, unknown> = { series_id: s.id, kind: s.kind, checked_at: new Date().toISOString() };
+    // In the test the ISBNs we know are hidden, to see whether the rules would find the same ones.
+    const saved = (s.volumes ?? []).map((v) => (s.stage === 'test' ? { ...v, isbn: null } : v));
+    const count = englishVolumes(detail);
+    const series = {
+      publishers: englishPublishers(detail),
+      creators: creators.get(s.id) ?? null,
+      startYear: s.year,
+      multiVolume: (count ?? 0) > 1 || saved.filter((v) => v.edition === 'standard').length > 1,
+    };
+    const opts = { count, complete: englishComplete(detail), settle: settler(names, series) };
+    const row: Record<string, unknown> = {
+      series_id: s.id,
+      kind: s.kind,
+      stage: s.stage === 'test' ? 'tested' : 'run',
+      checked_at: new Date().toISOString(),
+      error: null,
+    };
     try {
-      const r = await isbndbVolumes(names, key, {
-        publishers: englishPublishers(detail),
-        startYear: s.year,
-        multiVolume: (englishVolumes(detail) ?? 0) > 1,
-      });
-      // A few at a time, to stay polite to the cover sites.
-      const found: Record<string, unknown>[] = [];
-      for (let i = 0; i < r.found.length; i += 6)
-        found.push(
-          ...(await Promise.all(
-            r.found.slice(i, i + 6).map(async (f) => ({ ...f, print: await printVerdict(f.isbn, null) })),
-          )),
-        );
-      Object.assign(row, { found, books: r.books, requests: r.requests });
+      if ((s.anilist_id || s.mu_id) && !series.creators) throw new Error('its authors were not found');
+      const r = await isbndbVolumes(names, key, series);
+      let { picks, held } = await isbndbPicks(r.found, saved, verdict, opts);
+      // Volumes out in English that the search for the series didn't show.
+      const missing = saved
+        .filter((v) => v.edition === 'standard' && !v.isbn && !(v.release_date && v.release_date > today()))
+        .filter((v) => !picks.some((p) => p.edition === 'standard' && p.number === v.number))
+        .slice(0, ISBNDB_VOLUME_SEARCHES);
+      if (missing.length && series.multiVolume) {
+        const more = [...r.found];
+        for (const v of missing) {
+          const one = await isbndbVolume(names, v.number, key, series);
+          r.requests += one.requests;
+          more.push(...one.found.filter((f) => !more.some((m) => m.isbn === f.isbn)));
+        }
+        if (more.length > r.found.length) ({ picks, held } = await isbndbPicks(more, saved, verdict, opts));
+      }
+      const kept: typeof picks = [];
+      for (const p of dry ? [] : picks) {
+        if (s.stage !== 'test') {
+          const { data: ok, error: saveErr } = await db.rpc('isbndb_save', {
+            p_series_id: s.id,
+            p_number: p.number,
+            p_edition: p.edition,
+            p_isbn: p.isbn,
+          });
+          if (saveErr) throw new Error(`not saved: ${saveErr.message}`);
+          if (!ok) continue;
+          out.saved++;
+        }
+        kept.push(p);
+      }
+      Object.assign(row, { found: kept, held, books: r.books, requests: r.requests });
       out.requests += r.requests;
-      out.isbns += found.length;
-      if (found.length) out.withBooks++;
+      for (const h of held) REFUSED.has(h.why) ? out.refused++ : out.held++;
+      if (kept.length) out.withBooks++;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       // Refused or out of requests: the series is left for the next run.
@@ -2118,7 +2163,7 @@ async function isbndbTest(db: Client, dry: boolean) {
     out.looked++;
     if (dry) continue;
     const { error: saveErr } = await db.from('isbndb_test').upsert(row);
-    if (saveErr) throw new Error(`ISBNdb test not saved: ${saveErr.message}`);
+    if (saveErr) throw new Error(`ISBNdb run not noted: ${saveErr.message}`);
   }
   return out;
 }
@@ -2410,7 +2455,7 @@ Deno.serve(async (req) => {
     if (mode === 'catalog') await catalogLane(db, dry, summary);
     if (mode === 'catalog-more') summary.more = await catalogMore(db, dry);
     if (mode === 'isbndb') {
-      summary.isbndb = await isbndbTest(db, dry);
+      summary.isbndb = await isbndbRun(db, dry);
       if (!dry) summary.isbndbRecheck = await isbndbRecheck(db);
     }
     if (mode === 'catalog-links') summary.links = await catalogLinks(db, dry);

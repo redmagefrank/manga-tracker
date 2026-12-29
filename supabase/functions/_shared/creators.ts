@@ -1,0 +1,126 @@
+// Who made a series, to tell its books from others of the same name, a light novel's above all:
+// the novel names its own writer and illustrator, never the manga's artist. From AniList (many
+// series in one request) or MangaUpdates. Server only.
+
+/** One person: each way their name is written, as the words to look for in a book's authors. */
+export type Person = string[][];
+export type Creators = {
+  /** Everyone credited with the story or the art. */
+  all: Person[];
+  /** Those who drew the manga, without the novel's writer and its character designer. */
+  artists: Person[];
+  /** The story is also a (light) novel, which may carry the same English title. */
+  novel: boolean;
+};
+
+const QUERY = `query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: MANGA) {
+  id source(version: 3) staff(perPage: 15) { edges { role node { name { full last native } } } }
+  relations { edges { relationType(version: 2) node { format } } } } } }`;
+
+type Edge = { role?: string | null; node?: { name?: { full?: string | null; last?: string | null; native?: string | null } | null } | null };
+export type AniListMedia = {
+  id: number;
+  source?: string | null;
+  staff?: { edges?: Edge[] | null } | null;
+  relations?: { edges?: { relationType?: string | null; node?: { format?: string | null } | null }[] | null } | null;
+};
+
+/** A name's words, spelled one way: "Kouji Ōta" and "Koji Ota" are the same. */
+export function nameWords(name: string): string[] {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/ou|oo|oh(?![aeiouy])/g, 'o')
+    .replace(/uu/g, 'u')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+export const samePerson = (a: Person, b: Person) => a[0].join(' ') === b[0].join(' ');
+
+/** Whether a book's authors include one of these people. */
+export function namesOne(authors: readonly string[], people: readonly Person[]): boolean {
+  const given = authors.map((a) => [...nameWords(a), nameWords(a).join('')]);
+  return people.some((p) => p.some((name) => given.some((a) => name.every((w) => a.includes(w)))));
+}
+
+function sortCreators(people: { name: Person; role: string }[], novel: boolean): Creators {
+  const known = people
+    .map((p) => ({ ...p, name: p.name.filter((n) => n.join('').length >= 2) }))
+    .filter((p) => p.name.length);
+  const of = (re: RegExp) => known.filter((p) => re.test(p.role)).map((p) => p.name);
+  const theirs = of(/original (?:story|creator|work|character)/i); // the novel's own people
+  return {
+    all: of(/story|art|original|author/i),
+    artists: of(/\bart\b|artist/i).filter((a) => !theirs.some((t) => samePerson(a, t))),
+    novel,
+  };
+}
+
+export function aniListCreators(m: AniListMedia): Creators {
+  const people = (m.staff?.edges ?? [])
+    .filter((e) => !/translat|edit|letter|assist|touch/i.test(e.role ?? ''))
+    // The family name is enough beside the title; a pen name is used whole.
+    .map((e) => ({
+      role: e.role ?? '',
+      name: [
+        nameWords(e.node?.name?.last || e.node?.name?.full || ''),
+        [nameWords(e.node?.name?.native ?? '').join('')],
+      ],
+    }));
+  const novel =
+    /NOVEL/.test((m.source ?? '').replace('VISUAL_NOVEL', '')) ||
+    (m.relations?.edges ?? []).some(
+      (e) => e.node?.format === 'NOVEL' && /^(?:SOURCE|ADAPTATION|ALTERNATIVE|PARENT)$/.test(e.relationType ?? ''),
+    );
+  return sortCreators(people, novel);
+}
+
+export type MangaUpdatesSeries = {
+  authors?: { name?: string; type?: string }[];
+  related_series?: { related_series_name?: string }[];
+};
+
+export function mangaUpdatesCreators(d: MangaUpdatesSeries): Creators {
+  const people = (d.authors ?? []).map((a) => {
+    // "ODA Eiichiro": the family name is in capitals. A name without one is used whole.
+    const name = a.name ?? '';
+    const family = name.split(/\s+/).filter((w) => w.length > 1 && w === w.toUpperCase() && /\p{L}/u.test(w));
+    return { role: a.type ?? '', name: [nameWords(family.length ? family.join(' ') : name)] };
+  });
+  return sortCreators(people, (d.related_series ?? []).some((r) => /\bnovel\)/i.test(r.related_series_name ?? '')));
+}
+
+/** Creators by series id. A series whose source didn't answer is missing, so it can be tried later. */
+export async function creatorsOf(
+  series: readonly { id: string; anilist_id: number | null; mu_id: number | null }[],
+): Promise<Map<string, Creators>> {
+  const out = new Map<string, Creators>();
+  const ids = series.map((s) => s.anilist_id).filter((n): n is number => Boolean(n));
+  if (ids.length) {
+    const res = await fetch('https://graphql.anilist.co', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ query: QUERY, variables: { ids: ids.slice(0, 50) } }),
+      signal: AbortSignal.timeout(15000),
+    }).catch(() => null);
+    const media: AniListMedia[] = res?.ok ? ((await res.json().catch(() => null))?.data?.Page?.media ?? []) : [];
+    if (res && !res.ok) await res.body?.cancel();
+    for (const s of series) {
+      const m = media.find((x) => x.id === s.anilist_id);
+      if (m) out.set(s.id, aniListCreators(m));
+    }
+  }
+  for (const s of series) {
+    if (s.anilist_id || !s.mu_id) continue;
+    const res = await fetch(`https://api.mangaupdates.com/v1/series/${s.mu_id}`, {
+      signal: AbortSignal.timeout(10000),
+    }).catch(() => null);
+    if (res?.ok) {
+      const d = await res.json().catch(() => null);
+      if (d) out.set(s.id, mangaUpdatesCreators(d));
+    } else await res?.body?.cancel();
+  }
+  return out;
+}

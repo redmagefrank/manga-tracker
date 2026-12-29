@@ -8,7 +8,7 @@
 # tests/rbac/catalog-totals.sql checks the counts on the Catalog totals page, and who can see them.
 # tests/rbac/needs-attention.sql checks that a fixed series gets its warnings worked out again.
 # tests/rbac/ebooks.sql checks that a known ebook's ISBN never gets onto a book.
-# tests/rbac/isbndb.sql checks which series the ISBNdb test picks, and that users cannot reach it.
+# tests/rbac/isbndb.sql checks which series ISBNdb is asked about, and that users cannot reach it.
 # tests/rbac/isbndb-removal.sql checks that everything from ISBNdb can be taken out again, and only that.
 #
 #   PSQL="psql -h 127.0.0.1 -U postgres" scripts/ci/rbac-check.sh

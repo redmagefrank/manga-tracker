@@ -5,6 +5,11 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 28, 2026
 
+- Books the free sources don't list can get their ISBN from ISBNdb, in steps: a repeat of its test that
+  saves nothing, then 50 series, then the rest. A book is saved only when its author, publisher and
+  volume fit and it is shown to be in print; unclear ones go on a list with the reason. Covers and dates
+  still come from the other sources, so some books show "Date unknown" until one has it.
+
 - "search choice": every search result now asks "Add to my library" or "Wishlist" first. Series that
   only Open Library lists, the built-in editions and "Add by its name" used to go straight into the
   library when tapped.
