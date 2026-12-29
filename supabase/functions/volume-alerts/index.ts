@@ -2124,6 +2124,33 @@ async function isbndbTest(db: Client, dry: boolean) {
 }
 
 /**
+ * One series with ISBNs that only ISBNdb gave is looked up again with the other sources, each about
+ * once a week: what they find is noted as confirmed, or stored in its place (see isbndbOnly), so
+ * less and less would go if ISBNdb asked us to stop. Needs no key, and does nothing without any.
+ */
+async function isbndbRecheck(db: Client) {
+  if (Date.now() - WORKER_STARTED > LANE_START_MS) return 'no time left';
+  // Its turn is noted as it is picked, so one cut off by the time limit isn't picked every run.
+  const { data: id, error } = await db.rpc('isbndb_recheck_next');
+  if (error) return `skipped: ${error.message}`;
+  if (!id) return 'nothing to look for';
+  const { data: s } = await db.from('series').select('*').eq('id', id).single();
+  if (!s) return 'nothing to look for';
+  const { data: titles } = await db.from('series_titles').select('title').eq('series_id', id);
+  try {
+    await syncEnglishVolumes(db, s as never, (titles ?? []).map((t: { title: string }) => t.title), {
+      google: false,
+      libraryIfEmpty: true,
+      mangaUpdates: true,
+      searchUntil: WORKER_STARTED + LANE_SEARCH_MS,
+    });
+    return s.title_display;
+  } catch (e) {
+    return `${s.title_display}: ${e instanceof Error ? e.message : e}`;
+  }
+}
+
+/**
  * The series nobody follows that the catalog sweep most needs to look at (sweepDue), without
  * reading the whole catalogue: the ones reported, never checked or with problems (few), plus
  * the longest since a check.
@@ -2382,7 +2409,10 @@ Deno.serve(async (req) => {
       );
     if (mode === 'catalog') await catalogLane(db, dry, summary);
     if (mode === 'catalog-more') summary.more = await catalogMore(db, dry);
-    if (mode === 'isbndb') summary.isbndb = await isbndbTest(db, dry);
+    if (mode === 'isbndb') {
+      summary.isbndb = await isbndbTest(db, dry);
+      if (!dry) summary.isbndbRecheck = await isbndbRecheck(db);
+    }
     if (mode === 'catalog-links') summary.links = await catalogLinks(db, dry);
     if (mode === 'cover-index')
       await indexCovers(db, Number(url.searchParams.get('batch') ?? body.batch ?? COVER_INDEX_BATCH), dry, summary);

@@ -1,0 +1,45 @@
+# ISBNdb
+
+A paid ISBN catalogue. Only volume numbers and ISBNs are taken from it. For now there is only a test
+(125 series, saved in `isbndb_test`); it changes nothing in the catalogue.
+
+An ISBN from ISBNdb may only be saved with `isbndb_save`, which notes it in `admin.isbndb_isbns` with
+what the volume had before. It saves only while `admin.settings` `isbndb` is `on`.
+
+## Relying on it less
+
+Every lookup of a series also looks for ISBNdb's ISBNs in the other sources, by title, as if they were
+missing. The same ISBN found is noted as confirmed; another one replaces it. Each series with
+unconfirmed ones gets such a lookup about once a week, without needing the key. A page found by
+searching for ISBNdb's ISBN doesn't count: it can give a cover or a date, but the number is still theirs.
+
+## If ISBNdb asks us to stop
+
+Run this in the Supabase SQL editor:
+
+```sql
+select admin.isbndb_remove_all();
+```
+
+It can't be undone. It stops the lookups for good and removes:
+
+- the test's results;
+- every ISBN only ISBNdb gave that is still on its volume, and the cover found by it (saved copies are deleted by
+  the cover jobs afterwards);
+- volumes that were only added because of ISBNdb, unless someone marked them or was alerted to them:
+  those stay, without the ISBN;
+- those volumes' entries in the change log since then.
+
+It leaves alone:
+
+- everything from the other sources, including release dates they gave;
+- a volume whose ISBN another source has confirmed or replaced since, or that a person entered by hand;
+- readers' marks.
+
+The series it touched are looked up again with the other sources, which may find some of the same
+ISBNs themselves.
+
+It can't reach Supabase's own backups, which expire by themselves, or lists people have already
+exported. Afterwards, delete the secret `ISBNDB_API_KEY` and cancel the subscription.
+
+`update admin.settings set value = 'off' where key = 'isbndb'` only pauses the lookups.
