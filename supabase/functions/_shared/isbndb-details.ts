@@ -25,6 +25,8 @@ export type IsbndbDetails = {
   description: string | null;
   /** Where the picture can be fetched now: the sharp one's address stops working after two hours. */
   images: string[];
+  /** As ISBNdb has it, to check it is the volume it's meant to be. Never saved. */
+  book: IsbndbBook;
 };
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
@@ -56,6 +58,7 @@ export function isbndbDetails(b: DetailBook): IsbndbDetails | null {
     date_approximate: Boolean(real) && approximate,
     description: plainDescription(b.synopsis ?? b.synopsys ?? b.overview),
     images: [b.image_original, b.image].filter((u): u is string => /^https:\/\//.test(u ?? '')),
+    book: b,
   };
 }
 

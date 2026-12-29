@@ -14,6 +14,8 @@
 //                   series nobody follows (every 10 minutes at :01).
 //   mode "isbndb":  ISBNs from ISBNdb for the series still missing some, each asked about once
 //                   (every 10 minutes at :03), and its dates, descriptions and covers. Needs ISBNDB_API_KEY. See docs/isbndb.md.
+//   mode "isbn-check": checks which book each saved ISBN is, and notes it in isbn_checks (every
+//                   10 minutes at :05). Changes no book.
 //   mode "catalog-links": checks cover links for volumes of series nobody follows, and saves
 //                   copies of them in Cloudflare R2 when switched on (every 10 minutes at :09).
 //   mode "inspect": reports a volume's saved cover and every cover source as the server sees
@@ -93,10 +95,12 @@ import {
   type HealthVolume,
   type SweepSeries,
 } from '../_shared/health.ts';
+import { bookIdentity, IDENTITY_RULES, seriesIdentity } from '../_shared/book-identity.ts';
 import { creatorsOf } from '../_shared/creators.ts';
+import { isbnGate, isbnRecords, type CheckedBook } from '../_shared/isbn-gate.ts';
 import { ISBNDB_BULK, isbndbByIsbn } from '../_shared/isbndb-details.ts';
 import { englishComplete, englishPublishers, englishVolumes } from '../_shared/mangaupdates.ts';
-import { isbndbPicks, IsbndbRefused, isbndbVolume, isbndbVolumes, REFUSED, settler } from '../_shared/isbndb.ts';
+import { fullTitle, isbndbPicks, IsbndbRefused, isbndbVolume, isbndbVolumes, REFUSED, settler } from '../_shared/isbndb.ts';
 import { likelyEbook, LIST_RULES_UPDATED_AT, printVerdict, syncEnglishVolumes } from '../_shared/volume-lookup.ts';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
@@ -2170,6 +2174,109 @@ async function isbndbRun(db: Client, dry: boolean) {
   return out;
 }
 
+const ISBN_CHECK_SERIES = 100; // per run: some 450 books
+const ISBN_CHECK_MS = 90e3;
+
+/**
+ * Checks which book each saved ISBN is (mode "isbn-check", see isbn-gate.ts): the ones not checked
+ * yet, or checked under older rules, then a second opinion from ISBNdb on the ones Open Library
+ * couldn't settle. Only the verdict is kept of what ISBNdb says. No book is changed here.
+ */
+async function isbnCheckRun(db: Client) {
+  type Due = {
+    id: string;
+    anilist_id: number | null;
+    mu_id: number | null;
+    titles: (string | null)[];
+    names: string[] | null;
+    publisher: string | null;
+    publishers: MuPublisher[] | null;
+    books: CheckedBook[];
+  };
+  const out = { series: 0, books: 0, confirmed: 0, unconfirmed: 0, refused: 0, unanswered: 0, secondLook: 0, settled: 0, stopped: '' };
+  const next = async (p_isbndb: boolean, p_limit: number) => {
+    const { data, error } = await db.rpc('isbn_checks_next', { p_rules: IDENTITY_RULES, p_limit, p_isbndb });
+    if (error) throw new Error(`ISBNs to check not read: ${error.message}`);
+    return (data ?? []) as Due[];
+  };
+  const identities = async (todo: Due[]) => {
+    const creators = await creatorsOf(todo);
+    // Whoever answered for the others has nothing on this one; no answer at all is an outage.
+    const answered = { al: todo.some((s) => s.anilist_id && creators.has(s.id)), mu: todo.some((s) => !s.anilist_id && creators.has(s.id)) };
+    return new Map(
+      todo.map((s) => [
+        s.id,
+        {
+          known: creators.has(s.id) || (s.anilist_id ? answered.al : !s.mu_id || answered.mu),
+          identity: seriesIdentity(s.titles, s.names ?? [], creators.get(s.id) ?? null, [
+            ...englishPublishers({ publishers: s.publishers ?? [] }),
+            ...(s.publisher ? [s.publisher] : []),
+          ]),
+        },
+      ]),
+    );
+  };
+  const inTime = () => Date.now() - WORKER_STARTED < ISBN_CHECK_MS;
+
+  const todo = await next(false, ISBN_CHECK_SERIES);
+  if (todo.length) {
+    const who = await identities(todo);
+    for (let i = 0; i < todo.length && inTime(); i += 20) {
+      const part = todo.slice(i, i + 20);
+      const records = await isbnRecords(part.flatMap((s) => s.books.map((b) => b.isbn)));
+      for (const s of part) {
+        const { identity, known } = who.get(s.id)!;
+        const verdicts = await isbnGate(db, s.id, identity, { known, records }).check(s.books);
+        out.series++;
+        out.books += s.books.length;
+        out.unanswered += s.books.length - verdicts.size;
+        for (const v of verdicts.values()) out[v === 'held' ? 'unconfirmed' : v]++;
+      }
+    }
+    return out;
+  }
+
+  const key = env('ISBNDB_API_KEY');
+  if (!key) return { ...out, stopped: 'nothing left to check' };
+  const doubtful = await next(true, 60);
+  if (!doubtful.length) return { ...out, stopped: 'nothing left to check' };
+  const who = await identities(doubtful);
+  const books = doubtful.flatMap((s) => s.books.map((b) => ({ ...b, series: s.id })));
+  for (let i = 0; i < books.length && inTime(); i += ISBNDB_BULK) {
+    const part = books.slice(i, i + ISBNDB_BULK);
+    let found: Awaited<ReturnType<typeof isbndbByIsbn>>;
+    try {
+      found = await isbndbByIsbn([...new Set(part.map((b) => b.isbn))], key);
+    } catch (e) {
+      out.stopped = e instanceof Error ? e.message : String(e);
+      break;
+    }
+    for (const b of part) {
+      const said = found.get(b.isbn)?.book;
+      const { identity, known } = who.get(b.series)!;
+      const { title, subtitle } = said ? fullTitle(said) : { title: '', subtitle: null };
+      const verdict = title && known
+        ? bookIdentity({ title, subtitle, authors: said!.authors, publisher: said!.publisher, isbn: b.isbn }, b, identity)
+        : null;
+      const settled = verdict && verdict.verdict !== 'unconfirmed';
+      const { error } = await db
+        .from('isbn_checks')
+        .update({
+          isbndb_at: new Date().toISOString(),
+          ...(settled ? { verdict: verdict.verdict, why: verdict.why ?? null, checked_by: 'isbndb' } : {}),
+        })
+        .eq('series_id', b.series)
+        .eq('isbn', b.isbn);
+      if (error) throw new Error(`second look not noted: ${error.message}`);
+      out.secondLook++;
+      if (settled) out.settled++;
+    }
+  }
+  // What it confirmed can settle the volumes around it.
+  for (const s of doubtful) await isbnGate(db, s.id, who.get(s.id)!.identity, { known: who.get(s.id)!.known }).check([]);
+  return out;
+}
+
 const ISBNDB_BULKS_PER_RUN = 3; // requests of 100 ISBNs
 const ISBNDB_COVERS_MB = 100; // the most its cover files may take of the plan's 1 GB
 const ISBNDB_DETAILS_MS = 30e3;
@@ -2574,6 +2681,7 @@ Deno.serve(async (req) => {
       summary.isbndb = await isbndbRun(db, dry);
       if (!dry) summary.isbndbRecheck = await isbndbRecheck(db);
     }
+    if (mode === 'isbn-check' && !dry) summary.isbnCheck = await isbnCheckRun(db);
     if (mode === 'catalog-links') summary.links = await catalogLinks(db, dry);
     if (mode === 'cover-index')
       await indexCovers(db, Number(url.searchParams.get('batch') ?? body.batch ?? COVER_INDEX_BATCH), dry, summary);
