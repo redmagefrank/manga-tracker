@@ -12,7 +12,7 @@ export async function exportCollection(): Promise<string | null> {
     library.map((e) => ({
       title: e.series.title_display,
       status: e.series.status,
-      volumes: toVolumeInputs(e).map((v, i) => ({ ...v, isbn: e.volumes[i].isbn, isbndbDate: e.volumes[i].isbndb_date })),
+      volumes: toVolumeInputs(e).map((v, i) => ({ ...v, isbn: e.volumes[i].isbn })),
     })),
     todayIso(),
   );

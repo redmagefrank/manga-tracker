@@ -42,8 +42,7 @@ what the volume had before. It saves only in the steps `batch` and `on`.
 They are asked for by ISBN, 100 at a time, for every book in the catalogue, and kept in their own table
 `isbndb_books` and their own bucket `isbndb-covers`. Nothing is copied into `volumes`. The app shows a
 date or cover from there only for a book that has none from another source, and the description with the
-large cover (press and hold). Alerts and the health check don't use them, and
-the spreadsheet export leaves such dates out. A cover file is saved only for a
+large cover (press and hold). Alerts and the health check don't use them. A cover file is saved only for a
 book without one, and deleted once another source has it. At most 100 MB of covers are kept.
 
 Some ISBNs saved in the catalogue are wrong, so a book is used only when its title, volume number and

@@ -7,7 +7,6 @@ version line (☰ menu) shows once that change has reached your phone.
 
 - Fixed: some of ISBNdb's first covers and dates were for other books, where our own ISBN was wrong. Its
   details are now used only when the title, volume and author fit.
-- The spreadsheet export of your collection leaves out release dates that come only from ISBNdb.
 - Samurai Deeper Kyo's last four volumes are listed as the two books they were printed in, 35/36 and 37/38.
 - Every book is now checked before it is added, whichever source it came from: its title, volume and
   author or publisher have to be the series'. A novel, a book of the same name by someone else, or a
