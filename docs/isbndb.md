@@ -1,6 +1,6 @@
 # ISBNdb
 
-A paid ISBN catalogue. Only volume numbers and ISBNs are taken from it. The job (mode `isbndb`, every
+A paid ISBN catalogue. The job (mode `isbndb`, every
 10 minutes) asks it once about each series that has volumes without an ISBN, and notes the answer in
 `isbndb_test`.
 
@@ -37,6 +37,18 @@ where h.why not in ('ebook', 'a novel', 'another book');
 An ISBN from ISBNdb may only be saved with `isbndb_save`, which notes it in `admin.isbndb_isbns` with
 what the volume had before. It saves only in the steps `batch` and `on`.
 
+## Its dates, descriptions and covers
+
+They are asked for by ISBN, 100 at a time, for every book in the catalogue, and kept in their own table
+`isbndb_books` and their own bucket `isbndb-covers`. Nothing is copied into `volumes`. The app shows a
+date or cover from there only for a book that has none from another source, and the description with the
+large cover (press and hold). Alerts and the health check don't use them. A cover file is saved only for a
+book without one, and deleted once another source has it. At most 100 MB of covers are kept.
+
+ISBNdb's terms allow storing its data while the subscription is active, as far as the app needs it.
+Within 30 days of the subscription ending, everything but the bare ISBNs must be deleted, backups too, and a cover
+they say was withdrawn must go within 14 days. Nothing here deletes it by itself: run the step below.
+
 ## Relying on it less
 
 Every lookup of a series also looks for ISBNdb's ISBNs in the other sources, by title, as if they were
@@ -54,6 +66,7 @@ select admin.isbndb_remove_all();
 
 It can't be undone. It stops the lookups for good and removes:
 
+- its dates, descriptions and covers (the cover files go within about ten minutes, with the covers job);
 - the notes of what it found;
 - every ISBN only ISBNdb gave that is still on its volume, and the cover found by it (saved copies are deleted by
   the cover jobs afterwards);

@@ -85,6 +85,9 @@ export type Volume = {
   cover_link?: string | null;
   /** The cover's copy in Cloudflare R2 (see _shared/cover-copies.ts). */
   cover_copy?: string | null;
+  /** Only from ISBNdb, kept apart and shown where nothing else is known (see isbndbRows). */
+  isbndb_cover?: string | null;
+  description?: string | null;
   user_volumes: UserVolume[];
 };
 
@@ -110,6 +113,45 @@ async function selectVolumes(
   const old = await build(VOLUME_COLUMNS_V1);
   const rows = check(old) as Volume[] | null;
   return { data: (rows ?? []).map((v) => ({ ...v, covers_from: null, covers_to: null })), error: null };
+}
+
+type IsbndbRow = Pick<Volume, 'release_date' | 'date_approximate'> & {
+  isbn: string;
+  description?: string | null;
+  cover_path: string | null;
+};
+
+const lacksCover = (v: Volume) => !v.cover_path && !v.cover_link && !v.cover_copy;
+
+/**
+ * What ISBNdb's separate store has for volumes missing a date or cover, or with `descriptions`
+ * for all of them, by ISBN. Only used for showing, never saved. Empty without the store (removed, or not there yet)
+ * or an answer: the volumes then show as they are.
+ */
+async function isbndbRows(volumes: Volume[], descriptions = false): Promise<Map<string | null, IsbndbRow>> {
+  const wanted = volumes.filter((v) => v.isbn && (descriptions || !v.release_date || lacksCover(v)));
+  const isbns = [...new Set(wanted.map((v) => v.isbn!))];
+  const chunks = Array.from({ length: Math.ceil(isbns.length / 200) }, (_, i) => isbns.slice(i * 200, i * 200 + 200));
+  const answers = await Promise.all(
+    chunks.map((c) =>
+      supabase
+        .from('isbndb_books')
+        .select(`isbn, release_date, date_approximate, cover_path${descriptions ? ', description' : ''}`)
+        .in('isbn', c),
+    ),
+  ).catch(() => []);
+  return new Map(answers.flatMap((a) => (a.data ?? []) as unknown as IsbndbRow[]).map((r) => [r.isbn, r]));
+}
+
+/** ISBNdb's date and cover only where the volume has none from anywhere else. */
+export function fillFromIsbndb(v: Volume, r: IsbndbRow | undefined): Volume {
+  if (!r) return v;
+  return {
+    ...v,
+    ...(!v.release_date && r.release_date ? { release_date: r.release_date, date_approximate: r.date_approximate } : {}),
+    isbndb_cover: lacksCover(v) ? r.cover_path : null,
+    description: r.description ?? null,
+  };
 }
 
 /**
@@ -459,12 +501,14 @@ async function loadFollows(wishlist: boolean): Promise<LibraryEntry[]> {
     if (page.length < VOLUME_PAGE) break;
   }
 
+  const isbndb = await isbndbRows(volumes);
   return follows.map((f) => {
     const own = withCombinedBooks(
       f.series.anilist_id,
       withoutHollowSingles(volumes.filter((v) => v.series_id === f.series_id)),
     );
-    return { ...f, series: withCurrentProblems(f.series, own), volumes: own };
+    // Problems go by what our own sources have.
+    return { ...f, series: withCurrentProblems(f.series, own), volumes: own.map((v) => fillFromIsbndb(v, isbndb.get(v.isbn))) };
   });
 }
 
@@ -537,10 +581,11 @@ export async function loadSeries(seriesId: string): Promise<SeriesDetail> {
     (check(series) as Series).anilist_id,
     withoutHollowSingles(check(volumes) as unknown as Volume[]),
   );
+  const isbndb = await isbndbRows(own, true);
   return {
     series: withCurrentProblems(check(series) as Series, own),
     follow: check(follow) as UserSeries | null,
-    volumes: own,
+    volumes: own.map((v) => fillFromIsbndb(v, isbndb.get(v.isbn))),
     titles: [...new Set((check(titles) as { title: string }[]).map((t) => t.title))],
   };
 }

@@ -25,6 +25,7 @@ export function volumeCoverSources(v: {
   cover_checked_at?: string | null;
   cover_link?: string | null;
   cover_copy?: string | null;
+  isbndb_cover?: string | null;
 }): string[] {
   // A copy saved under older rules is skipped until the server checks it again.
   const fresh = v.cover_path ? isCurrentSavedCover(v.cover_path) : false;
@@ -39,7 +40,18 @@ export function volumeCoverSources(v: {
   const copy = v.cover_copy ? [coverCopyUrl(v.cover_copy)] : [];
   // Then the cover link the server checked (series nobody follows have no saved copy).
   const link = v.cover_link ? [v.cover_link] : [];
-  return [...new Set([...saved, ...copy, ...link, ...coverCandidates(v).filter((u) => !(checked && isGoogleCover(u)))])];
+  // ISBNdb's picture last, only for a volume without any of its own.
+  const isbndb =
+    v.isbndb_cover && SUPABASE_URL ? [`${SUPABASE_URL}/storage/v1/object/public/isbndb-covers/${v.isbndb_cover}`] : [];
+  return [
+    ...new Set([
+      ...saved,
+      ...copy,
+      ...link,
+      ...coverCandidates(v).filter((u) => !(checked && isGoogleCover(u))),
+      ...isbndb,
+    ]),
+  ];
 }
 
 /**
@@ -58,6 +70,7 @@ export function seriesCoverSources(
     cover_checked_at?: string | null;
     cover_link?: string | null;
     cover_copy?: string | null;
+    isbndb_cover?: string | null;
     source?: string;
   }[],
 ): string[] {

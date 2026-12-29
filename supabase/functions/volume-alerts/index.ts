@@ -13,7 +13,7 @@
 //   mode "catalog-more": adds a series known only from MangaUpdates, and looks up again a
 //                   series nobody follows (every 10 minutes at :01).
 //   mode "isbndb":  ISBNs from ISBNdb for the series still missing some, each asked about once
-//                   (every 10 minutes at :03). Needs ISBNDB_API_KEY. See docs/isbndb.md.
+//                   (every 10 minutes at :03), and its dates, descriptions and covers. Needs ISBNDB_API_KEY. See docs/isbndb.md.
 //   mode "catalog-links": checks cover links for volumes of series nobody follows, and saves
 //                   copies of them in Cloudflare R2 when switched on (every 10 minutes at :09).
 //   mode "inspect": reports a volume's saved cover and every cover source as the server sees
@@ -47,6 +47,7 @@ import {
 } from '../_shared/alerts.ts';
 import { releaseStates } from '../_shared/release.ts';
 import {
+  coverShapeOk,
   amazonPreviewUrl,
   coverCandidates,
   coverStorageLimit,
@@ -93,6 +94,7 @@ import {
   type SweepSeries,
 } from '../_shared/health.ts';
 import { creatorsOf } from '../_shared/creators.ts';
+import { ISBNDB_BULK, isbndbByIsbn } from '../_shared/isbndb-details.ts';
 import { englishComplete, englishPublishers, englishVolumes } from '../_shared/mangaupdates.ts';
 import { isbndbPicks, IsbndbRefused, isbndbVolume, isbndbVolumes, REFUSED, settler } from '../_shared/isbndb.ts';
 import { likelyEbook, LIST_RULES_UPDATED_AT, printVerdict, syncEnglishVolumes } from '../_shared/volume-lookup.ts';
@@ -2168,6 +2170,119 @@ async function isbndbRun(db: Client, dry: boolean) {
   return out;
 }
 
+const ISBNDB_BULKS_PER_RUN = 3; // requests of 100 ISBNs
+const ISBNDB_COVERS_MB = 100; // the most its cover files may take of the plan's 1 GB
+const ISBNDB_DETAILS_MS = 30e3;
+
+/**
+ * ISBNdb's date, description and, where we have none, cover for each book in the catalogue, kept
+ * apart in isbndb_books (see isbndb-details.ts). Runs in every step but 'off'.
+ */
+async function isbndbDetailsRun(db: Client) {
+  const key = env('ISBNDB_API_KEY');
+  if (!key) return 'no key yet';
+  const started = Date.now();
+  const out = { asked: 0, found: 0, covers: 0, noCover: 0, stopped: '' };
+  const { error: tidyErr } = await db.rpc('isbndb_details_tidy');
+  if (tidyErr) return `skipped: ${tidyErr.message}`;
+  const { data: held } = await db.from('isbndb_books').select('cover_bytes').not('cover_path', 'is', null).limit(1000);
+  let bytes = ((held ?? []) as { cover_bytes: number }[]).reduce((n, r) => n + r.cover_bytes, 0);
+  const { data, error } = await db.rpc('isbndb_details_next', { p_limit: ISBNDB_BULK * ISBNDB_BULKS_PER_RUN });
+  if (error) return `skipped: ${error.message}`;
+  const todo = (data ?? []) as { isbn: string; cover: boolean }[];
+  if (!todo.length) return 'nothing left to ask';
+  for (let i = 0; i < todo.length && Date.now() - started < ISBNDB_DETAILS_MS; i += ISBNDB_BULK) {
+    const asked = todo.slice(i, i + ISBNDB_BULK);
+    let found: Awaited<ReturnType<typeof isbndbByIsbn>>;
+    try {
+      found = await isbndbByIsbn(asked.map((a) => a.isbn), key);
+    } catch (e) {
+      out.stopped = e instanceof Error ? e.message : String(e);
+      break;
+    }
+    const now = new Date().toISOString();
+    // Saved before any picture, so a removal in between leaves no file behind.
+    const { data: rows, error: saveErr } = await db
+      .from('isbndb_books')
+      .upsert(
+        asked.map(({ isbn }) => ({
+          isbn,
+          release_date: found.get(isbn)?.release_date ?? null,
+          date_approximate: found.get(isbn)?.date_approximate ?? false,
+          description: found.get(isbn)?.description ?? null,
+          asked_at: now,
+        })),
+      )
+      .select('isbn');
+    if (saveErr) throw new Error(`ISBNdb details not saved: ${saveErr.message}`);
+    if (!rows?.length) return { ...out, stopped: 'removed' };
+    out.asked += asked.length;
+    out.found += found.size;
+    const queue = asked.filter((a) => a.cover);
+    const worker = async () => {
+      for (let a = queue.shift(); a; a = queue.shift()) {
+        // Out of time: not marked as tried, so it is asked about again.
+        if (Date.now() - started > ISBNDB_DETAILS_MS + 15e3) return;
+        const cover = await isbndbCover(found.get(a.isbn)?.images ?? []);
+        const path = cover && bytes + cover.bytes.length < ISBNDB_COVERS_MB * 1e6 ? `${a.isbn}-${Date.now().toString(36)}.${cover.ext}` : null;
+        if (cover && path) {
+          bytes += cover.bytes.length;
+          const { error: upErr } = await db.storage
+            .from('isbndb-covers')
+            .upload(path, cover.bytes, { contentType: cover.type, upsert: true, cacheControl: '86400' });
+          if (upErr) continue;
+        }
+        const { data: kept } = await db
+          .from('isbndb_books')
+          .update({ cover_path: path, cover_bytes: path ? cover!.bytes.length : 0, cover_tried_at: new Date().toISOString() })
+          .eq('isbn', a.isbn)
+          .select('isbn');
+        if (path && !kept?.length) await db.storage.from('isbndb-covers').remove([path]);
+        else if (path) out.covers++;
+        else out.noCover++;
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+  }
+  return out;
+}
+
+/** The first of ISBNdb's pictures that is a real cover, or null. */
+async function isbndbCover(urls: string[]) {
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+      if (!res.ok) {
+        await res.body?.cancel();
+        continue;
+      }
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      const size = imageSize(bytes);
+      if (!size || bytes.length > 3e6 || size.width < 200 || !coverShapeOk(size.width, size.height)) continue;
+      if (rejectCover(url, { ...size, bytes: bytes.length })) continue;
+      return { bytes, type: size.type, ext: size.type.split('/')[1].replace('jpeg', 'jpg') };
+    } catch {
+      // The next one.
+    }
+  }
+  return null;
+}
+
+/** Deletes ISBNdb's cover files no book uses any more: all of them, after a removal. */
+async function emptyIsbndbCoverTrash(db: Client) {
+  let removed = 0;
+  for (let round = 0; round < 10; round++) {
+    const { data } = await db.from('isbndb_cover_trash').select('path').limit(100);
+    const paths = ((data ?? []) as { path: string }[]).map((r) => r.path);
+    if (!paths.length) break;
+    const { error } = await db.storage.from('isbndb-covers').remove(paths);
+    if (error) return `stopped: ${error.message}`;
+    await db.from('isbndb_cover_trash').delete().in('path', paths);
+    removed += paths.length;
+  }
+  return removed;
+}
+
 /**
  * One series with ISBNs that only ISBNdb gave is looked up again with the other sources, each about
  * once a week: what they find is noted as confirmed, or stored in its place (see isbndbOnly), so
@@ -2455,6 +2570,7 @@ Deno.serve(async (req) => {
     if (mode === 'catalog') await catalogLane(db, dry, summary);
     if (mode === 'catalog-more') summary.more = await catalogMore(db, dry);
     if (mode === 'isbndb') {
+      if (!dry) summary.isbndbDetails = await isbndbDetailsRun(db).catch((e) => `failed: ${e instanceof Error ? e.message : e}`);
       summary.isbndb = await isbndbRun(db, dry);
       if (!dry) summary.isbndbRecheck = await isbndbRecheck(db);
     }
@@ -2476,6 +2592,7 @@ Deno.serve(async (req) => {
         Number(url.searchParams.get('number') ?? body.number),
         summary,
       );
+    if (mode === 'covers' && !dry) summary.isbndbCoversDeleted = await emptyIsbndbCoverTrash(db);
     if (mode === 'covers')
       await cacheCovers(
         db,

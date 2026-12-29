@@ -11,6 +11,8 @@ insert into public.volumes (id, series_id, number, isbn, cover_url, source, rele
   ('00000000-0000-0000-0000-000000000205', '00000000-0000-0000-0000-0000000002a1', 5, null, null, 'manual', null),
   ('00000000-0000-0000-0000-000000000211', '00000000-0000-0000-0000-0000000002a2', 1, '9781975346485', 'https://example.com/o.jpg', 'imported', '2021-01-01');
 insert into public.isbndb_test (series_id, kind, found) values ('00000000-0000-0000-0000-0000000002a1', 'empty', '[{"isbn":"9781787740013"}]');
+insert into public.isbndb_books (isbn, release_date, description, cover_path) values
+  ('9781787740044', '2020-02-02', 'About it', 'x.jpg'), ('9781975346485', null, null, 'y.jpg');
 create temp table untouched as select to_jsonb(v) j from public.volumes v
   where id in ('00000000-0000-0000-0000-000000000204', '00000000-0000-0000-0000-000000000205', '00000000-0000-0000-0000-000000000211');
 create temp table isbns (n integer, isbn text);
@@ -59,8 +61,18 @@ begin
   if not exists (select 1 from admin.catalog_changes where changes::text like '%' || n[1] || '%') then
     raise exception 'the change log had nothing to clean: this check proves nothing';
   end if;
+  -- Its details: another source's cover makes theirs unneeded; the rest go with the removal.
+  update public.volumes set cover_checked_at = now(), cover_path = 'own.jpg' where isbn = '9781975346485';
+  delete from untouched where j ->> 'isbn' = '9781975346485';
+  perform public.isbndb_details_tidy();
+  if (select array_agg(path) from public.isbndb_cover_trash) is distinct from array['y.jpg'] then raise exception 'the wrong cover was dropped'; end if;
+  update public.volumes set cover_checked_at = now(), cover_url = null where isbn = n[8];
+  if public.isbndb_details_next(100) -> 0 is distinct from jsonb_build_object('isbn', n[8], 'cover', true)
+    or public.isbndb_details_next(100)::text like '%9781975346485%' then
+    raise exception 'asked about the wrong books: %', public.isbndb_details_next(100);
+  end if;
   r := admin.isbndb_remove_all();
-  if r <> '{"isbns_from_isbndb":6,"cleared":2,"volumes_removed":1,"left_from_other_sources":3,"test_results_removed":1}'::jsonb || jsonb_build_object('log_entries_removed', r -> 'log_entries_removed') then
+  if r <> '{"isbns_from_isbndb":6,"cleared":2,"volumes_removed":1,"left_from_other_sources":3,"test_results_removed":1,"details_removed":2}'::jsonb || jsonb_build_object('log_entries_removed', r -> 'log_entries_removed') then
     raise exception 'the removal did %', r;
   end if;
   if not exists (select 1 from public.volumes where series_id = s and number = 1 and isbn is null and source = 'imported'
@@ -82,6 +94,9 @@ begin
   if exists (select 1 from untouched t where not exists (select 1 from public.volumes v where to_jsonb(v) = t.j)) then
     raise exception 'a volume ISBNdb had nothing to do with changed';
   end if;
+  if exists (select 1 from public.isbndb_books) or not exists (select 1 from public.isbndb_cover_trash where path = 'x.jpg') then
+    raise exception 'ISBNdb details stayed';
+  end if;
   if exists (select 1 from admin.isbndb_isbns) or exists (select 1 from public.isbndb_test)
     or exists (select 1 from admin.catalog_changes c join isbns i on i.n in (1, 2, 6, 7) and to_jsonb(c)::text like '%' || i.isbn || '%') then
     raise exception 'something from ISBNdb is left';
@@ -92,6 +107,8 @@ begin
   end if;
   -- Nothing comes back, from a run already under way or later.
   insert into public.isbndb_test (series_id, kind) values (s, 'empty');
+  insert into public.isbndb_books (isbn) values (n[1]);
+  if exists (select 1 from public.isbndb_books) or public.isbndb_details_next(9) <> '[]' then raise exception 'ISBNdb details came back'; end if;
   if public.isbndb_save(s, 1, 'standard', n[1]) or exists (select 1 from public.isbndb_test) or public.isbndb_run_next(200) <> '[]' then
     raise exception 'ISBNdb still works after the removal';
   end if;
@@ -100,6 +117,11 @@ begin
 end $$;
 
 set local role authenticated;
+select isbn, description from public.isbndb_books;
+do $$ begin
+  insert into public.isbndb_books (isbn) values ('9781787740013');
+  raise exception 'a user can write ISBNdb details';
+exception when insufficient_privilege then null; end $$;
 do $$ begin
   perform public.isbndb_save('00000000-0000-0000-0000-0000000002a1', 1, 'standard', '9781787740013');
   raise exception 'a user can save as ISBNdb';
