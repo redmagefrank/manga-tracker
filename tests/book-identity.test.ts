@@ -1,0 +1,166 @@
+// The check every ISBN passes before it is saved: is it this volume of this series? The wrong books
+// here were all in the catalogue on Dec 29, 2026.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { bookIdentity, seriesIdentity, settleByNeighbours } from '../supabase/functions/_shared/book-identity.ts';
+import { aniListCreators, type Creators } from '../supabase/functions/_shared/creators.ts';
+import { isbnGate } from '../supabase/functions/_shared/isbn-gate.ts';
+
+const by = (story: string, art = story, extra: Partial<Creators> = {}): Creators => ({
+  ...aniListCreators({
+    id: 1,
+    staff: {
+      edges: [
+        { role: 'Story', node: { name: { full: story } } },
+        { role: 'Art', node: { name: { full: art } } },
+      ],
+    },
+  }),
+  ...extra,
+});
+const check = (
+  series: { names: string[]; creators: Creators | null; publishers?: string[] },
+  number: number,
+  title: string,
+  authors: string[],
+  publisher = '',
+  isbn = '9780000000002',
+  edition = 'standard',
+) => {
+  const id = seriesIdentity([series.names[0]], series.names.slice(1), series.creators, series.publishers ?? []);
+  const r = bookIdentity({ title, authors, publisher, isbn }, { edition, number }, id);
+  return r.why ? `${r.verdict}: ${r.why}` : r.verdict;
+};
+
+test('a book of the same name by someone else is refused', () => {
+  const corpse = { names: ['Living Corpse'], creators: by('Hino'), publishers: ['Dark Horse'] };
+  assert.equal(check(corpse, 1, 'The Living Corpse', ['Leo Tolstoy'], 'Kessinger'), 'refused: another book');
+  const potion = { names: ['Love Potion'], creators: by('Yoshihara'), publishers: ['June'] };
+  assert.equal(check(potion, 1, 'Love Potion', ['Sandra Hill'], 'HarperCollins'), 'refused: another book');
+  // Another manga of the name, by neither its author nor its publisher.
+  const bastard = { names: ['Bastard'], creators: by('Kim', 'Hwang'), publishers: ['Seven Seas'] };
+  assert.equal(check(bastard, 5, 'Bastard!!, Vol. 5', ['Kazushi Hagiwara'], 'VIZ Media LLC'), 'refused: another book');
+  assert.equal(check(bastard, 5, 'Bastard, Vol. 5', ['Carnby Kim', 'Youngchan Hwang'], 'Seven Seas'), 'confirmed');
+});
+
+test("the parent series' books are refused, whatever other names were saved", () => {
+  const g = { names: ['GANTZ:G', 'Gantz', 'Gantz G'], creators: by('Oku', 'Iizuka', { parents: ['Gantz'] }), publishers: ['Dark Horse'] };
+  assert.equal(check(g, 4, 'Gantz, Vol. 4', ['Hiroya Oku'], 'Dark Horse'), "refused: another series' book");
+  assert.equal(check(g, 2, 'Gantz G Volume 2', ['Hiroya Oku', 'Keita Iizuka'], 'Dark Horse'), 'confirmed');
+});
+
+test('a light novel is refused, and the manga of the same name is not', () => {
+  const s = { names: ['Strike the Blood'], creators: by('Mikumo', 'Tate', { novel: true }), publishers: ['Yen Press'] };
+  assert.equal(check(s, 10, 'Strike the Blood, Vol. 10', ['Gakuto Mikumo'], 'Yen On'), 'refused: a novel');
+  assert.equal(check(s, 10, 'Strike the Blood, Vol. 10 (light novel)', ['Gakuto Mikumo'], 'Yen Press'), 'refused: a novel');
+  assert.equal(check(s, 10, 'Strike the Blood, Vol. 10 (manga)', ['Gakuto Mikumo', 'TATE'], 'Yen Press'), 'confirmed');
+  // J-Novel Club prints a few manga.
+  const own = { names: ['Animeta!'], creators: by('Hanamura'), publishers: ['J-Novel'] };
+  assert.equal(check(own, 1, 'Animeta! Volume 1', ['Yaso Hanamura'], 'J-Novel Club'), 'confirmed');
+});
+
+test('titles and names as catalogues write them are the same book', () => {
+  const ok = (names: string[], who: string, pub: string, n: number, title: string, author: string) =>
+    assert.equal(check({ names, creators: by(who), publishers: [pub] }, n, title, [author], pub), 'confirmed', title);
+  ok(['Trinity Seven: The Seven Magicians'], 'Saito', 'Yen Press', 18, 'Trinity Seven, Vol. 18 : The Seven Magicians', 'Kenji Saito');
+  ok(['Haikyu!!'], 'Furudate', 'VIZ Media', 20, 'Haikyu!! 20: Particular', 'Haruichi Furudate');
+  ok(['Monster'], 'Urasawa', 'VIZ Media', 12, "Naoki Urasawa's Monster, Vol. 12", 'Naoki Urasawa');
+  ok(['Peach Girl'], 'Ueda', 'Tokyopop', 6, 'Peach Girl #6', 'Miwa Ueda');
+  ok(['Eyeshield 21'], 'Inagaki', 'VIZ Media', 32, 'Eyeshield 21 32', 'Riichiro Inagaki');
+  ok(['A White Rose in Bloom'], 'Nakamura', 'Seven Seas', 1, 'White Rose in Bloom Vol. 1', 'Asumiko Nakamura');
+  ok(['Samurai Deeper Kyo'], 'Kamijo', 'Tokyopop', 24, 'Samurai Deeper Kyo Volume 24', 'Akimine Kamijyo');
+  // A record without the number doesn't contradict the source that gave it.
+  ok(['Banana Fish'], 'Yoshida', 'VIZ Media', 12, 'Banana fish.', 'Akimi Yoshida');
+});
+
+test('what nothing proves is unconfirmed, not refused', () => {
+  const s = { names: ['Rainbows After Storms'], creators: by('Kobachi'), publishers: ['VIZ Media'] };
+  // A distributor says nothing about the publisher; the ISBN's block does.
+  assert.equal(check(s, 9, 'Rainbows After Storms, Vol. 9', [], 'Arotahi Agency', '9780473000001'), 'unconfirmed: no author or publisher given');
+  assert.equal(check(s, 9, 'Rainbows After Storms, Vol. 9', [], 'Arotahi Agency', '9781974750001'), 'confirmed');
+  assert.equal(check(s, 9, 'Rainbows After Storms, Vol. 9', ['A Translator'], 'VIZ Media'), 'unconfirmed: another author');
+  assert.equal(check(s, 9, 'Rainbows After Storms, Vol. 8', ['Luka Kobachi'], 'VIZ Media'), 'unconfirmed: another volume number');
+  // Nothing known about the series: no reason to refuse a book either.
+  assert.equal(check({ names: ['Model'], creators: null }, 1, 'Model 1', ['So-Young Lee'], 'Small Press'), 'unconfirmed: no author or publisher given');
+});
+
+test("a series' confirmed books settle the ones around them, and another series' never do", () => {
+  const book = (isbn: string, verdict: 'confirmed' | 'unconfirmed', why?: 'another author' | 'another title') => ({
+    isbn,
+    identity: { verdict, why },
+  });
+  const verdicts = (b: ReturnType<typeof book>[]) => settleByNeighbours(b).map((x) => x.identity.verdict);
+  const two = [book('9781974750001', 'confirmed'), book('9781974750018', 'confirmed')];
+  assert.deepEqual(verdicts([...two, book('9781974750025', 'unconfirmed', 'another author')]).at(-1), 'confirmed');
+  assert.deepEqual(verdicts([...two, book('9781974750025', 'unconfirmed', 'another title')]).at(-1), 'unconfirmed');
+  assert.deepEqual(verdicts([...two, book('9781421500025', 'unconfirmed', 'another author')]).at(-1), 'unconfirmed');
+  // Loveless: every book by the other Loveless's author.
+  assert.deepEqual(verdicts([1, 2, 3].map((n) => book(`978142150002${n}`, 'unconfirmed', 'another author'))), ['unconfirmed', 'unconfirmed', 'unconfirmed']);
+});
+
+/** isbn_checks alone. */
+function checksTable(rows: Record<string, unknown>[] = []) {
+  return {
+    rows,
+    from: () => ({
+      select: () => ({ eq: async () => ({ data: rows }) }),
+      upsert: async (more: Record<string, unknown>[]) => {
+        for (const m of more) {
+          const i = rows.findIndex((r) => r.isbn === m.isbn);
+          if (i < 0) rows.push(m);
+          else rows[i] = m;
+        }
+        return { error: null };
+      },
+    }),
+  };
+}
+
+test('the check reads the ISBN\'s own record, remembers it, and lets nothing through in an outage', async () => {
+  const real = globalThis.fetch;
+  const id = seriesIdentity(['Gente'], [], by('Ono'), ['VIZ Media']);
+  const good = { isbn: '9781421532547', edition: 'standard', number: 1 };
+  const bad = { isbn: '9780131944138', edition: 'standard', number: 2 };
+  let asked = 0;
+  let up = false;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    asked++;
+    if (!up) return new Response('', { status: 503 });
+    const view = new URL(String(input)).searchParams.get('jscmd');
+    const book = (title: string, author: string, publisher: string) => {
+      const b = { title, authors: [{ name: author }], publishers: [publisher] };
+      return view === 'details' ? { details: b } : b;
+    };
+    return Response.json({
+      [`ISBN:${good.isbn}`]: book('Gente, Vol. 1', 'Natsume Ono', 'VIZ Media'),
+      [`ISBN:${bad.isbn}`]: book('Gente', 'Maria Jose de la Fuente', 'Prentice Hall'),
+    });
+  }) as typeof fetch;
+  try {
+    const db = checksTable();
+    const down = isbnGate(db, 's', id);
+    assert.deepEqual([...(await down.check([good, bad]))], []);
+    assert.equal(down.unchecked.size, 2);
+    assert.equal(db.rows.length, 0);
+    up = true;
+    assert.deepEqual([...(await isbnGate(db, 's', id).check([good, bad]))], [
+      [good.isbn, 'confirmed'],
+      [bad.isbn, 'refused'],
+    ]);
+    assert.equal(db.rows.find((r) => r.isbn === bad.isbn)?.book, 'Gente | Maria Jose de la Fuente | Prentice Hall');
+    const before = asked;
+    assert.equal((await isbnGate(db, 's', id).check([bad])).get(bad.isbn), 'refused');
+    assert.equal(asked, before, 'asked again about a book already checked');
+    // Something speaks against it: held back, not saved as unconfirmed.
+    db.rows.find((r) => r.isbn === bad.isbn)!.verdict = 'unconfirmed';
+    db.rows.find((r) => r.isbn === bad.isbn)!.why = 'another author';
+    assert.equal((await isbnGate(db, 's', id).check([bad])).get(bad.isbn), 'held');
+    // A person's word stands.
+    db.rows.find((r) => r.isbn === bad.isbn)!.checked_by = 'person';
+    db.rows.find((r) => r.isbn === bad.isbn)!.verdict = 'confirmed';
+    assert.equal((await isbnGate(db, 's', id).check([bad])).get(bad.isbn), 'confirmed');
+  } finally {
+    globalThis.fetch = real;
+  }
+});

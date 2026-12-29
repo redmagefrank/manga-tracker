@@ -12,6 +12,8 @@ export type BookListing = {
   approximateDate?: boolean;
   isbn13?: string | null;
   thumbnail?: string | null;
+  /** The catalogue it came from. */
+  source?: string;
 };
 
 export type ParsedVolume = {

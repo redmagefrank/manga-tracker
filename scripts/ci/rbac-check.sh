@@ -10,6 +10,7 @@
 # tests/rbac/ebooks.sql checks that a known ebook's ISBN never gets onto a book.
 # tests/rbac/isbndb.sql checks which series ISBNdb is asked about, and that users cannot reach it.
 # tests/rbac/isbndb-removal.sql checks that everything from ISBNdb can be taken out again, and only that.
+# tests/rbac/isbn-checks.sql checks which ISBNs are due a check, and that a person's word on one stands.
 #
 #   PSQL="psql -h 127.0.0.1 -U postgres" scripts/ci/rbac-check.sh
 set -euo pipefail
@@ -27,6 +28,7 @@ done
 # These two first, before the next two hand out rights to everything, as Supabase does.
 run -d "$DB" < tests/rbac/isbndb.sql
 run -d "$DB" < tests/rbac/isbndb-removal.sql
+run -d "$DB" < tests/rbac/isbn-checks.sql
 run -d "$DB" < tests/rbac/checks.sql
 run -d "$DB" < tests/rbac/functions.sql
 run -d "$DB" < tests/rbac/server-log.sql
