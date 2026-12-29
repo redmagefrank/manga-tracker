@@ -84,7 +84,7 @@ export function isbndbListings(
  * The long title often holds the volume number the short one lacks ("Darwin's Game" and
  * "Darwin's Game Vol. 2"), so it is the one read when it only adds to the short one.
  */
-function fullTitle(b: IsbndbBook): { title: string; subtitle: string | null } {
+export function fullTitle(b: IsbndbBook): { title: string; subtitle: string | null } {
   const short = b.title?.trim() ?? '';
   const long = b.title_long?.trim() ?? '';
   if (!short || long.toLowerCase().startsWith(short.toLowerCase())) return { title: long || short, subtitle: null };
