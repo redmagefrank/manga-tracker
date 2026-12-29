@@ -8,6 +8,7 @@ import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { displayTitle, mangaByIds, searchManga, type AniListManga } from '@/lib/anilist';
 import { coverCandidates } from '@shared/cover-sources.ts';
+import { titleCase } from '@shared/volume-parse.ts';
 
 import { SeriesCover } from '@/components/series-cover';
 import {
@@ -31,6 +32,7 @@ import {
   addSeriesFromAniList,
   libraryMatches,
   loadWishlist,
+  nameMatches,
   removeFromLibrary,
   seriesWithEnglishVolumes,
   titleIndexMatches,
@@ -199,19 +201,93 @@ function metaLine(m: AniListManga) {
     .join(' · ');
 }
 
+/**
+ * What a result's card shows and does. Every result not in the library yet opens this card, so
+ * nothing is added before "Add to my library" or "Wishlist" is tapped.
+ */
+type Choice = {
+  key: string;
+  title: string;
+  otherNames: string[];
+  meta: string;
+  covers: string[];
+  color: string | null;
+  /** This series among the library's or the wishlist's entries. */
+  findIn: (entries: LibraryEntry[]) => LibraryEntry | undefined;
+  add: (wishlist: boolean) => Promise<{ seriesId: string }>;
+};
+
+function aniListChoice(m: Found): Choice {
+  // English title on top, romaji underneath. Japanese and alternate names still match the search but aren't shown.
+  const [title = displayTitle(m), ...otherNames] = distinctNames([m.title.english, m.title.romaji]).concat(
+    m.title.english || m.title.romaji ? [] : distinctNames([m.title.native]),
+  );
+  return {
+    key: `al-${m.id}`,
+    title,
+    otherNames,
+    meta: metaLine(m),
+    covers: coversOf(m),
+    color: m.coverImage.color,
+    findIn: (entries) => libraryMatches(entries, m),
+    add: (wishlist) => addSeriesFromAniList(m, { wishlist }),
+  };
+}
+
+function knownChoice(e: KnownEdition): Choice {
+  return {
+    key: `known-${e.key}`,
+    title: e.title,
+    otherNames: [],
+    meta: e.note,
+    covers: coverCandidates({ isbn: e.isbns[0], cover_url: null }),
+    color: null,
+    findIn: (entries) => nameMatches(entries, e.title),
+    add: (wishlist) => addKnownEdition(e, { wishlist }),
+  };
+}
+
+const catalogMeta = (c: CatalogSeries) => `Manga · ${c.volumes} English volume${c.volumes === 1 ? '' : 's'}`;
+
+function catalogChoice(c: CatalogSeries): Choice {
+  return {
+    key: `cat-${c.name}`,
+    title: c.name,
+    otherNames: [],
+    meta: catalogMeta(c),
+    covers: c.coverUrl ? [c.coverUrl] : [],
+    color: null,
+    findIn: (entries) => nameMatches(entries, c.name),
+    add: (wishlist) => addSeriesByName(c.name, { coverUrl: c.coverUrl, wishlist }),
+  };
+}
+
+/** For a series no source has: its volumes are looked up by the typed name. */
+function typedChoice(name: string): Choice {
+  return {
+    key: `typed-${name}`,
+    title: titleCase(name),
+    otherNames: [],
+    meta: 'Its volumes are looked up by this name',
+    covers: [],
+    color: null,
+    findIn: (entries) => nameMatches(entries, name),
+    add: (wishlist) => addSeriesByName(name, { wishlist }),
+  };
+}
+
 export default function Search() {
   const { library } = useLibrary();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<{ query: string; items: Found[] } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<Found | null>(null);
+  const [preview, setPreview] = useState<Choice | null>(null);
   const [showAll, setShowAll] = useState(false);
   const cache = useRef(new Map<string, Found[]>());
   // Series found in Open Library's catalogue, for ones AniList doesn't have.
   const [catalog, setCatalog] = useState<{ query: string; items: CatalogSeries[] } | null>(null);
   const catalogCache = useRef(new Map<string, CatalogSeries[]>());
-  const [adding, setAdding] = useState(false);
 
   useEffect(() => {
     const q = query.trim();
@@ -391,7 +467,7 @@ export default function Search() {
       suggestions.push({
         key,
         title: c.name,
-        meta: `Manga · ${c.volumes} English volume${c.volumes === 1 ? '' : 's'}`,
+        meta: catalogMeta(c),
         coverUrl: c.coverUrl,
         coverColor: null,
       });
@@ -402,49 +478,26 @@ export default function Search() {
     };
   }, [active, library, items, query, catalog]);
 
-  // Adds a built-in edition or a catalogue series straight away and opens it.
-  async function addDirect(add: () => Promise<{ seriesId: string }>) {
-    if (adding) return;
-    setAdding(true);
-    try {
-      const result = await add();
-      router.replace({ pathname: '/series/[id]', params: { id: result.seriesId } });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-      setAdding(false);
-    }
+  function showChoice(choice: Choice) {
+    setPreview(choice);
+    setShowAll(false);
   }
 
   function select(s: Suggestion) {
     const target = byKey.get(s.key);
     if (!target) return;
-    if (target.kind === 'known') return void addDirect(() => addKnownEdition(target.edition));
-    if (target.kind === 'catalog')
-      return void addDirect(() => addSeriesByName(target.series.name, target.series.coverUrl));
+    if (target.kind === 'known') return showChoice(knownChoice(target.edition));
+    if (target.kind === 'catalog') return showChoice(catalogChoice(target.series));
     if (target.kind === 'library') {
       router.push({ pathname: '/series/[id]', params: { id: target.entry.series_id } });
     } else if (target.inLibrary) {
       router.push({ pathname: '/series/[id]', params: { id: target.inLibrary.series_id } });
     } else {
-      setPreview(target.manga);
-      setShowAll(false);
+      showChoice(aniListChoice(target.manga));
     }
   }
 
   const theme = useTheme();
-  const [addingByName, setAddingByName] = useState(false);
-  // For a series AniList doesn't have: its volumes are looked up by the typed name.
-  async function addByName() {
-    setAddingByName(true);
-    try {
-      const result = await addSeriesByName(query);
-      router.replace({ pathname: '/series/[id]', params: { id: result.seriesId } });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-      setAddingByName(false);
-    }
-  }
-
   const ranked = useMemo(
     () => rankByQuery(items, mangaTitles, query, mangaSynonyms).map((r) => r.item),
     [items, query],
@@ -489,9 +542,9 @@ export default function Search() {
         </Card>
       ) : null}
       {query.trim().length >= 2 && !waiting && suggestions.length === 0 ? (
-        <Pressable onPress={addByName} disabled={addingByName} accessibilityRole="button">
+        <Pressable onPress={() => showChoice(typedChoice(query.trim()))} accessibilityRole="button">
           <T size={13} weight="600" color={theme.accent}>
-            {addingByName ? 'Adding…' : `Can't find it? Add "${query.trim()}" by its name`}
+            {`Can't find it? Add "${query.trim()}" by its name`}
           </T>
         </Pressable>
       ) : null}
@@ -512,13 +565,13 @@ export default function Search() {
       ) : null}
       <ErrorText error={error} />
 
-      {preview ? <ResultCard manga={preview} library={library} onError={setError} /> : null}
+      {preview ? <ResultCard key={preview.key} choice={preview} library={library} onError={setError} /> : null}
 
       {showAll && !preview ? (
         <>
           {!waiting && ranked.length === 0 ? <T secondary>No matches.</T> : null}
           {ranked.map((m) => (
-            <ResultCard key={m.id} manga={m} library={library} onError={setError} />
+            <ResultCard key={m.id} choice={aniListChoice(m)} library={library} onError={setError} />
           ))}
         </>
       ) : null}
@@ -527,24 +580,24 @@ export default function Search() {
 }
 
 function ResultCard({
-  manga: m,
+  choice,
   library,
   onError,
 }: {
-  manga: Found;
+  choice: Choice;
   library: LibraryEntry[] | null;
   onError: (e: string) => void;
 }) {
   const theme = useTheme();
   const [adding, setAdding] = useState(false);
-  const inLibrary = library ? libraryMatches(library, m) : undefined;
+  const inLibrary = library ? choice.findIn(library) : undefined;
   const [wishlist, setWishlist] = useState<LibraryEntry[] | null>(null);
   useEffect(() => {
     void loadWishlist()
       .then(setWishlist)
       .catch(() => setWishlist([]));
   }, []);
-  const onWishlist = wishlist ? libraryMatches(wishlist, m) : undefined;
+  const onWishlist = wishlist ? choice.findIn(wishlist) : undefined;
   // The wishlisted series' id while it's on the wishlist (tapping the star again takes it off).
   const [wished, setWished] = useState<string | null>(null);
   const wishedId = wished ?? onWishlist?.series_id ?? null;
@@ -565,15 +618,11 @@ function ResultCard({
     }
     setAdding(false);
   }
-  // English title on top, romaji underneath. Japanese and alternate names still match the search but aren't shown.
-  const [main, ...others] = distinctNames([m.title.english, m.title.romaji]).concat(
-    m.title.english || m.title.romaji ? [] : distinctNames([m.title.native]),
-  );
 
   async function add(toWishlist = false) {
     setAdding(true);
     try {
-      const result = await addSeriesFromAniList(m, { wishlist: toWishlist });
+      const result = await choice.add(toWishlist);
       if (toWishlist) {
         setWished(result.seriesId);
         setAdding(false);
@@ -595,22 +644,22 @@ function ResultCard({
             aspectRatio: 2 / 3,
             borderRadius: 10,
             overflow: 'hidden',
-            backgroundColor: m.coverImage.color ?? theme.backgroundSelected,
+            backgroundColor: choice.color ?? theme.backgroundSelected,
           }}
         >
-          <SeriesCover sources={coversOf(m)} />
+          <SeriesCover sources={choice.covers} />
         </View>
         <View style={{ flex: 1, gap: 2 }}>
           <T size={17} weight="700">
-            {main}
+            {choice.title}
           </T>
-          {others.map((n) => (
+          {choice.otherNames.map((n) => (
             <T key={n} size={13} secondary>
               {n}
             </T>
           ))}
           <T size={12} secondary>
-            {metaLine(m)}
+            {choice.meta}
           </T>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.two }}>
             {inLibrary ? (

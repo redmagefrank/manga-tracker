@@ -3,6 +3,12 @@
 What changed in Manga Tracker, newest first. The label in quotes is what the app's
 version line (☰ menu) shows once that change has reached your phone.
 
+## December 28, 2026
+
+- "search choice": every search result now asks "Add to my library" or "Wishlist" first. Series that
+  only Open Library lists, the built-in editions and "Add by its name" used to go straight into the
+  library when tapped.
+
 ## December 26, 2026
 
 - One series that takes too long to look up no longer blocks the others. "Version", with 41 books
