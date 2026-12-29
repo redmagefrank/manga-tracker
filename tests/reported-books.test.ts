@@ -259,46 +259,6 @@ test('reported: Barrage is found under "Barrage (manga)" on Wikipedia', async ()
   }
 });
 
-// Moriarty the Patriot 17, 20 and 21, Tamon's B-Side, Sasaki and Miyano (Dec 29): their volumes are
-// in the series' own article, which the search for a "List of ... chapters" doesn't turn up.
-test('reported: a series is found in its own Wikipedia article when the search leaves it out', async () => {
-  const { wikipediaVolumes } = await import('../supabase/functions/_shared/wikipedia.ts');
-  const realFetch = globalThis.fetch;
-  const list = (isbn: string) => `{{Graphic novel list/header
-| Language = Japanese
-}}
-{{Graphic novel list
-| VolumeNumber    = 1
-| OriginalRelDate = November 4, 2016
-| OriginalISBN    = 978-4-08-880827-7
-| LicensedRelDate = October 6, 2020
-| LicensedISBN    = ${isbn}
-}}
-{{Graphic novel list/footer}}`;
-  // A redirect answers with the title of the article it leads to.
-  const pages: Record<string, { title: string; wikitext: string }> = {
-    'Moriarty the Patriot': { title: 'Moriarty the Patriot', wikitext: list('978-1-9747-1715-6') },
-    'Alice in the Country of Clover': { title: 'Alice in the Country of Hearts', wikitext: list('978-1-4278-1769-3') },
-    'Pluto (manga)': { title: 'Pluto: Urasawa x Tezuka', wikitext: list('978-1-4215-1918-0') },
-  };
-  globalThis.fetch = (async (input: string | URL | Request) => {
-    const p = new URL(String(input)).searchParams;
-    if (p.get('list') === 'search') return Response.json({ query: { search: [{ title: 'Professor Moriarty' }] } });
-    if (p.get('list') === 'allpages') return Response.json({ query: { allpages: [] } });
-    const page = pages[p.get('page') ?? ''];
-    return Response.json(page ? { parse: page } : { error: { code: 'missingtitle' } });
-  }) as typeof fetch;
-  try {
-    const isbns = async (name: string) => (await wikipediaVolumes([name])).volumes.map((v) => v.isbn);
-    assert.deepEqual(await isbns('Moriarty the Patriot'), ['9781974717156']);
-    // Leads to another series' article: its volumes aren't this one's.
-    assert.deepEqual(await isbns('Alice in the Country of Clover'), []);
-    assert.deepEqual(await isbns('Pluto'), ['9781421519180']);
-  } finally {
-    globalThis.fetch = realFetch;
-  }
-});
-
 test('reported: a series with volumes but no book for any of them shows in Needs attention at once (Barrage)', async () => {
   const { immediateProblems, stillProblems } = await import('../supabase/functions/_shared/health.ts');
   const vol = (isbn: string | null, source = 'inferred') => ({

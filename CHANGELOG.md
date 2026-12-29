@@ -9,8 +9,6 @@ version line (☰ menu) shows once that change has reached your phone.
   Rose Princess 2-7 and 9, Wild Ones 5-9, Moriarty the Patriot 17, 20 and 21 and others, and all 17
   hardcovers of Soul Eater: The Perfect Edition. Three first volumes that showed another book's
   cover are put right.
-- Wikipedia's volume lists are found for many more series: a list inside the series' own article was
-  missed whenever Wikipedia's search didn't bring that article up.
 - Press and hold a cover to read what the book is about, where ISBNdb has a description.
 - Books without a release date or cover from any other source show ISBNdb's. Its details are kept
   apart from our own and go with the same one-step removal.
