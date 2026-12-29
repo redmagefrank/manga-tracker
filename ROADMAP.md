@@ -15,8 +15,6 @@ changes that ship over the air.
 
 - **Screenshot in bug reports**: already built and shipped; the picker switches on by itself
   once the new install is on a phone.
-- **Share-sheet export**: exporting already falls back to saving a file where sharing isn't
-  in the installed app; sharing turns on with the new install.
 - **Barcode scanning** (planned, not built):
   1. A **Scan** button on My Manga next to Add a series opens the camera (Expo's camera
      library reads barcodes; Android asks for camera permission once).

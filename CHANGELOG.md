@@ -5,6 +5,7 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 29, 2026
 
+- Export to spreadsheet is gone from Settings for now. It may come back later.
 - Samurai Deeper Kyo's last four volumes are listed as the two books they were printed in, 35/36 and 37/38.
 - Every book is now checked before it is added, whichever source it came from: its title, volume and
   author or publisher have to be the series'. A novel, a book of the same name by someone else, or a
