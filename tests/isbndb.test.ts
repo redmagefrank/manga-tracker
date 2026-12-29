@@ -2,13 +2,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { aniListCreators, mangaUpdatesCreators } from '../supabase/functions/_shared/creators.ts';
 import {
+  bookDoubt,
   isbndbPicks,
   isbndbListings,
   isbndbMatches,
   isbndbVolumes,
   IsbndbRefused,
+  settler,
   type IsbndbBook,
+  type IsbndbMatch,
 } from '../supabase/functions/_shared/isbndb.ts';
 
 const book = (title: string, isbn13: string, more: Partial<IsbndbBook> = {}): IsbndbBook => ({
@@ -30,9 +34,9 @@ test('ISBNdb: printed volumes are matched, and ebooks, novels and other books ar
       book("Darwin's Game", '9781787740020', { title_long: "Darwin's Game Vol. 2" }),
       book("Darwin's Game Vol. 3", '9781787740037', { binding: 'Kindle Edition' }),
       book("Darwin's Game Vol. 4", '9781787740044', { date_published: '2027-02-01' }),
-      book("Darwin's Game Vol. 5", '9781787740051', { publisher: 'Yen On' }),
+      book("Darwin's Game Vol. 5", '9781787740051', { publisher: 'Tantor Audio' }),
       book("Darwin's Game Vol. 6", '9781787740068', { language: 'fr' }),
-      book("Darwin's Game Vol. 7", '9781787740075', { publisher: 'Some Novel House' }),
+      book("Darwin's Game Vol. 1", '9781787740075', { publisher: 'Yen On' }), // weighed later, after the others
       book("Darwin's Game Vol. 8", '9781787740082', { date_published: 1999 }),
       book('Another Game Vol. 9', '9781787740099'),
       book("Darwin's Game Vol. 10", '9782355927157'),
@@ -43,6 +47,7 @@ test('ISBNdb: printed volumes are matched, and ebooks, novels and other books ar
     { edition: 'standard', number: 1, isbn: '9781787740013' },
     { edition: 'standard', number: 2, isbn: '9781787740020' },
     { edition: 'standard', number: 1, isbn: '9781787740006' }, // the hardcover, after the paperback
+    { edition: 'standard', number: 1, isbn: '9781787740075' },
   ]);
   // Its dates and pictures are never passed on.
   assert.ok(listings.every((l) => !l.publishedDate && !l.thumbnail));
@@ -70,12 +75,16 @@ test('ISBNdb: the second name is asked only when the first finds nothing, and a 
   }) as typeof fetch;
   try {
     const both = ['A Couple of Cuckoos', 'Kakkou no Iinazuke'];
-    const r = await isbndbVolumes(both, 'key', { gapMs: 0 });
-    assert.deepEqual(r, { found: [{ edition: 'standard', number: 1, isbn: '9781787740013' }], books: 1, requests: 2 });
+    const r = await isbndbVolumes(both, 'key', { gapMs: 0, publishers: ['Titan Comics'], creators: null });
+    assert.deepEqual({ ...r, found: strip(r.found) }, {
+      found: [{ edition: 'standard', number: 1, isbn: '9781787740013', doubt: 'series details missing' }],
+      books: 1,
+      requests: 2,
+    });
     assert.deepEqual(asked, both);
-    for (status of [401, 429]) await assert.rejects(isbndbVolumes(both, 'key', { gapMs: 0 }), IsbndbRefused);
+    for (status of [401, 429]) await assert.rejects(isbndbVolumes(both, 'key', { gapMs: 0, publishers: ['Titan Comics'], creators: null }), IsbndbRefused);
     status = 500;
-    await assert.rejects(isbndbVolumes(both, 'key', { gapMs: 0 }), /ISBNdb said 500/);
+    await assert.rejects(isbndbVolumes(both, 'key', { gapMs: 0, publishers: ['Titan Comics'], creators: null }), /ISBNdb said 500/);
   } finally {
     globalThis.fetch = realFetch;
   }
@@ -126,7 +135,53 @@ test("an ISBN only ISBNdb gave is looked for elsewhere: confirmed, replaced, or 
   }
 });
 
-test('ISBNdb: a print book listed after its ebook is found, and only missing volumes are filled', async () => {
+const pancreas = aniListCreators({
+  id: 99609,
+  source: 'NOVEL',
+  staff: {
+    edges: [
+      { role: 'Story & Art', node: { name: { full: 'Izumi Kirihara', last: 'Kirihara', native: '桐原いづみ' } } },
+      { role: 'Original Story', node: { name: { full: 'Yoru Sumino', last: 'Sumino', native: '住野よる' } } },
+      { role: 'Translator (English)', node: { name: { full: 'Beni Axia Conrad', last: 'Conrad' } } },
+    ],
+  },
+});
+const oneAuthor = aniListCreators({
+  id: 1,
+  source: 'ORIGINAL',
+  staff: { edges: [{ role: 'Story & Art', node: { name: { full: 'Yūki Ōtaka', last: 'Ōtaka' } } }] },
+});
+const strip = (found: IsbndbMatch[]) => found.map(({ book: _, ...m }) => m);
+
+test('ISBNdb: a printed book of another name, author or publisher is told from the manga', () => {
+  const series = { publishers: ['Seven Seas'], creators: pancreas };
+  const b = (more: Partial<IsbndbBook>) => book('Pancreas', '9781642750331', { publisher: 'Seven Seas Entertainment', ...more });
+  // The novel that got through the first test: its own writer and illustrator, tagged as manga.
+  assert.equal(bookDoubt(b({ authors: ['Yoru Sumino', 'loundraw'], subjects: ['Manga'] }), series, true), 'may be the novel');
+  assert.equal(bookDoubt(b({ authors: ['Sumino, Yoru'], subjects: ['Light novels'] }), series), 'a novel');
+  assert.equal(bookDoubt(b({ authors: ['Sumino, Yoru', 'Kirihara, Izumi'] }), series, true), null);
+  assert.equal(bookDoubt(b({ authors: ['桐原 いづみ'] }), series), null);
+  // A novel label doesn't rule out a book that names the manga's artist.
+  assert.equal(bookDoubt(b({ authors: ['Yoru Sumino', 'Izumi Kirihara'], publisher: 'Airship' }), series), null);
+  assert.equal(bookDoubt(b({ authors: ['Yoru Sumino'], publisher: 'Airship' }), series), 'a novel');
+  assert.equal(bookDoubt(b({ publisher: 'Airship' }), series), 'may be the novel');
+
+  const plain = { publishers: ['Titan Comics'], creators: oneAuthor };
+  assert.equal(bookDoubt(b({ authors: ['Otaka, Yuuki'], publisher: 'Titan Manga' }), plain), null);
+  assert.equal(bookDoubt(b({ publisher: 'Titan Manga' }), plain), 'no author given');
+  assert.equal(bookDoubt(b({ authors: ['Jane Doe'], publisher: 'Titan Manga' }), plain), 'another author');
+  assert.equal(bookDoubt(b({ authors: ['Jane Doe'], publisher: 'Some Novel House' }), plain), 'another book');
+  assert.equal(bookDoubt(b({ authors: ['Yuki Otaka'], publisher: 'Some Novel House' }), plain), 'another publisher');
+  assert.equal(bookDoubt(b({ authors: ['Yuki Otaka'], publisher: 'Yen Press' }), plain), null); // a new licence
+  assert.equal(bookDoubt(b({ authors: ['Yuki Otaka'], publisher: undefined }), plain), 'no publisher given');
+  assert.equal(bookDoubt(b({ authors: ['Yuki Otaka'] }), { ...plain, creators: null }), 'series details missing');
+  assert.equal(mangaUpdatesCreators({ authors: [{ name: 'ODA Eiichiro', type: 'Artist' }] }).artists[0][0].join(), 'oda');
+});
+
+const found = (number: number, isbn: string, more: Partial<IsbndbMatch> = {}): IsbndbMatch => ({ edition: 'standard', number, isbn, ...more });
+const print = async () => 'print' as const;
+
+test('ISBNdb: a print book listed after its ebook is saved, and what is unclear is held with the reason', async () => {
   const listings = isbndbListings([
     book("Darwin's Game Vol. 1", '9781787740013'),
     book("Darwin's Game Vol. 2", '9781787740020'), // the ebook, not marked as one
@@ -138,19 +193,51 @@ test('ISBNdb: a print book listed after its ebook is found, and only missing vol
     { number: 1, edition: 'standard', isbn: '9781787749993', release_date: null },
     { number: 2, edition: 'standard', isbn: null, release_date: null },
   ];
-  const isPrint = async (isbn: string) => isbn !== '9781787740020';
-  assert.deepEqual(await isbndbPicks(isbndbMatches(listings, names), saved, isPrint, 5), [
-    { number: 2, edition: 'standard', isbn: '9781787740037' },
-    { number: 3, edition: 'standard', isbn: '9781787740044' }, // 9 is past the 5 volumes known to be out
-  ]);
+  const verdict = async (isbn: string) => (isbn === '9781787740020' ? 'ebook' : 'print');
+  assert.deepEqual(await isbndbPicks(isbndbMatches(listings, names), saved, verdict, { count: 5 }), {
+    picks: [
+      { number: 2, edition: 'standard', isbn: '9781787740037' },
+      { number: 3, edition: 'standard', isbn: '9781787740044' },
+    ],
+    held: [{ number: 9, edition: 'standard', isbn: '9781787740051', why: 'past the last known volume' }],
+  });
+  // The count is a volume behind; and a 979 book without a picture may still be a printed one.
+  const more = [found(2, '9781787740020'), found(3, '9798855402292')];
+  assert.deepEqual(await isbndbPicks(more, [], async (i) => (i.startsWith('979') ? 'ebook' : 'print'), { count: 1 }), {
+    picks: [{ number: 2, edition: 'standard', isbn: '9781787740020' }],
+    held: [{ number: 3, edition: 'standard', isbn: '9798855402292', why: 'not proven to be in print' }],
+  });
 });
 
-test('ISBNdb: two printed books by the bare name are left out, as one may be the novel', async () => {
-  const one = [book("Darwin's Game", '9781787740013')];
-  const two = [...one, book("Darwin's Game", '9781787740020')];
-  const picks = (books: IsbndbBook[], ebook = '') =>
-    isbndbPicks(isbndbMatches(isbndbListings(books), names), [], async (i) => i !== ebook);
-  assert.deepEqual(await picks(two), []);
-  assert.deepEqual(await picks(one), [{ number: 1, edition: 'standard', isbn: '9781787740013' }]);
-  assert.deepEqual(await picks(two, '9781787740020'), [{ number: 1, edition: 'standard', isbn: '9781787740013' }]);
+test('ISBNdb: a book without a volume number is saved only for a series of one volume', async () => {
+  const one = [found(1, '9781787740013', { unnumbered: true })];
+  const two = [...one, found(1, '9781787740020', { unnumbered: true })];
+  const why = async (f: IsbndbMatch[], count: number | null) => (await isbndbPicks(f, [], print, { count })).held.map((h) => h.why);
+  assert.deepEqual(await why(one, 1), []);
+  assert.deepEqual(await why(one, null), ['no volume number']);
+  assert.deepEqual(await why(two, 1), ['two books fit', 'two books fit']);
+});
+
+test('ISBNdb: a doubtful book is settled by Open Library, or held', async () => {
+  const real = globalThis.fetch;
+  let authors = [{ name: 'Yuki Otaka' }];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const isbn = new URL(String(input)).searchParams.get('bibkeys')!;
+    if (isbn !== 'ISBN:9781787740013') return Response.json({});
+    return Response.json({ [isbn]: { title: "Darwin's Game Vol. 1", authors, publishers: [{ name: 'A Distributor' }], details: {} } });
+  }) as typeof fetch;
+  try {
+    const series = { publishers: ['Titan Comics'], creators: oneAuthor };
+    const doubtful = [1, 2].map((n) => {
+      const isbn = n === 1 ? '9781787740013' : '9781787740020';
+      return found(n, isbn, { doubt: 'no author given', book: book(`Darwin's Game Vol. ${n}`, isbn) });
+    });
+    const r = await isbndbPicks(doubtful, [], print, { settle: settler(names, series) });
+    assert.deepEqual(r.picks.map((p) => p.number), [1]);
+    assert.deepEqual(r.held.map((h) => [h.number, h.why]), [[2, 'no author given']]);
+    authors = [{ name: 'Jane Doe' }];
+    assert.equal((await isbndbPicks(doubtful, [], print, { settle: settler(names, series) })).picks.length, 0);
+  } finally {
+    globalThis.fetch = real;
+  }
 });

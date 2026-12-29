@@ -15,6 +15,21 @@ insert into public.volumes (series_id, number, isbn, source, release_date) value
 do $$
 declare kinds jsonb;
 begin
+  -- 'test' asks only about the first test's series; 'batch' stops after 50.
+  update admin.settings set value = 'test' where key = 'isbndb';
+  if public.isbndb_run_next(200) <> '[]' then raise exception 'ISBNdb asked about more than its test'; end if;
+  insert into public.isbndb_test (series_id, kind, stage) values ('00000000-0000-0000-0000-0000000001a3', 'known', 'test');
+  if public.isbndb_run_next(200) #>> '{0,stage}' is distinct from 'test' then raise exception 'the test was not run again'; end if;
+  if public.isbndb_save('00000000-0000-0000-0000-0000000001a1', 1, 'standard', '9781787740044') then raise exception 'ISBNdb saved during the test'; end if;
+  update public.isbndb_test set stage = 'tested';
+  if public.isbndb_run_next(200) <> '[]' then raise exception 'the test never ends'; end if;
+  update admin.settings set value = 'batch' where key = 'isbndb';
+  insert into public.series (title_display) select 'Batch ' || n from generate_series(1, 60) n;
+  if jsonb_array_length(public.isbndb_run_next(200)) <> 50 then raise exception 'the batch is not 50 series'; end if;
+  insert into public.isbndb_test (series_id, kind) select id, 'empty' from public.series where title_display like 'Batch %' limit 50;
+  if public.isbndb_run_next(200) <> '[]' then raise exception 'the batch did not wait'; end if;
+  delete from public.isbndb_test;
+  update admin.settings set value = 'on' where key = 'isbndb';
   select jsonb_object_agg(x ->> 'id', x ->> 'kind') into kinds from jsonb_array_elements(public.isbndb_run_next(200)) x;
   if kinds ->> '00000000-0000-0000-0000-0000000001a1' is distinct from 'empty'
     or kinds ->> '00000000-0000-0000-0000-0000000001a2' is distinct from 'partial' or kinds ? '00000000-0000-0000-0000-0000000001a3' then

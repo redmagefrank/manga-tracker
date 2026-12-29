@@ -1,11 +1,41 @@
 # ISBNdb
 
-A paid ISBN catalogue. Only volume numbers and ISBNs are taken from it. The job (mode
-`isbndb`, every 10 minutes) asks it once about each series that has volumes without an ISBN, and notes
-the answer in `isbndb_test`. An ISBN is saved only if a cover site shows it is a printed book.
+A paid ISBN catalogue. Only volume numbers and ISBNs are taken from it. The job (mode `isbndb`, every
+10 minutes) asks it once about each series that has volumes without an ISBN, and notes the answer in
+`isbndb_test`.
+
+## What gets saved
+
+A book is saved when all of these hold:
+
+- its title, author, publisher and volume number fit the series;
+- a cover site, or Open Library's record of the edition, shows it is a printed book;
+- its ISBN fits those of the volumes around it.
+
+A novel publisher or label, or a publisher the series isn't known to have, is a warning. The book still
+gets in if it names the manga's own artist. When a detail is missing or doesn't fit, Open Library's record of the
+same ISBN is asked. What is still unclear goes in `isbndb_test.held` with the reason. Clear ebooks,
+novels and other books are refused, and listed there too (`ebook`, `a novel`, `another book`).
+
+```sql
+select s.title_display, h.* from isbndb_test t join series s on s.id = t.series_id,
+  jsonb_to_recordset(t.held) h(number int, edition text, isbn text, why text)
+where h.why not in ('ebook', 'a novel', 'another book');
+```
+
+## Steps
+
+`admin.settings` `isbndb` says how far it may go:
+
+| Value | What it does |
+| --- | --- |
+| `test` | Asks again about the first test's 125 series, saves nothing |
+| `batch` | Saves for 50 series, then waits so their covers can be checked |
+| `on` | All the others |
+| `off` | Nothing |
 
 An ISBN from ISBNdb may only be saved with `isbndb_save`, which notes it in `admin.isbndb_isbns` with
-what the volume had before. It saves only while `admin.settings` `isbndb` is `on`.
+what the volume had before. It saves only in the steps `batch` and `on`.
 
 ## Relying on it less
 
