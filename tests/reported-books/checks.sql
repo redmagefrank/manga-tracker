@@ -242,6 +242,24 @@ select pg_temp.expect('Haruka: Beyond the Stream of Time', 5, '9781421524863');
 select pg_temp.expect('Haruka: Beyond the Stream of Time', 6, '9781421524870');
 select pg_temp.expect('Arifureta: From Commonplace to World''s Strongest', 11, '9798888430286');
 
+select pg_temp.expect('Alice in the Country of Hearts: The Mad Hatter''s Late Night Tea Party', 1, '9781937867782');
+select pg_temp.expect('Alice in the Country of Hearts: The Mad Hatter''s Late Night Tea Party', 2, '9781626920026');
+select pg_temp.expect('Kenka Bancho Otome: Love''s Battle Royale', 1, '9781421599106');
+select pg_temp.expect('Kenka Bancho Otome: Love''s Battle Royale', 2, '9781421599113');
+select pg_temp.expect('Detective Conan', 1, '9781591163275');
+select pg_temp.expect('Detective Conan', 32, '9781421522005');
+select pg_temp.expect_numbers('Cipher', 'standard', '{11}');
+select pg_temp.expect('Roses and Champagne', 3, '9798893738186');
+do $$ begin
+  if exists (select 1 from public.volumes v join public.series s on s.id = v.series_id
+             where s.title_display = 'Roses and Champagne' and v.number = 5 and v.isbn is null) then
+    insert into failures values ('Roses and Champagne 5', 'out only as an ebook, but listed again');
+  end if;
+end $$;
+select pg_temp.expect('Soul Eater', 1, '9781646090013', null, 'perfect');
+select pg_temp.expect_numbers('Soul Eater', 'perfect', '{1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17}');
+select pg_temp.expect('Can You Kiss Me First?', 1, '9798898630652');
+
 do $$
 declare n int; msg text;
 begin

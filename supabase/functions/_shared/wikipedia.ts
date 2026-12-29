@@ -37,15 +37,18 @@ async function search(q: string): Promise<string[]> {
   return r.query?.search.map((s) => s.title) ?? [];
 }
 
-async function wikitext(title: string): Promise<string> {
-  const r = await api<{ parse?: { wikitext: string } }>({
+/** An article's text, and its title after redirects; empty when there is no such article. */
+async function article(title: string): Promise<{ title: string; text: string }> {
+  const r = await api<{ parse?: { title?: string; wikitext: string } }>({
     action: 'parse',
     page: title,
     prop: 'wikitext',
     redirects: '1',
   });
-  return r.parse?.wikitext ?? '';
+  return { title: r.parse?.title ?? title, text: r.parse?.wikitext ?? '' };
 }
+
+const wikitext = async (title: string): Promise<string> => (await article(title)).text;
 
 /** Other parts of a split list, e.g. "List of One Piece chapters (1–186)", "(187–388)". */
 async function listParts(title: string): Promise<string[]> {
@@ -103,13 +106,24 @@ export async function wikipediaVolumes(names: string[]): Promise<WikiEditions> {
       const eds = wikiEditions(texts.join('\n'), names);
       if (eds.volumes.length || eds.omnibuses.length || eds.digital.length) return eds;
     }
-    // The series' article can have a word in brackets that the search never turns up:
-    // searching "Barrage" finds "Barrage (artillery)", not "Barrage (manga)". Asked for by name.
-    if (!articles.length) articles.push(...queries.slice(0, 2).map((q) => `${q} (manga)`));
-    for (const article of articles.slice(0, 2)) {
-      const eds = wikiEditions(await wikitext(article), names);
+    for (const title of articles.slice(0, 2)) {
+      const eds = wikiEditions(await wikitext(title), names);
       if (eds.volumes.length || eds.omnibuses.length || eds.digital.length) return eds;
     }
+    // The search above asks for a list, and often leaves out the series' own article: for "List of
+    // Moriarty the Patriot chapters" it gives Professor Moriarty, and for "Barrage" the artillery
+    // one, not "Barrage (manga)". So the article is asked for by name too.
+    if (!articles.length)
+      for (const title of queries.slice(0, 2).flatMap((q) => [`${q} (manga)`, q])) {
+        const found = await article(title);
+        if (!found.text) continue;
+        // A bare name that leads to another article (a spin-off's to its parent series) is read by
+        // section name only, so the parent's volumes aren't taken for this series'. "Pluto (manga)"
+        // leads to an article under its longer name, and is this series' all the same.
+        const elsewhere = !title.endsWith(' (manga)') && !wikiTitleMatches(found.title, names);
+        const eds = wikiEditions(found.text, names, elsewhere);
+        if (eds.volumes.length || eds.omnibuses.length || eds.digital.length) return eds;
+      }
     for (const list of related.slice(0, 3)) {
       const eds = wikiEditions(await wikitext(list), names, true);
       if (eds.volumes.length || eds.omnibuses.length || eds.digital.length) return eds;
