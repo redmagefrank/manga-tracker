@@ -97,6 +97,10 @@ import { isbndbVolumes, IsbndbRefused } from '../_shared/isbndb.ts';
 import { likelyEbook, LIST_RULES_UPDATED_AT, printVerdict, syncEnglishVolumes } from '../_shared/volume-lookup.ts';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
+// The 150 seconds a run has are counted from when its worker started, and one worker can serve
+// several runs in a row (the one at :01 often follows the hourly run in the same worker), so every
+// time limit below counts from here, not from the run's own start.
+const WORKER_STARTED = Date.now();
 const REFRESH_AFTER_HOURS = 72; // announcements come weeks ahead, so every few days is plenty
 // The hourly run has 150 seconds. No list is read past the first, and no missing book is looked for
 // past the second.
@@ -1425,7 +1429,7 @@ async function indexCovers(db: Client, batch: number, dry: boolean, summary: Sum
   let found = 0;
   const bySource: Record<string, number> = {};
   let googleLeft = env('GOOGLE_BOOKS_API_KEY') ? COVER_INDEX_GOOGLE_PER_RUN : 0;
-  const started = Date.now();
+  const started = WORKER_STARTED;
   for (const t of (data ?? []) as { anilist_id: number; title_english: string | null; title_romaji: string | null }[]) {
     if (Date.now() - started > 120e3) break; // stay well inside the function's time limit
     const names = [t.title_english, t.title_romaji];
@@ -1525,6 +1529,7 @@ async function refreshTitleIndex(
 }
 
 const LANE_NEW_PER_RUN = 4; // new series per 10-minute run: every English-printed series in a few weeks
+const LANE_START_MS = 75e3; // no series is started past this: one lookup can take most of a minute
 const LANE_SEARCH_MS = 90e3; // missing books are looked up one by one until then: a run ends at 150 s
 const LANE_CUT_OFF_HOURS = 24; // a series whose lookup never finished waits this long
 const LANE_RESYNC_DAYS = 60; // series nobody follows are looked up again this often
@@ -1819,6 +1824,7 @@ async function addFromMangaUpdates(db: Client) {
     libraryIfEmpty: true,
     googleIfEmpty: env('GOOGLE_BOOKS_API_KEY'),
     mangaUpdates: true,
+    searchUntil: WORKER_STARTED + LANE_SEARCH_MS,
     // AniList has no entry to say when it began: a book older than the manga is what it was
     // adapted from, or another book with its name.
     startYear: r.year,
@@ -1868,8 +1874,7 @@ async function unmatchFromOneShot(db: Client, anilistId: number): Promise<boolea
 }
 
 async function catalogLane(db: Client, dry: boolean, summary: Summary) {
-  const started = Date.now();
-  const timeLeft = () => Date.now() - started < 100e3;
+  const timeLeft = () => Date.now() - WORKER_STARTED < LANE_START_MS;
   const out: Record<string, unknown> = {};
   summary.catalog = out;
   const backfill = await backfillSwitch(db);
@@ -1953,6 +1958,7 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
             libraryIfEmpty: true,
             googleIfEmpty: env('GOOGLE_BOOKS_API_KEY'),
             mangaUpdates: true,
+            searchUntil: WORKER_STARTED + LANE_SEARCH_MS,
           });
           const { count } = await db
             .from('volumes')
@@ -1986,8 +1992,7 @@ async function catalogLane(db: Client, dry: boolean, summary: Summary) {
  * series are being added.
  */
 async function catalogMore(db: Client, dry: boolean) {
-  const started = Date.now();
-  const timeLeft = () => Date.now() - started < 100e3;
+  const timeLeft = () => Date.now() - WORKER_STARTED < LANE_START_MS;
   const out: Record<string, unknown> = {};
   const backfill = await backfillSwitch(db);
   out.backfill = backfill.why ? `${backfill.mode}: ${backfill.why}` : backfill.mode;
@@ -2031,7 +2036,7 @@ async function catalogMore(db: Client, dry: boolean) {
           libraryIfEmpty: true,
           googleIfEmpty: env('GOOGLE_BOOKS_API_KEY'),
           mangaUpdates: true,
-          searchUntil: started + LANE_SEARCH_MS,
+          searchUntil: WORKER_STARTED + LANE_SEARCH_MS,
         });
         out.resynced = s.title_display;
         // A catalogue was down: no score this time (it would report an outage as gaps).
@@ -2064,7 +2069,7 @@ const ISBNDB_TEST_PER_RUN = 30;
 async function isbndbTest(db: Client, dry: boolean) {
   const key = env('ISBNDB_API_KEY');
   if (!key) return 'no key yet';
-  const started = Date.now();
+  const started = WORKER_STARTED;
   const { data, error } = await db.rpc('isbndb_test_next', { p_limit: ISBNDB_TEST_PER_RUN });
   if (error) return `skipped: ${error.message}`;
   const todo = (data ?? []) as {
@@ -2344,7 +2349,7 @@ Deno.serve(async (req) => {
   const batch = Number(url.searchParams.get('batch') ?? body.batch ?? DEFAULT_BATCH);
   const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
   const summary: Summary = { mode, dry_run: dry };
-  const started = Date.now();
+  const started = WORKER_STARTED;
   try {
     if (mode === 'test') await test(db, String(url.searchParams.get('email') ?? body.email ?? ''), summary);
     if (mode === 'accounts') await accounts(db, summary);
