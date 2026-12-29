@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { aniListCreators, mangaUpdatesCreators } from '../supabase/functions/_shared/creators.ts';
+import { isbndbByIsbn, isbndbDetails } from '../supabase/functions/_shared/isbndb-details.ts';
 import {
   bookDoubt,
   isbndbPicks,
@@ -237,6 +238,41 @@ test('ISBNdb: a doubtful book is settled by Open Library, or held', async () => 
     assert.deepEqual(r.held.map((h) => [h.number, h.why]), [[2, 'no author given']]);
     authors = [{ name: 'Jane Doe' }];
     assert.equal((await isbndbPicks(doubtful, [], print, { settle: settler(names, series) })).picks.length, 0);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("ISBNdb's details: dates, plain descriptions and https pictures, asked for by ISBN", async () => {
+  assert.deepEqual(
+    isbndbDetails({
+      isbn13: '9781787740013',
+      date_published: '2019-05-01T00:00:00Z',
+      synopsis: '<p>Kaname gets an invitation&nbsp;to a game.</p><p>It&#39;s &amp; stays deadly.</p>',
+      image: 'http://x.test/a.jpg',
+      image_original: 'https://x.test/b.jpg',
+    }),
+    {
+      isbn: '9781787740013',
+      release_date: '2019-05-01',
+      date_approximate: false,
+      description: "Kaname gets an invitation to a game.\nIt's & stays deadly.",
+      images: ['https://x.test/b.jpg'],
+    },
+  );
+  assert.deepEqual(
+    [2019, '0000-00-00', undefined].map((d) => isbndbDetails({ isbn13: '1', date_published: d })?.release_date),
+    ['2019-01-01', null, null],
+  );
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (_: unknown, init?: RequestInit) => {
+    assert.deepEqual(JSON.parse(String(init?.body)), { isbns: ['9781787740013'] });
+    return Response.json({ data: [{ isbn13: '9781787740013' }, { isbn13: '9781787740020' }] });
+  }) as typeof fetch;
+  try {
+    assert.deepEqual([...(await isbndbByIsbn(['9781787740013'], 'key')).keys()], ['9781787740013']);
+    globalThis.fetch = (async () => new Response('', { status: 403 })) as typeof fetch;
+    await assert.rejects(isbndbByIsbn(['9781787740013'], 'key'), IsbndbRefused);
   } finally {
     globalThis.fetch = real;
   }

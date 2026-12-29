@@ -3,6 +3,12 @@
 What changed in Manga Tracker, newest first. The label in quotes is what the app's
 version line (☰ menu) shows once that change has reached your phone.
 
+## December 29, 2026
+
+- Press and hold a cover to read what the book is about, where ISBNdb has a description.
+- Books without a release date or cover from any other source show ISBNdb's. Its details are kept
+  apart from our own and go with the same one-step removal.
+
 ## December 28, 2026
 
 - Books the free sources don't list can get their ISBN from ISBNdb, in steps: a repeat of its test that

@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useEffect, useRef, useState } from 'react';
-import { Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { Button, T } from '@/components/ui';
 import { coverSource, isPlaceholderCover, needsFullSizeDecode } from '@/lib/covers';
@@ -36,6 +36,8 @@ export type GridVolume = {
   covers: string[];
   /** Release date shown on volumes not known to be out, e.g. "Mar 3, 2027" or "2027". */
   dateLabel?: string | null;
+  /** What the book is about, shown with its large cover. */
+  description?: string | null;
 };
 
 const STATE_LABEL: Record<VolumeState, string> = {
@@ -343,7 +345,8 @@ function CoverViewer({
 }) {
   const { width, height } = useWindowDimensions();
   const boxWidth = Math.min(width * 0.86, scale(440));
-  const boxHeight = Math.min(height * 0.68, boxWidth * 1.5);
+  const about = viewing?.volume.description;
+  const boxHeight = Math.min(height * (about ? 0.48 : 0.68), boxWidth * 1.5);
   return (
     <Modal visible={Boolean(viewing)} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable
@@ -369,6 +372,16 @@ function CoverViewer({
             <T display size={28} color="#fff">
               {viewing.volume.label}
             </T>
+            {about ? (
+              <ScrollView style={{ width: boxWidth, maxHeight: height * 0.24, flexGrow: 0 }}>
+                {/* Taps on the text don't close the page, so it can be scrolled. */}
+                <Pressable accessible={false}>
+                  <T size={14} color="#ddd">
+                    {about}
+                  </T>
+                </Pressable>
+              </ScrollView>
+            ) : null}
             <View style={{ flexDirection: 'row', gap: scale(Spacing.two) }}>
               {onFix ? <Button small kind="secondary" label="Report this cover" onPress={onFix} /> : null}
               <Button small label="Close" onPress={onClose} />

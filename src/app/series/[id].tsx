@@ -253,6 +253,7 @@ export default function SeriesScreen() {
             ? shortDate(v.release_date, v.date_approximate)
             : null,
         covers: volumeCoverSources(v),
+        description: v.description ?? null,
         unit: cv.unit,
       };
     });
