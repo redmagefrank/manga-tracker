@@ -79,6 +79,9 @@ import {
   muSeries,
   oneShotOfSeries,
   pickAniListMatch,
+  aniListFits,
+  heldBack,
+  muAdult,
   printedInEnglish,
   searchNames,
   type AniListCandidate,
@@ -1562,6 +1565,7 @@ const LANE_LINK_RECHECK_DAYS = 30; // and checked again this often, to catch lin
  */
 const MU_API = 'https://api.mangaupdates.com/v1';
 const ENGLISH_LIST_PAGES_PER_RUN = 3; // 100 titles a page: the whole list (~25,000) in about a day
+const ENGLISH_PUBLISHERS_PER_RUN = 2; // print publishers' series lists read per run (133, weekly)
 const ENGLISH_CHECKS_PER_RUN = 20; // series pages read per run (printed or digital only)
 const ENGLISH_CHECKS_WHILE_HELD = 60; // while no series are added, the run has time for more
 const LANE_DATABASE_PAUSE = 0.8; // no series are added past this share of the database's limit
@@ -1603,7 +1607,8 @@ async function muFetch(path: string, body?: unknown) {
 
 /**
  * The English list (see _shared/english-index.ts), a few steps per catalog run:
- * 1. lists MangaUpdates' English-licensed series, one type and year at a time,
+ * 1. lists MangaUpdates' English-licensed series, one type and year at a time, and the series of
+ *    each print publisher (licences that ended and closed publishers aren't on the licensed list),
  * 2. reads each one's page for its English publishers (printed, or digital only) and names,
  * 3. matches printed ones to their AniList entry and puts that in the search index marked
  *    english_print, which the lane adds first. Titles no entry fits are left for a person.
@@ -1655,10 +1660,43 @@ async function feedEnglishIndex(db: Client, dry: boolean, checks = ENGLISH_CHECK
   out.listed = listed;
   out.at = types.includes(type) ? `${type} ${year} p.${page}` : 'done';
 
+  // 1b. The print publishers' own lists, each read weekly.
+  const listedBefore = new Date(Date.now() - ENGLISH_PASS_DAYS * 864e5).toISOString();
+  const { data: due } = await db
+    .from('english_publishers')
+    .select('mu_publisher_id, name')
+    .or(`listed_at.is.null,listed_at.lt.${listedBefore}`)
+    .order('listed_at', { nullsFirst: true })
+    .limit(ENGLISH_PUBLISHERS_PER_RUN);
+  const publishersRead: string[] = [];
+  try {
+    for (const p of (due ?? []) as { mu_publisher_id: number; name: string }[]) {
+      // A publisher MangaUpdates no longer has must not hold up the others: read as empty.
+      const json = (await muFetch(`/publishers/${p.mu_publisher_id}/series`).catch((e) => {
+        if (e instanceof Error && e.message.endsWith(' 404')) return {};
+        throw e;
+      })) as { series_list?: { series_id?: number; title?: string; year?: number | string }[] };
+      const series = (json.series_list ?? [])
+        .filter((s) => s.series_id && s.title)
+        .map((s) => ({ mu_id: s.series_id, title: s.title, year: muYear(String(s.year ?? '')) }));
+      if (!dry) {
+        const { data: waiting, error } = await db.rpc('english_list_from_publisher', {
+          p_publisher: p.mu_publisher_id,
+          p_series: series,
+        });
+        if (error) throw new Error(error.message);
+        publishersRead.push(`${p.name}: ${waiting} to check`);
+      } else publishersRead.push(`${p.name}: ${series.length} listed`);
+    }
+  } catch (e) {
+    out.publisherError = e instanceof Error ? e.message : String(e);
+  }
+  if (publishersRead.length) out.publishers = publishersRead;
+
   // 2. Printed or digital only.
   const { data: toCheck } = await db
     .from('english_index')
-    .select('mu_id, anilist_id')
+    .select('mu_id, anilist_id, type, print_proof')
     .is('print', null)
     .order('listed_at')
     .limit(checks);
@@ -1666,14 +1704,23 @@ async function feedEnglishIndex(db: Client, dry: boolean, checks = ENGLISH_CHECK
   let printed = 0;
   let digital = 0;
   try {
-    for (const { mu_id, anilist_id } of (toCheck ?? []) as { mu_id: number; anilist_id: number | null }[]) {
+    for (const { mu_id, anilist_id, type: known, print_proof } of (toCheck ?? []) as {
+      mu_id: number;
+      anilist_id: number | null;
+      type: string;
+      print_proof: string | null;
+    }[]) {
       if (Date.now() - checksStarted > 50e3) break;
       const d = (await muFetch(`/series/${mu_id}`)) as {
         title?: string;
         associated?: { title?: string }[];
         publishers?: MuPublisher[];
+        type?: string;
+        genres?: { genre?: string }[];
       };
-      const print = printedInEnglish(d.publishers);
+      // A publisher's list also holds novels, art books and comics first made in English.
+      const kind = d.type ?? known;
+      const print = kind in ENGLISH_INDEX_TYPES && (Boolean(print_proof) || printedInEnglish(d.publishers));
       if (print) printed++;
       else digital++;
       const names = [d.title, ...(d.associated ?? []).map((a) => a.title)]
@@ -1682,7 +1729,7 @@ async function feedEnglishIndex(db: Client, dry: boolean, checks = ENGLISH_CHECK
       if (!dry)
         await db
           .from('english_index')
-          .update({ print, names, publishers: d.publishers ?? [], checked_at: new Date().toISOString() })
+          .update({ print, type: kind, mu_adult: muAdult(d.genres), names, publishers: d.publishers ?? [], checked_at: new Date().toISOString() })
           .eq('mu_id', mu_id);
       // Checked again (after a rule change): its AniList entry is marked to match.
       if (!dry && anilist_id) {
@@ -1702,14 +1749,14 @@ async function feedEnglishIndex(db: Client, dry: boolean, checks = ENGLISH_CHECK
   // 3. Matched to AniList.
   const { data: toMatch } = await db
     .from('english_index')
-    .select('mu_id, title, type, year, names, publishers')
+    .select('mu_id, title, type, year, names, publishers, mu_adult')
     .eq('print', true)
     .is('matched_at', null)
     .order('checked_at')
     .limit(ENGLISH_MATCHES_PER_RUN);
   const matched: string[] = [];
   const unmatched: string[] = [];
-  for (const r of (toMatch ?? []) as { mu_id: number; title: string; type: string; year: number | null; names: string[] | null; publishers: MuPublisher[] | null }[]) {
+  for (const r of (toMatch ?? []) as { mu_id: number; title: string; type: string; year: number | null; names: string[] | null; publishers: MuPublisher[] | null; mu_adult: boolean | null }[]) {
     const names = [r.title, ...(r.names ?? [])];
     const series = { names, year: r.year, countries: ENGLISH_INDEX_TYPES[r.type], englishVolumes: englishVolumes({ publishers: r.publishers ?? [] }) };
     // Searched by its own name, then by its other names until one entry fits.
@@ -1734,6 +1781,7 @@ async function feedEnglishIndex(db: Client, dry: boolean, checks = ENGLISH_CHECK
       await new Promise((ok) => setTimeout(ok, 700)); // well under AniList's rate limit
     }
     if (down) break;
+    const held = heldBack(hit, aniListFits(series, candidates).some((c) => c.isAdult), Boolean(r.mu_adult));
     if (dry) {
       (hit ? matched : unmatched).push(r.title);
       continue;
@@ -1764,7 +1812,8 @@ async function feedEnglishIndex(db: Client, dry: boolean, checks = ENGLISH_CHECK
       .update({
         anilist_id: hit?.id ?? null,
         matched_at: now,
-        match_note: hit ? null : candidates.length ? 'no AniList entry fits for sure' : 'not found on AniList',
+        held,
+        match_note: held ? `held: ${held}` : hit ? null : candidates.length ? 'no AniList entry fits for sure' : 'not found on AniList',
       })
       .eq('mu_id', r.mu_id);
     await new Promise((ok) => setTimeout(ok, 700)); // well under AniList's rate limit
@@ -1786,6 +1835,7 @@ async function addFromMangaUpdates(db: Client) {
     .eq('print', true)
     .not('matched_at', 'is', null)
     .is('anilist_id', null)
+    .is('held', null)
     .is('added_at', null)
     .order('matched_at')
     .limit(1);

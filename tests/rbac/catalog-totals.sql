@@ -23,6 +23,8 @@ insert into public.english_index (mu_id, title, type, print, series_id) values
   (900003, 'Not Here Yet', 'Manga', true, null),
   (900004, 'Ebook Only', 'Manga', false, null),
   (900005, 'Not Checked', 'Manga', null, null);
+insert into public.english_index (mu_id, title, type, print, held) values
+  (900006, 'Held Back', 'Manga', true, 'adult on AniList');
 
 set local role authenticated;
 do $$

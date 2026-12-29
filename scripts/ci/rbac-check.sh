@@ -6,6 +6,7 @@
 # tests/rbac/library-removal.sql checks that removing a series clears that person's marks on it.
 # tests/rbac/security-recheck.sql checks limits and rights from the 26 Dec 2026 security recheck.
 # tests/rbac/catalog-totals.sql checks the counts on the Catalog totals page, and who can see them.
+# tests/rbac/english-publishers.sql checks how series from print publishers' lists wait for a check.
 # tests/rbac/needs-attention.sql checks that a fixed series gets its warnings worked out again.
 # tests/rbac/ebooks.sql checks that a known ebook's ISBN never gets onto a book.
 # tests/rbac/isbndb.sql checks which series ISBNdb is asked about, and that users cannot reach it.
@@ -25,10 +26,11 @@ run -d "$DB" < scripts/ci/supabase-stub.sql
 for f in supabase/migrations/*.sql; do
   run -d "$DB" < "$f" > /dev/null 2>&1 || { echo "Database change failed: $f"; run -d "$DB" < "$f"; exit 1; }
 done
-# These two first, before the next two hand out rights to everything, as Supabase does.
+# These first, before the next two hand out rights to everything, as Supabase does.
 run -d "$DB" < tests/rbac/isbndb.sql
 run -d "$DB" < tests/rbac/isbndb-removal.sql
 run -d "$DB" < tests/rbac/isbn-checks.sql
+run -d "$DB" < tests/rbac/english-publishers.sql
 run -d "$DB" < tests/rbac/checks.sql
 run -d "$DB" < tests/rbac/functions.sql
 run -d "$DB" < tests/rbac/server-log.sql

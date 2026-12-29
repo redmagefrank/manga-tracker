@@ -148,3 +148,31 @@ test('printings: the same volume from another publisher is kept, a second ISBN f
   assert.equal(publisherGroup('VIZ Media LLC; Shogakukan'), 'viz');
   assert.equal(publisherGroup('Tokyopop; Kodansha Comics'), null);
 });
+
+test('print check: a printed edition noted beside a digital one', () => {
+  // As MangaUpdates lists them.
+  for (const [name, notes] of [
+    ['Kodansha Comics', '10 Volumes - Ongoing; Early Digital'], // The Witch and the Beast
+    ['Viz', 'Digital simulpub | 13 Volumes - Ongoing'], // Choujin X
+    ['Viz', 'Digital - Complete | 2 Vols - Complete'], // Kaiju No. 8: B-Side
+    ['Net Comics', 'Published, 2 Volumes - Ongoing / Online, Volumes 1-7  - Complete'], // 10, 20, and 30
+  ])
+    assert.equal(printedPublisher(english(name, notes)), true, `${name} ${notes}`);
+  for (const [name, notes] of [
+    ['Kodansha USA', '22 Volumes - Ongoing | Digital'], // the whole entry is digital
+    ['Kodansha USA', '13 Vols - Complete; digital'],
+    ['Kodansha Comics', '34 Volumes (Complete) - Digital'],
+    ['Seven Seas', 'Digital: 6 Volumes | Cancelled: 3 Volumes'],
+    ['Coolmic', '27 Volumes - Ongoing; Early Digital'], // only sells ebooks
+    ['K Manga', 'Digital simulpub | 13 Volumes'],
+  ])
+    assert.equal(printedPublisher(english(name, notes)), false, `${name} ${notes}`);
+});
+
+test('print check: a licence that never became a book', () => {
+  assert.equal(printedInEnglish([english('Viz', 'Dropped')]), false);
+  assert.equal(printedInEnglish([english('Viz', '20 Chapters - Canceled')]), false); // Cobra, in a magazine
+  assert.equal(printedInEnglish([english('ComicsOne', 'Defunct, Never released')]), false); // Lupin III Y
+  assert.equal(printedInEnglish([english('TokyoPop', 'Canceled / 4 Vols')]), true); // Demon Sacred
+  assert.equal(printedInEnglish([english('Del Rey', 'Defunct / 9 Vols - Complete')]), true);
+});
