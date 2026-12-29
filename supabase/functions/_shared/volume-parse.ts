@@ -102,6 +102,9 @@ export function sameSubtitle(title: string, bookKey: string): boolean {
   const sub = matchKey(rest.join(' '));
   if (sub.length < 10 || bookKey.length <= sub.length || !bookKey.endsWith(sub)) return false;
   const front = bookKey.slice(0, -sub.length);
+  // Our name with a word left out is another line's: VIZ sells "Pokémon Black and White" next to
+  // "Pokémon Adventures: Black & White", with its own numbering.
+  if (matchKey(main) !== front && matchKey(main).startsWith(front)) return false;
   return nameKey(main)
     .split(' ')
     .some((w) => w.length >= 4 && front.includes(w));
