@@ -236,4 +236,25 @@ begin
   perform pg_temp.vol('7fee83f4-e9e8-4b03-8427-6846683d5276', 5, '9781421524337', 'standard', 'imported');
   perform pg_temp.vol('7fee83f4-e9e8-4b03-8427-6846683d5276', 6, '9781421527970', 'standard', 'imported');
   perform pg_temp.vol('eb7d832c-cbfb-4c85-9b29-3d0477fb5c52', 11, '9781648273803', 'standard', 'imported');
+
+  -- Dec 29: series people follow that needed attention.
+  insert into public.series (id, title_display, title_english)
+  select id::uuid, title, title from (values
+    ('c80559e2-9b14-4d32-9df4-d2f9384588ce', 'Alice in the Country of Hearts: The Mad Hatter''s Late Night Tea Party'),
+    ('ea7a0835-fcbd-4588-b77a-804c602baf64', 'Kenka Bancho Otome: Love''s Battle Royale'),
+    ('ebf1dfac-8363-4df1-9489-08f392d7ba26', 'Detective Conan'),
+    ('bb483faf-2185-4c1b-b4b6-f74500da635e', 'Cipher'),
+    ('4594e308-40f7-4e91-bc8a-ed44609fd98a', 'Roses and Champagne'),
+    ('ea0bda92-9e02-4b46-8910-922b2217351d', 'Soul Eater'),
+    ('931febed-aa87-4ad8-a5ca-005110edde50', 'You Should Be The One To Come Kiss Me')
+  ) as t(id, title)
+  on conflict (id) do nothing;
+  perform pg_temp.vol('c80559e2-9b14-4d32-9df4-d2f9384588ce', 1, '9781626920026', 'standard', 'imported');
+  perform pg_temp.vol('ea7a0835-fcbd-4588-b77a-804c602baf64', 1, '9781421599113', 'standard', 'imported');
+  perform pg_temp.vol('ebf1dfac-8363-4df1-9489-08f392d7ba26', 1, '9780575077393', 'standard', 'imported');
+  perform pg_temp.vol('ebf1dfac-8363-4df1-9489-08f392d7ba26', 32, null, 'standard', 'imported');
+  perform pg_temp.vol('bb483faf-2185-4c1b-b4b6-f74500da635e', 11, '9781401208127', 'standard', 'inferred');
+  perform pg_temp.vol('bb483faf-2185-4c1b-b4b6-f74500da635e', 12, '9781401208134', 'standard', 'imported');
+  perform pg_temp.vol('4594e308-40f7-4e91-bc8a-ed44609fd98a', 5, null, 'standard', 'imported');
+  perform pg_temp.vol('ea0bda92-9e02-4b46-8910-922b2217351d', 1, '9798897221011', 'perfect', 'imported');
 end $$;

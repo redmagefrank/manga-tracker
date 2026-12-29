@@ -518,6 +518,11 @@ test('reported: volume lookup takes the books\' spelling of the main name (My Fa
   );
   // No subtitle: nothing to compare.
   assert.deepEqual(subtitleTwins(listings, ['Alice in the Country of Hearts']), []);
+  // A word left out makes it another line, with other numbers.
+  assert.deepEqual(
+    subtitleTwins([{ ...listings[0], title: 'Pokémon Black and White, Vol. 12' }], ['Pokémon Adventures: Black & White']),
+    [],
+  );
 });
 
 // Ebook ISBNs (Dec 17): Open Library listed My Fanatic Rabbit 1 under its ebook ISBN too

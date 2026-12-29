@@ -11,18 +11,32 @@ export type Creators = {
   artists: Person[];
   /** The story is also a (light) novel, which may carry the same English title. */
   novel: boolean;
+  /** Titles of the manga it comes from (or follows), and of the ones that come from it. */
+  parents?: string[];
+  spinOffs?: string[];
 };
 
 const QUERY = `query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: MANGA) {
   id source(version: 3) staff(perPage: 15) { edges { role node { name { full last native } } } }
-  relations { edges { relationType(version: 2) node { format } } } } } }`;
+  relations { edges { relationType(version: 2) node { type format title { english romaji } } } } } } }`;
 
 type Edge = { role?: string | null; node?: { name?: { full?: string | null; last?: string | null; native?: string | null } | null } | null };
 export type AniListMedia = {
   id: number;
   source?: string | null;
   staff?: { edges?: Edge[] | null } | null;
-  relations?: { edges?: { relationType?: string | null; node?: { format?: string | null } | null }[] | null } | null;
+  relations?: {
+    edges?:
+      | {
+          relationType?: string | null;
+          node?: {
+            type?: string | null;
+            format?: string | null;
+            title?: { english?: string | null; romaji?: string | null } | null;
+          } | null;
+        }[]
+      | null;
+  } | null;
 };
 
 /** A name's words, spelled one way: "Kouji Ōta" and "Koji Ota" are the same. */
@@ -74,7 +88,16 @@ export function aniListCreators(m: AniListMedia): Creators {
     (m.relations?.edges ?? []).some(
       (e) => e.node?.format === 'NOVEL' && /^(?:SOURCE|ADAPTATION|ALTERNATIVE|PARENT)$/.test(e.relationType ?? ''),
     );
-  return sortCreators(people, novel);
+  const related = (re: RegExp) =>
+    (m.relations?.edges ?? [])
+      .filter((e) => re.test(e.relationType ?? '') && e.node?.type === 'MANGA' && e.node.format !== 'NOVEL')
+      .flatMap((e) => [e.node?.title?.english, e.node?.title?.romaji])
+      .filter((t): t is string => Boolean(t));
+  return {
+    ...sortCreators(people, novel),
+    parents: related(/^(?:PARENT|PREQUEL|SOURCE)$/),
+    spinOffs: related(/^(?:SIDE_STORY|SPIN_OFF|SEQUEL|ALTERNATIVE)$/),
+  };
 }
 
 export type MangaUpdatesSeries = {
@@ -89,7 +112,11 @@ export function mangaUpdatesCreators(d: MangaUpdatesSeries): Creators {
     const family = name.split(/\s+/).filter((w) => w.length > 1 && w === w.toUpperCase() && /\p{L}/u.test(w));
     return { role: a.type ?? '', name: [nameWords(family.length ? family.join(' ') : name)] };
   });
-  return sortCreators(people, (d.related_series ?? []).some((r) => /\bnovel\)/i.test(r.related_series_name ?? '')));
+  const related = (d.related_series ?? []).map((r) => r.related_series_name ?? '').filter(Boolean);
+  return {
+    ...sortCreators(people, related.some((r) => /\bnovel\)/i.test(r))),
+    spinOffs: related.filter((r) => !/\bnovel\)/i.test(r)),
+  };
 }
 
 /** Creators by series id. A series whose source didn't answer is missing, so it can be tried later. */

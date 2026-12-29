@@ -7,6 +7,14 @@ version line (☰ menu) shows once that change has reached your phone.
 
 - Fixed: some of ISBNdb's first covers and dates were for other books, where our own ISBN was wrong. Its
   details are now used only when the title, volume and author fit.
+- Every book is now checked before it is added, whichever source it came from: its title, volume and
+  author or publisher have to be the series'. A novel, a book of the same name by someone else, or a
+  related series' book is left out or held back, and one with too little to go on is marked
+  unconfirmed. Books already in the catalog are being checked the same way; none is changed yet.
+- Books found for the series people follow that needed attention: Case Closed 32 and 55, Kiss of the
+  Rose Princess 2-7 and 9, Wild Ones 5-9, Moriarty the Patriot 17, 20 and 21 and others, and all 17
+  hardcovers of Soul Eater: The Perfect Edition. Three first volumes that showed another book's
+  cover are put right.
 - Press and hold a cover to read what the book is about, where ISBNdb has a description.
 - Books without a release date or cover from any other source show ISBNdb's. Its details are kept
   apart from our own and go with the same one-step removal.

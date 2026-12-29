@@ -6,6 +6,8 @@
 // Congress (no key).
 
 import { aniListInfo } from './anilist-info.ts';
+import { notTheSeries, seriesIdentity, type BookFacts, type SeriesIdentity } from './book-identity.ts';
+import { creatorsOf } from './creators.ts';
 import { imageSize, isPlaceholderCover, toIsbn10 } from './cover-sources.ts';
 import { oneShotOfSeries } from './english-index.ts';
 import {
@@ -17,6 +19,7 @@ import {
   renamedVolume,
 } from './isbn-neighbours.ts';
 import { exactContents } from './exact-contents.ts';
+import { isbnGate, mayBeSaved, openGate, type IsbnGate } from './isbn-gate.ts';
 import { fetchLibraryOfCongress } from './library-of-congress.ts';
 import { mangaUpdatesInfo } from './mangaupdates.ts';
 import { normalizeTitle } from './titles.ts';
@@ -80,6 +83,19 @@ let googleOutUntil = 0;
 const googleOut = () => Date.now() < googleOutUntil;
 // Sources that turned requests away during the current lookup, reported to the person.
 let trouble = new Set<string>();
+// What the searches said about each ISBN they turned up, for the check before it is saved.
+const seenListings = new Map<string, { facts: BookFacts | null; source: string }>();
+/** Remembers what a source said about its books. */
+function note(source: string, listings: BookListing[]): BookListing[] {
+  if (seenListings.size > 20000) seenListings.clear();
+  for (const l of listings)
+    if (l.isbn13 && !seenListings.has(l.isbn13))
+      seenListings.set(l.isbn13, {
+        facts: { title: l.title, subtitle: l.subtitle, authors: l.authors, publisher: l.publisher },
+        source,
+      });
+  return listings;
+}
 // "edition" catches named lines (collector's, Black Edition, All-in-One, anniversary).
 const COLLECTED_QUERIES = ['omnibus', 'deluxe', '"in-1"', 'edition'];
 const VARIANT_PAGES = 2; // other spellings of the name: enough to catch volumes listed only under that spelling
@@ -91,6 +107,7 @@ type GoogleItem = {
     subtitle?: string;
     language?: string;
     publisher?: string;
+    authors?: string[];
     publishedDate?: string;
     industryIdentifiers?: { type: string; identifier: string }[];
     imageLinks?: { thumbnail?: string; smallThumbnail?: string };
@@ -117,7 +134,7 @@ async function fetchListings(
       maxResults: String(pageSize),
       startIndex: String(page * pageSize),
       fields:
-        'totalItems,items(saleInfo(isEbook),volumeInfo(title,subtitle,language,publisher,publishedDate,industryIdentifiers,imageLinks))',
+        'totalItems,items(saleInfo(isEbook),volumeInfo(title,subtitle,authors,language,publisher,publishedDate,industryIdentifiers,imageLinks))',
     });
     if (key) params.set('key', key); // without a key Google still answers, with a lower daily limit
     const res = await fetch(`${API}?${params}`);
@@ -150,6 +167,7 @@ async function fetchListings(
         subtitle: v.subtitle,
         language: v.language,
         publisher: v.publisher,
+        ...(v.authors?.length ? { authors: v.authors } : {}),
         publishedDate: v.publishedDate,
         isbn13,
         thumbnail:
@@ -158,7 +176,7 @@ async function fetchListings(
     }
     if (items.length < pageSize || (page + 1) * pageSize >= (json.totalItems ?? 0)) break;
   }
-  return out;
+  return note('google books', out);
 }
 
 const OPEN_LIBRARY = 'https://openlibrary.org/search.json';
@@ -407,7 +425,7 @@ async function fetchOpenLibrary(
     return [];
   }
   const json = await res.json();
-  return openLibraryListings(json.docs ?? []);
+  return note('open library', openLibraryListings(json.docs ?? []));
 }
 
 /**
@@ -533,6 +551,8 @@ export type LookupOptions = {
    * and the rest is left for the next lookup. For jobs cut off at a time limit.
    */
   searchUntil?: number;
+  /** Who the series is (see book-identity.ts): books that are clearly another's are left out. */
+  identity?: SeriesIdentity;
 };
 
 export async function findEnglishVolumes(
@@ -550,6 +570,10 @@ export async function findEnglishVolumes(
   ) as string[];
   const queries = searchNames(allNames);
   if (!queries.length) return { volumes: [], omnibuses: [] };
+
+  const { identity } = options;
+  const own = (found: BookListing[]) =>
+    identity ? found.filter((l) => !notTheSeries({ ...l, isbn: l.isbn13 }, identity)) : found;
 
   const google = (async () => {
     const out: BookListing[] = [];
@@ -610,11 +634,13 @@ export async function findEnglishVolumes(
   ]);
   // A one-book series never has a numbered Wikipedia list of its own: a list with several
   // volumes is the series it spun off from (Death Note for Death Note Short Stories).
+  for (const v of [...wikiFound.volumes, ...wikiFound.omnibuses])
+    if (v.isbn) seenListings.set(v.isbn, { facts: seenListings.get(v.isbn)?.facts ?? null, source: 'wikipedia' });
   const wiki =
     options.oneVolume && wikiFound.volumes.length > 1 ? { ...wikiFound, volumes: [], omnibuses: [] } : wikiFound;
   // A book older than the series is another book with the same name (a 1966 "Pokémon" title).
   const startYear = options.startYear ?? 0;
-  const listings = [...g, ...o].filter(
+  const listings = own([...g, ...o]).filter(
     (l) => !startYear || !l.publishedDate || Number(l.publishedDate.slice(0, 4)) >= startYear,
   );
   // The books may write the main name differently from AniList ("Alice in the Country of
@@ -637,7 +663,7 @@ export async function findEnglishVolumes(
   // Volume 1"). Only numbered books from a publisher that fits count, as the name is shorter.
   if (!volumes.length && !omnibuses.length && !wiki.failed)
     for (const short of options.shortNames ?? []) {
-      const found = fitting(await fetchOpenLibrary('q', short, publisher).catch(() => [])).filter(
+      const found = own(fitting(await fetchOpenLibrary('q', short, publisher).catch(() => []))).filter(
         (l) => !startYear || !l.publishedDate || Number(l.publishedDate.slice(0, 4)) >= startYear,
       );
       volumes = parseVolumes(found, [...allNames, short], [], options.finishedCount);
@@ -650,11 +676,16 @@ export async function findEnglishVolumes(
   // No ISBN from any of them: one search at the Library of Congress. Wikipedia may have listed the
   // volumes without ISBNs, so its answer is read together with what was found.
   if (options.libraryIfEmpty && ![...volumes, ...omnibuses].some((v) => v.isbn)) {
-    const found = await fetchLibraryOfCongress(queries[0], {
-      publishers: options.publishers,
-      startYear,
-      releasedCount: options.releasedCount,
-    });
+    const found = own(
+      note(
+        'library of congress',
+        await fetchLibraryOfCongress(queries[0], {
+          publishers: options.publishers,
+          startYear,
+          releasedCount: options.releasedCount,
+        }),
+      ),
+    );
     if (found.length) {
       listings.push(...found);
       omnibuses = mergeOmnibuses(wiki.omnibuses, parseOmnibuses(listings, allNames));
@@ -668,7 +699,7 @@ export async function findEnglishVolumes(
   // doesn't. It's an extra, so its daily limit running out isn't reported as an outage.
   if (options.googleIfEmpty && !volumes.length && !omnibuses.length && !googleOut()) {
     const reported = new Set(trouble);
-    const found = fitting(await fetchListings(options.googleIfEmpty, queries[0], 1).catch(() => [])).filter(
+    const found = own(fitting(await fetchListings(options.googleIfEmpty, queries[0], 1).catch(() => []))).filter(
       (l) => !startYear || !l.publishedDate || Number(l.publishedDate.slice(0, 4)) >= startYear,
     );
     trouble = reported;
@@ -682,8 +713,8 @@ export async function findEnglishVolumes(
   if (!volumes.length && !omnibuses.length && !options.multiVolume) {
     // Only the name says it's this series, so its publisher has to fit too: the romance novel a
     // manga was adapted from has the same title.
-    const own = listings.filter((l) => mangaPublisherFits(l.publisher, options.publishers ?? []));
-    const one = singleVolume(own, allNames, options.oneVolume);
+    const likely = listings.filter((l) => mangaPublisherFits(l.publisher, options.publishers ?? []));
+    const one = singleVolume(likely, allNames, options.oneVolume);
     if (one) volumes = [one];
   }
   if (options.printCheck !== false) volumes = await withoutEbooks(volumes, wiki.volumes);
@@ -722,6 +753,39 @@ type ExistingRow = {
   covers_from: number | null;
   covers_to: number | null;
 };
+
+/**
+ * The found books without the ones that are another series' or another book (see isbn-gate.ts). A
+ * book not confirmed doesn't take the place of a saved one, unless that one is known to be wrong.
+ */
+async function ownBooksOnly<T extends ParsedVolume>(
+  found: T[],
+  existing: ReadonlyMap<number, { isbn: string | null }>,
+  edition: string,
+  gate: IsbnGate,
+): Promise<T[]> {
+  const book = (number: number, isbn: string | null) => (isbn ? [{ isbn, edition, number }] : []);
+  // The saved ones first: a book found under two numbers keeps the one it has.
+  const verdicts = await gate.check([
+    ...found.flatMap((v) => book(v.number, v.isbn)),
+    ...[...existing].flatMap(([number, row]) => book(number, row.isbn)),
+  ]);
+  const fits = (v: T) => {
+    if (!v.isbn) return true;
+    const saved = existing.get(v.number)?.isbn;
+    if (saved === v.isbn) return true; // already there: what is wrong among the saved ones is put right on its own
+    const verdict = verdicts.get(v.isbn);
+    if (!mayBeSaved(verdict)) return false;
+    return verdict === 'confirmed' || !saved || verdicts.get(saved) === 'refused';
+  };
+  const last = Math.max(0, ...found.filter(fits).map((v) => v.number));
+  return found.flatMap((v) => {
+    if (fits(v)) return [v];
+    // Only the wrong book named this volume: past the last real one there is no sign it exists.
+    if (!existing.has(v.number) && v.number > last && verdicts.get(v.isbn!) === 'refused') return [];
+    return [{ ...v, isbn: null, coverUrl: null, releaseDate: null, approximateDate: false, inferred: true }];
+  });
+}
 
 /** Saves one edition's list (single volumes or omnibuses). */
 /**
@@ -886,6 +950,7 @@ async function saveEdition(
    */
   saved: readonly SavedBook[] = [],
   endsAt: number | null = null,
+  gate: IsbnGate = openGate,
 ): Promise<{ added: number; updated: number; shared?: Set<string> }> {
   if (!found.length) return { added: 0, updated: 0 };
   const columns =
@@ -902,6 +967,7 @@ async function saveEdition(
   const existing = new Map((existingRes.data as unknown as ExistingRow[]).map((v) => [v.number, v]));
   // Printed books only: an ebook's ISBN (and the cover that came with it) is never saved.
   found = await printIsbnsOnly(found, new Map([...existing].map(([n, r]) => [n, r.isbn])));
+  found = await ownBooksOnly(found, existing, edition, gate);
   // One ISBN is one book: never saved on two of the line.
   const { drop, clear, shared } = settleRepeatedIsbns([...existing.values()], found, fillOnly);
   if (drop.size) found = found.map((v) => (drop.has(v.number) ? { ...v, isbn: null, coverUrl: null } : v));
@@ -1149,7 +1215,7 @@ async function dropStrayIsbns(db: Db, seriesId: string) {
  * is a book of its own somewhere in the catalogue (a reprint followed as its own series, like
  * Kodansha's Sailor Moon) or likely an ebook is left out.
  */
-async function savePrintings(db: Db, seriesId: string, found: Printing[]): Promise<number> {
+async function savePrintings(db: Db, seriesId: string, found: Printing[], gate: IsbnGate): Promise<number> {
   const isbns = found.map((p) => p.isbn);
   const [vols, books, known] = await Promise.all([
     db.from('volumes').select('id, number').eq('series_id', seriesId).eq('edition', 'standard'),
@@ -1162,6 +1228,8 @@ async function savePrintings(db: Db, seriesId: string, found: Printing[]): Promi
   const rows = [];
   for (const p of found.filter((x) => !have.has(x.isbn) && idOf.has(x.number)).slice(0, MAX_EBOOK_CHECKS)) {
     if ((await printVerdict(p.isbn, p.releaseDate)) !== 'print') continue;
+    const checked = await gate.check([{ isbn: p.isbn, edition: 'standard', number: p.number }]);
+    if (checked.get(p.isbn) !== 'confirmed') continue;
     rows.push({
       volume_id: idOf.get(p.number),
       isbn: p.isbn,
@@ -1240,6 +1308,7 @@ export async function fillMissingIsbns(
    */
   theirs: ReadonlySet<string> = new Set(),
   confirmed: FoundIsbn[] = [],
+  gate: IsbnGate = openGate,
 ): Promise<number> {
   const { data, error } = await db
     .from('volumes')
@@ -1304,8 +1373,12 @@ export async function fillMissingIsbns(
   let filled = 0;
   const budget = { left: MAX_NEIGHBOUR_LOOKUPS, until: searchUntil };
   // Books not clearly in print (see printVerdict) are passed over, and the next search tried.
-  const print = async (hit: ParsedVolume | null | undefined) =>
-    hit?.isbn && (await printVerdict(hit.isbn, hit.releaseDate)) === 'print' ? hit : null;
+  // So are other series' books, and any that can't be checked now.
+  const print = async (hit: ParsedVolume | null | undefined) => {
+    if (!hit?.isbn || (await printVerdict(hit.isbn, hit.releaseDate)) !== 'print') return null;
+    const verdict = (await gate.check([{ isbn: hit.isbn, edition: 'standard', number: hit.number }])).get(hit.isbn);
+    return mayBeSaved(verdict) ? hit : null;
+  };
   const queue = [...todo];
   const worker = async () => {
     for (let r = queue.shift(); r; r = queue.shift()) {
@@ -1395,6 +1468,7 @@ export async function fillCollectedBooks(
   searchUntil = Infinity,
   /** ISBNs only ISBNdb gave so far: never used to work out another book's. */
   theirs: ReadonlySet<string> = new Set(),
+  gate: IsbnGate = openGate,
 ): Promise<number> {
   const { data, error } = await db
     .from('volumes')
@@ -1477,6 +1551,8 @@ export async function fillCollectedBooks(
     if (!hit?.isbn) continue;
     used.add(hit.isbn);
     if ((await printVerdict(hit.isbn, hit.releaseDate)) !== 'print') continue;
+    const verdict = (await gate.check([{ isbn: hit.isbn, edition: g.edition, number: g.number }])).get(hit.isbn);
+    if (!mayBeSaved(verdict)) continue;
     // A regular line's range comes from its pattern; an irregular line's only from a listing
     // that states it (never worked out from "N-in-1").
     const from = g.size ? g.from : hit.derivedRange ? null : hit.coversFrom;
@@ -1628,6 +1704,16 @@ export async function syncEnglishVolumes(
   const status = al?.status ?? (mu?.englishComplete ? 'FINISHED' : null);
   if (status && status !== (series as { status?: string | null }).status)
     await db.from('series').update({ status }).eq('id', series.id);
+  // Who made it: a book has to be theirs, or its own publisher's, before its ISBN is saved.
+  const muId = (series as { mangaupdates_id?: number | null }).mangaupdates_id ?? null;
+  const creators =
+    (await creatorsOf([{ id: series.id, anilist_id: series.anilist_id ?? null, mu_id: muId }])).get(series.id) ?? null;
+  const identity = seriesIdentity(mainTitles, otherNames, creators, [
+    ...(options.publishers ?? mu?.englishPublishers ?? []),
+    ...(series.publisher_en ? [series.publisher_en] : []),
+  ]);
+  // Its parent series' name isn't searched for either: "Gantz" finds all of Gantz for GANTZ:G.
+  otherNames = otherNames.filter((n) => identity.names.includes(n) || !identity.parents.some((p) => matchKey(p) === matchKey(n)));
   const { volumes, omnibuses, wikipediaFailed, problems, fromWikipedia, digital, bookNames, printings } =
     await findEnglishVolumes(series, otherNames, {
       ...options,
@@ -1644,7 +1730,14 @@ export async function syncEnglishVolumes(
         // MangaUpdates' count is the English edition's. AniList's is the Japanese one, so it
         // only trims what runs past Wikipedia's English list (parseVolumes never cuts below it).
         (mu?.englishComplete && mu.englishVolumes ? mu.englishVolumes : status === 'FINISHED' ? al?.volumes : null),
+      identity,
     });
+  // The name the books themselves use is theirs too ("Alice in the Country of Hearts: ...").
+  identity.names.push(...(bookNames ?? []));
+  const gate = isbnGate(db, series.id, identity, {
+    listingOf: (isbn) => seenListings.get(isbn),
+    known: Boolean(creators) || !(series.anilist_id || muId),
+  });
   // What these searches found owes nothing to ISBNdb: they go by title alone.
   const theirs = await isbndbOnly(db, series.id);
   const confirmed: FoundIsbn[] = theirs.size
@@ -1690,7 +1783,7 @@ export async function syncEnglishVolumes(
       .map((o) => o.isbn),
   );
   const singles = volumes.map((v) => (v.isbn && collected.has(v.isbn) ? { ...v, isbn: null, coverUrl: null } : v));
-  const a = await saveEdition(db, series.id, 'standard', singles, fillOnly, saved, lineEnd(lineEnds, 'standard'));
+  const a = await saveEdition(db, series.id, 'standard', singles, fillOnly, saved, lineEnd(lineEnds, 'standard'), gate);
   // Wikipedia's list ends here: numbers past it with no book (digital-only volumes, like
   // Beck 13-34, saved before those were left out) are removed. Books entered by hand stay, and
   // so do ones a reader marked.
@@ -1718,6 +1811,7 @@ export async function syncEnglishVolumes(
         fillOnly,
         savedNow,
         lineEnd(lineEnds, line),
+        gate,
       );
       b = { added: b.added + r.added, updated: b.updated + r.updated };
     }
@@ -1757,13 +1851,14 @@ export async function syncEnglishVolumes(
     a.shared,
     theirs,
     confirmed,
+    gate,
   ).catch(() => 0);
   if (confirmed.length)
     await db.rpc?.('isbndb_confirm', { p_series_id: series.id, p_found: confirmed }).then(
       () => {},
       () => {}, // Found again by the next lookup.
     );
-  if (printings?.length && !series.publisher_en) await savePrintings(db, series.id, printings).catch(() => 0);
+  if (printings?.length && !series.publisher_en) await savePrintings(db, series.id, printings, gate).catch(() => 0);
   // A regular 3-in-1 (etc.) line with books missing or without the volumes they hold.
   const collectedFound = await fillCollectedBooks(
     db,
@@ -1774,6 +1869,7 @@ export async function syncEnglishVolumes(
     series.publisher_en?.trim() ?? '',
     options.searchUntil,
     theirs,
+    gate,
   ).catch(() => 0);
   const found = volumes.length + omnibuses.length;
   const note = found ? null : 'No English volumes found. It may not be licensed in English yet.';
@@ -1792,6 +1888,12 @@ export async function syncEnglishVolumes(
     wikipediaFailed,
     isbnsFound,
     mangaUpdates: mu ? (mu.failed ? 'failed' : (mu.englishVolumes ?? 'no count')) : undefined,
-    problems: [...new Set([...(problems ?? []), ...trouble])],
+    problems: [
+      ...new Set([
+        ...(problems ?? []),
+        ...trouble,
+        ...(gate.unchecked.size ? ['Some books could not be checked right now, so they were not added'] : []),
+      ]),
+    ],
   };
 }

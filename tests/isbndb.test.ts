@@ -244,21 +244,21 @@ test('ISBNdb: a doubtful book is settled by Open Library, or held', async () => 
 });
 
 test("ISBNdb's details: dates, plain descriptions and https pictures, asked for by ISBN", async () => {
-  assert.deepEqual(
-    { ...isbndbDetails({
+  const { book, ...details } = isbndbDetails({
       isbn13: '9781787740013',
       date_published: '2019-05-01T00:00:00Z',
       synopsis: '<p>Kaname gets an invitation&nbsp;to a game.</p><p>It&#39;s &amp; stays deadly.</p>',
       image: 'http://x.test/a.jpg',
       image_original: 'https://x.test/b.jpg',
-    }), book: undefined as never },
+    })!;
+  assert.equal(book.isbn13, '9781787740013'); // to check it, never saved
+  assert.deepEqual(details,
     {
       isbn: '9781787740013',
       release_date: '2019-05-01',
       date_approximate: false,
       description: "Kaname gets an invitation to a game.\nIt's & stays deadly.",
       images: ['https://x.test/b.jpg'],
-      book: undefined as never,
     },
   );
   assert.deepEqual(
