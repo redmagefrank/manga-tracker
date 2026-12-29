@@ -257,4 +257,8 @@ begin
   perform pg_temp.vol('bb483faf-2185-4c1b-b4b6-f74500da635e', 12, '9781401208134', 'standard', 'imported');
   perform pg_temp.vol('4594e308-40f7-4e91-bc8a-ed44609fd98a', 5, null, 'standard', 'imported');
   perform pg_temp.vol('ea0bda92-9e02-4b46-8910-922b2217351d', 1, '9798897221011', 'perfect', 'imported');
+
+  insert into public.series (id, title_display, title_english)
+  values ('f023f3a8-b53b-49ab-973f-b86e6f4837af', 'Samurai Deeper Kyo', 'Samurai Deeper Kyo') on conflict (id) do nothing;
+  perform pg_temp.vol('f023f3a8-b53b-49ab-973f-b86e6f4837af', 35, '9780345520265', 'standard', 'imported');
 end $$;

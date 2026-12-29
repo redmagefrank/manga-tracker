@@ -260,6 +260,10 @@ select pg_temp.expect('Soul Eater', 1, '9781646090013', null, 'perfect');
 select pg_temp.expect_numbers('Soul Eater', 'perfect', '{1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17}');
 select pg_temp.expect('Can You Kiss Me First?', 1, '9798898630652');
 
+select pg_temp.expect('Samurai Deeper Kyo', 1, '9780345520265', null, 'omnibus');
+select pg_temp.expect_range('Samurai Deeper Kyo', 'omnibus', 1, 35, 36);
+select pg_temp.expect_range('Samurai Deeper Kyo', 'omnibus', 2, 37, 38);
+
 do $$
 declare n int; msg text;
 begin
