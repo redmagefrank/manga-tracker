@@ -76,3 +76,48 @@ test('ISBNdb: the second name is asked only when the first finds nothing, and a 
     globalThis.fetch = realFetch;
   }
 });
+
+test("an ISBN only ISBNdb gave is looked for elsewhere: confirmed, replaced, or left, and never used itself", async () => {
+  const { fillMissingIsbns } = await import('../supabase/functions/_shared/volume-lookup.ts');
+  const row = (number: number, isbn: string | null) => ({
+    id: `v${number}`, number, edition: 'standard', isbn, release_date: '2015-01-01', covers_from: null, covers_to: null, source: 'imported',
+  });
+  // Vol. 1 is another source's. ISBNdb gave 2 (Open Library has it too), 3 (it has another) and 4 (it has none).
+  const rows = [row(1, '9781421500010'), row(2, '9781421500027'), row(3, '9781421500034'), row(4, '9781421500041')];
+  const saved: unknown[] = [];
+  const db = {
+    from: () => ({
+      select: () => ({ eq: async () => ({ data: rows, error: null }) }),
+      update: (patch: Record<string, unknown>) => ({
+        eq: (_: string, id: string) => ({
+          eq: async (c: string, v: string) => (saved.push([id, patch.isbn, c, v]), { error: null }),
+          is: async (c: string) => (saved.push([id, patch.isbn, c, null]), { error: null }),
+        }),
+      }),
+    }),
+  };
+  const real = globalThis.fetch;
+  const asked: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    if (!url.hostname.includes('openlibrary')) return new Response('', { status: 404 });
+    const q = url.searchParams.get('q') ?? '';
+    asked.push(q);
+    const n = /(\d+)$/.exec(q)?.[1];
+    const isbn = n === '2' ? '9781421500027' : n === '3' ? '9781421509990' : null;
+    const docs = isbn && !q.includes('isbn')
+      ? [{ title: `Darwin's Game, Vol. ${n}`, isbn: [isbn], publisher: ['VIZ Media'], language: ['eng'], publish_date: ['2005'] }]
+      : [];
+    return new Response(JSON.stringify({ docs, numFound: docs.length }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const confirmed: unknown[] = [];
+    const theirs = new Set(['9781421500027', '9781421500034', '9781421500041']);
+    await fillMissingIsbns(db as never, 's', ["Darwin's Game"], '', false, '', 4, [], undefined, undefined, theirs, confirmed as never);
+    assert.deepEqual(confirmed, [{ number: 2, edition: 'standard', isbn: '9781421500027' }]);
+    assert.deepEqual(saved, [['v3', '9781421509990', 'isbn', '9781421500034']]);
+    assert.ok(!asked.some((q) => [...theirs].some((i) => q.includes(i))), `asked for ${asked}`);
+  } finally {
+    globalThis.fetch = real;
+  }
+});

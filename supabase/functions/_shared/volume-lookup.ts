@@ -70,7 +70,7 @@ export type SeriesNames = {
 
 /** The bits of a Supabase client this module uses (supabase-js in the app, npm:@supabase/supabase-js on the server). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type Db = { from: (table: string) => any };
+export type Db = { from: (table: string) => any; rpc?: (name: string, args: Record<string, unknown>) => any };
 
 const API = 'https://www.googleapis.com/books/v1/volumes';
 const PAGE = 40;
@@ -1234,6 +1234,12 @@ export async function fillMissingIsbns(
   searchUntil = Infinity,
   /** ISBNs found on more than one volume (see settleRepeatedIsbns): never given to another. */
   refused: ReadonlySet<string> = new Set(),
+  /**
+   * ISBNs only ISBNdb gave so far (see isbndbOnly): looked for as if missing, without being used
+   * themselves. Found again they are added to `confirmed`; another ISBN found replaces them.
+   */
+  theirs: ReadonlySet<string> = new Set(),
+  confirmed: FoundIsbn[] = [],
 ): Promise<number> {
   const { data, error } = await db
     .from('volumes')
@@ -1250,7 +1256,12 @@ export async function fillMissingIsbns(
     covers_to: number | null;
     source: string | null;
   };
-  const rows = data as Row[];
+  const was = new Map<string, string>();
+  const rows = (data as Row[]).map((r) => {
+    if (!r.isbn || !theirs.has(r.isbn)) return r;
+    was.set(r.id, r.isbn);
+    return { ...r, isbn: null };
+  });
   const today = new Date().toISOString().slice(0, 10);
   const singles = rows.filter((r) => r.edition === 'standard');
   // Only volumes up to the last one known to be out in English: later numbers are often
@@ -1258,14 +1269,14 @@ export async function fillMissingIsbns(
   const lastOut = Math.max(
     0,
     knownCount,
-    ...singles.filter((r) => r.isbn || (r.release_date && r.release_date <= today)).map((r) => r.number),
+    ...singles.filter((r) => r.isbn || was.has(r.id) || (r.release_date && r.release_date <= today)).map((r) => r.number),
   );
   // In a series printed in English only as collected books (2-in-1-only series) a single's
   // number is read in that book, and a search for it would turn up the collected book. Once
   // any single has an ISBN, singles exist too (Blade of the Immortal: 31 singles and a Deluxe
   // reprint), so every missing one is searched; a hit that is a collected book's ISBN is
   // still refused below (used).
-  const hasSingles = singles.some((r) => r.isbn);
+  const hasSingles = singles.some((r) => r.isbn || was.has(r.id));
   // Only a book whose volume list is exact stands for a single (see exact-contents): a guessed
   // or differently numbered range must not stop the search for the single.
   const exact = exactContents(rows);
@@ -1282,7 +1293,10 @@ export async function fillMissingIsbns(
   // Or one from another publisher than the volumes on both sides (see oddPublisherIsbn).
   const wrongBook = (hit: { number: number; isbn: string | null; releaseDate: string | null }) =>
     stray(hit) || (hit.isbn !== null && oddPublisherIsbn(singles, hit.number, hit.isbn));
-  const todo = singles.filter((r) => !r.isbn && r.number <= lastOut && !covered(r.number)).slice(0, MAX_ISBN_SEARCHES);
+  const missing = singles.filter((r) => !r.isbn && r.number <= lastOut && !covered(r.number));
+  // Books with no ISBN at all first, then a few of ISBNdb's, different ones each time.
+  const later = missing.filter((r) => was.has(r.id)).sort(() => Math.random() - 0.5);
+  const todo = [...missing.filter((r) => !was.has(r.id)), ...later].slice(0, MAX_ISBN_SEARCHES);
   if (!todo.length) return 0;
   const [name, otherName] = searchNames(names);
   if (!name) return 0;
@@ -1342,12 +1356,22 @@ export async function fillMissingIsbns(
           ),
         );
       if (!hit?.isbn) continue;
+      const old = was.get(r.id);
+      if (hit.isbn === old) {
+        used.add(hit.isbn);
+        confirmed.push({ number: r.number, edition: 'standard', isbn: hit.isbn });
+        continue;
+      }
+      // ISBNdb gave it to another volume of the series: never saved on two.
+      if (theirs.has(hit.isbn)) continue;
       used.add(hit.isbn);
       const patch: Record<string, unknown> = { isbn: hit.isbn };
+      if (old) patch.cover_url = null; // the old ISBN's cover goes with it
       if (!r.release_date && hit.releaseDate)
         Object.assign(patch, { release_date: hit.releaseDate, date_approximate: hit.approximateDate });
       if (hit.coverUrl) patch.cover_url = hit.coverUrl;
-      const { error: upErr } = await db.from('volumes').update(patch).eq('id', r.id).is('isbn', null);
+      const row = db.from('volumes').update(patch).eq('id', r.id);
+      const { error: upErr } = await (old ? row.eq('isbn', old) : row.is('isbn', null));
       if (!upErr) filled++;
     }
   };
@@ -1369,6 +1393,8 @@ export async function fillCollectedBooks(
   useGoogle = true,
   publisher = '',
   searchUntil = Infinity,
+  /** ISBNs only ISBNdb gave so far: never used to work out another book's. */
+  theirs: ReadonlySet<string> = new Set(),
 ): Promise<number> {
   const { data, error } = await db
     .from('volumes')
@@ -1414,7 +1440,9 @@ export async function fillCollectedBooks(
     // Filed under a plain name ("One Piece, Vol. 9" for 3-in-1 no. 9): found by the ISBNs of the
     // books around it in the line.
     if (!hit) {
-      const line = rows.filter((r) => r.edition === g.edition);
+      const line = rows
+        .filter((r) => r.edition === g.edition)
+        .map((r) => (r.isbn && theirs.has(r.isbn) ? { ...r, isbn: null } : r));
       const range = g.from != null && g.to != null ? { from: g.from, to: g.to } : null;
       const near = range ? await findByNeighbours(line, g.number, used, names, range, budget) : null;
       if (near?.isbn)
@@ -1521,6 +1549,21 @@ async function unsharedShortNames(
   return short.filter((n) => !taken.has(normalizeTitle(n))).slice(0, 2);
 }
 
+type FoundIsbn = { number: number; edition: string; isbn: string };
+
+/**
+ * The series' ISBNs that so far only ISBNdb gave (admin.isbndb_isbns, docs/isbndb.md). Each lookup
+ * tries to find them in the other sources too, so that less would go if ISBNdb asked us to stop.
+ */
+async function isbndbOnly(db: Db, seriesId: string): Promise<Set<string>> {
+  try {
+    const { data } = (await db.rpc?.('isbndb_only', { p_series_id: seriesId })) ?? {};
+    return new Set(Array.isArray(data) ? (data as string[]) : []);
+  } catch {
+    return new Set();
+  }
+}
+
 /** The series' books as saved before this sync, and the lines that ended. */
 async function savedBooks(db: Db, seriesId: string): Promise<{ saved: SavedBook[]; lineEnds: string[] }> {
   const [books, own] = await Promise.all([
@@ -1602,6 +1645,15 @@ export async function syncEnglishVolumes(
         // only trims what runs past Wikipedia's English list (parseVolumes never cuts below it).
         (mu?.englishComplete && mu.englishVolumes ? mu.englishVolumes : status === 'FINISHED' ? al?.volumes : null),
     });
+  // What these searches found owes nothing to ISBNdb: they go by title alone.
+  const theirs = await isbndbOnly(db, series.id);
+  const confirmed: FoundIsbn[] = theirs.size
+    ? [
+        ...volumes.map((v) => ({ number: v.number, edition: 'standard', isbn: v.isbn })),
+        ...omnibuses.map((o) => ({ number: o.number, edition: String(o.line), isbn: o.isbn })),
+      ].filter((v): v is FoundIsbn => Boolean(v.isbn && theirs.has(v.isbn)))
+    : [];
+  for (const c of confirmed) theirs.delete(c.isbn);
   // MangaUpdates knows the English edition has more volumes than were found: add the missing
   // numbers as placeholders, so each is looked up on its own below. That includes a series
   // where none was found: its listings didn't name their volume, so no number was guessed.
@@ -1703,7 +1755,14 @@ export async function syncEnglishVolumes(
     options.authors ?? al?.authors,
     options.searchUntil,
     a.shared,
+    theirs,
+    confirmed,
   ).catch(() => 0);
+  if (confirmed.length)
+    await db.rpc?.('isbndb_confirm', { p_series_id: series.id, p_found: confirmed }).then(
+      () => {},
+      () => {}, // Found again by the next lookup.
+    );
   if (printings?.length && !series.publisher_en) await savePrintings(db, series.id, printings).catch(() => 0);
   // A regular 3-in-1 (etc.) line with books missing or without the volumes they hold.
   const collectedFound = await fillCollectedBooks(
@@ -1714,6 +1773,7 @@ export async function syncEnglishVolumes(
     options.google !== false,
     series.publisher_en?.trim() ?? '',
     options.searchUntil,
+    theirs,
   ).catch(() => 0);
   const found = volumes.length + omnibuses.length;
   const note = found ? null : 'No English volumes found. It may not be licensed in English yet.';
