@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { aniListCreators, mangaUpdatesCreators } from '../supabase/functions/_shared/creators.ts';
-import { isbndbByIsbn, isbndbDetails } from '../supabase/functions/_shared/isbndb-details.ts';
+import { isbndbByIsbn, isbndbDetails, looksMadeUp, wrongBook } from '../supabase/functions/_shared/isbndb-details.ts';
 import {
   bookDoubt,
   isbndbPicks,
@@ -245,19 +245,20 @@ test('ISBNdb: a doubtful book is settled by Open Library, or held', async () => 
 
 test("ISBNdb's details: dates, plain descriptions and https pictures, asked for by ISBN", async () => {
   assert.deepEqual(
-    isbndbDetails({
+    { ...isbndbDetails({
       isbn13: '9781787740013',
       date_published: '2019-05-01T00:00:00Z',
       synopsis: '<p>Kaname gets an invitation&nbsp;to a game.</p><p>It&#39;s &amp; stays deadly.</p>',
       image: 'http://x.test/a.jpg',
       image_original: 'https://x.test/b.jpg',
-    }),
+    }), book: undefined as never },
     {
       isbn: '9781787740013',
       release_date: '2019-05-01',
       date_approximate: false,
       description: "Kaname gets an invitation to a game.\nIt's & stays deadly.",
       images: ['https://x.test/b.jpg'],
+      book: undefined as never,
     },
   );
   assert.deepEqual(
@@ -276,4 +277,33 @@ test("ISBNdb's details: dates, plain descriptions and https pictures, asked for 
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test("ISBNdb's details are used only for the volume they are about", () => {
+  const series = { publishers: ['Titan Comics'], creators: oneAuthor };
+  const check = (b: Partial<IsbndbBook>, number = 1, edition = 'standard') =>
+    wrongBook(book('', '9781787740013', { authors: ['Yuki Otaka'], ...b }), { number, edition }, names, series);
+  assert.equal(check({ title: "Darwin's Game Vol. 2" }, 2), null);
+  assert.equal(check({ title: "Darwin's Game Vol. 2" }, 3), 'another title');
+  assert.equal(check({ title: "Darwin's Game" }), null);
+  // Another book of the same name, as for Helter Skelter, The Swamp and Dominion.
+  assert.equal(check({ title: "Darwin's Game", authors: ['Patricia Moyes'], publisher: 'Holt' }), 'another book');
+  assert.equal(check({ title: "Darwin's Game", authors: ['Yuki Otaka', 'x'], subjects: ['Light novels'] }), 'may be the novel');
+  assert.equal(check({ title: 'Something Else' }), 'another title');
+  assert.equal(check({ title: "Darwin's Game Vol. 2", authors: [] }, 2), null);
+  assert.equal(check({ title: "Darwin's Game", authors: [] }), 'no author given');
+  assert.equal(check({ title: "Darwin's Game Vol. 2", publisher: 'Turtleback Books' }, 2), null);
+  assert.equal(check({ title: "Darwin's Game Omnibus 1" }, 1, 'omnibus'), null);
+  assert.equal(check({ title: 'Inside Scouts' }, 1, 'omnibus'), 'another title');
+});
+
+test("ISBNdb's stand-in cover is told from a real one", () => {
+  const picture = (shade: (x: number, y: number) => number[]) => {
+    const px = new Uint8Array(4 * 300 * 450);
+    for (let y = 0; y < 450; y++) for (let x = 0; x < 300; x++) px.set([...shade(x, y), 255], 4 * (y * 300 + x));
+    return px;
+  };
+  assert.ok(looksMadeUp(picture((_, y) => (y < 180 ? [0, 0, 0] : [130, 160, 150])), 300, 450));
+  assert.ok(!looksMadeUp(picture((x, y) => [(x * 7 + y) % 256, (y * 5) % 256, (x * y) % 256]), 300, 450));
+  assert.ok(!looksMadeUp(picture(() => [240, 235, 225]), 300, 450));
 });

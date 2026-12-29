@@ -94,7 +94,7 @@ import {
   type SweepSeries,
 } from '../_shared/health.ts';
 import { creatorsOf } from '../_shared/creators.ts';
-import { ISBNDB_BULK, isbndbByIsbn } from '../_shared/isbndb-details.ts';
+import { ISBNDB_BULK, isbndbByIsbn, looksMadeUp, wrongBook } from '../_shared/isbndb-details.ts';
 import { englishComplete, englishPublishers, englishVolumes } from '../_shared/mangaupdates.ts';
 import { isbndbPicks, IsbndbRefused, isbndbVolume, isbndbVolumes, REFUSED, settler } from '../_shared/isbndb.ts';
 import { likelyEbook, LIST_RULES_UPDATED_AT, printVerdict, syncEnglishVolumes } from '../_shared/volume-lookup.ts';
@@ -2176,20 +2176,31 @@ const ISBNDB_DETAILS_MS = 30e3;
 
 /**
  * ISBNdb's date, description and, where we have none, cover for each book in the catalogue, kept
- * apart in isbndb_books (see isbndb-details.ts). Runs in every step but 'off'.
+ * apart in isbndb_books (see isbndb-details.ts). A book that isn't the volume its ISBN is saved
+ * for gives nothing: only the reason is noted, as that ISBN is probably wrong. Runs in every step but 'off'.
  */
 async function isbndbDetailsRun(db: Client) {
   const key = env('ISBNDB_API_KEY');
   if (!key) return 'no key yet';
   const started = Date.now();
-  const out = { asked: 0, found: 0, covers: 0, noCover: 0, stopped: '' };
+  const out = { asked: 0, found: 0, wrong: 0, covers: 0, noCover: 0, stopped: '' };
   const { error: tidyErr } = await db.rpc('isbndb_details_tidy');
   if (tidyErr) return `skipped: ${tidyErr.message}`;
   const { data: held } = await db.from('isbndb_books').select('cover_bytes').not('cover_path', 'is', null).limit(1000);
   let bytes = ((held ?? []) as { cover_bytes: number }[]).reduce((n, r) => n + r.cover_bytes, 0);
   const { data, error } = await db.rpc('isbndb_details_next', { p_limit: ISBNDB_BULK * ISBNDB_BULKS_PER_RUN });
   if (error) return `skipped: ${error.message}`;
-  const todo = (data ?? []) as { isbn: string; cover: boolean }[];
+  const todo = (data ?? []) as {
+    isbn: string;
+    cover: boolean;
+    number: number;
+    edition: string;
+    id: string; // of its series, as are the rest
+    anilist_id: number | null;
+    mu_id: number | null;
+    names: (string | null)[];
+    publishers: MuPublisher[] | null;
+  }[];
   if (!todo.length) return 'nothing left to ask';
   for (let i = 0; i < todo.length && Date.now() - started < ISBNDB_DETAILS_MS; i += ISBNDB_BULK) {
     const asked = todo.slice(i, i + ISBNDB_BULK);
@@ -2199,6 +2210,18 @@ async function isbndbDetailsRun(db: Client) {
     } catch (e) {
       out.stopped = e instanceof Error ? e.message : String(e);
       break;
+    }
+    const creators = await creatorsOf([...new Map(asked.map((a) => [a.id, a])).values()]);
+    const doubts = new Map<string, string>();
+    for (const a of asked) {
+      const d = found.get(a.isbn);
+      if (!d) continue;
+      const names = [...new Set(a.names.filter((n): n is string => Boolean(n)))];
+      const publishers = englishPublishers({ publishers: a.publishers ?? [] });
+      const doubt = wrongBook(d.book, a, names, { publishers, creators: creators.get(a.id) ?? null });
+      if (!doubt) continue;
+      doubts.set(a.isbn, doubt);
+      found.delete(a.isbn);
     }
     const now = new Date().toISOString();
     // Saved before any picture, so a removal in between leaves no file behind.
@@ -2210,6 +2233,7 @@ async function isbndbDetailsRun(db: Client) {
           release_date: found.get(isbn)?.release_date ?? null,
           date_approximate: found.get(isbn)?.date_approximate ?? false,
           description: found.get(isbn)?.description ?? null,
+          doubt: doubts.get(isbn) ?? null,
           asked_at: now,
         })),
       )
@@ -2218,6 +2242,7 @@ async function isbndbDetailsRun(db: Client) {
     if (!rows?.length) return { ...out, stopped: 'removed' };
     out.asked += asked.length;
     out.found += found.size;
+    out.wrong += doubts.size;
     const queue = asked.filter((a) => a.cover);
     const worker = async () => {
       for (let a = queue.shift(); a; a = queue.shift()) {
@@ -2260,6 +2285,11 @@ async function isbndbCover(urls: string[]) {
       const size = imageSize(bytes);
       if (!size || bytes.length > 3e6 || size.width < 200 || !coverShapeOk(size.width, size.height)) continue;
       if (rejectCover(url, { ...size, bytes: bytes.length })) continue;
+      // Its stand-ins are small; decoding only those keeps the run light.
+      if (size.width <= 300 && size.type === 'image/jpeg') {
+        const img = jpeg.decode(bytes, { useTArray: true, maxResolutionInMP: 1, formatAsRGBA: true });
+        if (looksMadeUp(img.data, img.width, img.height)) continue;
+      }
       return { bytes, type: size.type, ext: size.type.split('/')[1].replace('jpeg', 'jpg') };
     } catch {
       // The next one.

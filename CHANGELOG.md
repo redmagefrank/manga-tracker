@@ -5,6 +5,8 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 29, 2026
 
+- Fixed: some of ISBNdb's first covers and dates were for other books, where our own ISBN was wrong. Its
+  details are now used only when the title, volume and author fit.
 - Press and hold a cover to read what the book is about, where ISBNdb has a description.
 - Books without a release date or cover from any other source show ISBNdb's. Its details are kept
   apart from our own and go with the same one-step removal.

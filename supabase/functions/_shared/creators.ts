@@ -98,11 +98,11 @@ export async function creatorsOf(
 ): Promise<Map<string, Creators>> {
   const out = new Map<string, Creators>();
   const ids = series.map((s) => s.anilist_id).filter((n): n is number => Boolean(n));
-  if (ids.length) {
+  for (let i = 0; i < ids.length; i += 50) {
     const res = await fetch('https://graphql.anilist.co', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ query: QUERY, variables: { ids: ids.slice(0, 50) } }),
+      body: JSON.stringify({ query: QUERY, variables: { ids: ids.slice(i, i + 50) } }),
       signal: AbortSignal.timeout(15000),
     }).catch(() => null);
     const media: AniListMedia[] = res?.ok ? ((await res.json().catch(() => null))?.data?.Page?.media ?? []) : [];

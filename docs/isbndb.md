@@ -45,6 +45,15 @@ date or cover from there only for a book that has none from another source, and 
 large cover (press and hold). Alerts and the health check don't use them. A cover file is saved only for a
 book without one, and deleted once another source has it. At most 100 MB of covers are kept.
 
+Some ISBNs saved in the catalogue are wrong, so a book is used only when its title, volume number and
+author (or publisher, when no author is given) fit the volume. Otherwise only the reason is kept, in
+`doubt`. That makes a list of ISBNs to look at:
+
+```sql
+select s.title_display, v.number, v.edition, v.isbn, b.doubt from isbndb_books b
+  join volumes v on v.isbn = b.isbn join series s on s.id = v.series_id where b.doubt is not null order by 1, 2;
+```
+
 ISBNdb's terms allow storing its data while the subscription is active, as far as the app needs it.
 Within 30 days of the subscription ending, everything but the bare ISBNs must be deleted, backups too, and a cover
 they say was withdrawn must go within 14 days. Nothing here deletes it by itself: run the step below.
