@@ -18,7 +18,7 @@ import {
 } from './volume-parse.ts';
 
 /** Raised when the rules change, so that books checked under older ones are checked again. */
-export const IDENTITY_RULES = 1;
+export const IDENTITY_RULES = 2;
 
 /** What a source says about one book. */
 export type BookFacts = {
@@ -37,6 +37,8 @@ export type SeriesIdentity = {
   parents: string[];
   /** Names of series that come from it. */
   spinOffs: string[];
+  /** How many volumes those related series have, by name, where it's known. */
+  lengths?: Record<string, number>;
   creators: Creators | null;
   /** Its own English publishers. */
   publishers: readonly string[];
@@ -125,6 +127,37 @@ export function identityNames(
 const COUNT = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 type Fit = { edition: string; number: number; unnumbered?: boolean };
 
+/** "Naruto, Vol. 2: Subtitle" as its name, number and the words after them. */
+const afterNumber = (whole: string) =>
+  whole.match(/^(.+?)[\s,:]+(?:vol(?:ume)?\.?|book|#)\s*0*(\d{1,3})\s*[:;,–—-]\s*(.+)$/i) ??
+  whole.match(/^(.+?)[\s,:]+0*(\d{1,3})\s*[:;–—-]\s*(.+)$/);
+
+/**
+ * Whether the words after a book's number are the rest of a related series' name: "Battle Angel
+ * Alita 11: Last Order" is volume 11 of Last Order, which has the same author and publisher. A number
+ * past the related series' last volume is this series' own, whose books go on into the sequel
+ * ("Masamune-kun's Revenge Vol. 11 - After School", with After School one volume long).
+ */
+function namesRelated(
+  book: BookFacts,
+  names: readonly string[],
+  related: readonly string[],
+  lengths: Record<string, number> = {},
+): boolean {
+  const title = book.title.normalize('NFKC').replace(/\s+/g, ' ').trim().replace(/\s*\([^()]*\)\s*$/, '');
+  const m = afterNumber([title, book.subtitle].filter(Boolean).join(' : '));
+  if (!m) return false;
+  const [front, rest] = [matchKey(m[1]), matchKey(m[3])];
+  const own = names.map(matchKey).filter((n) => n.length >= 4);
+  return related.some((title) => {
+    const r = matchKey(title);
+    if (Number(m[2]) > (lengths[title] ?? Infinity)) return false;
+    if (own.includes(r) || !r.startsWith(front)) return false;
+    const ending = r.slice(front.length);
+    return own.includes(front) && ending.length >= 4 && rest.startsWith(ending);
+  });
+}
+
 /** "Naruto 2: Subtitle", "Naruto, Vol. 2 : Subtitle (Naruto)": the name and number without the rest. */
 function titleForms(book: BookFacts): { title: string; subtitle?: string | null }[] {
   const t = book.title.normalize('NFKC').replace(/\s+/g, ' ').trim();
@@ -136,9 +169,7 @@ function titleForms(book: BookFacts): { title: string; subtitle?: string | null 
   const plain = whole.replace(/\b(book|volume|vol\.?) (one|two|three|four|five|six|seven|eight|nine|ten)\b/i, (_, k, n) => `${k} ${COUNT.indexOf(n.toLowerCase()) + 1}`);
   const odd = plain.match(/^(.+?)[\s,:]+(?:#|no\.?\s|book\s|volume\s)\s*0*(\d{1,3})\s*$/i) ?? plain.match(/^(.*\d)\s+0*(\d{1,3})\s*$/);
   if (odd) out.push({ title: `${odd[1]}, Vol. ${odd[2]}` });
-  const m =
-    whole.match(/^(.+?)[\s,:]+(?:vol(?:ume)?\.?|book|#)\s*0*(\d{1,3})\s*[:;,–—-]\s*(.+)$/i) ??
-    whole.match(/^(.+?)[\s,:]+0*(\d{1,3})\s*[:;–—-]\s*(.+)$/);
+  const m = afterNumber(whole);
   // The words after the number are the end of the series' name ("Trinity Seven, Vol. 18: The Seven
   // Magicians") or the volume's own title.
   if (m) out.push({ title: `${m[1]}: ${m[3]}, Vol. ${m[2]}` }, { title: `${m[1]}, Vol. ${m[2]}` });
@@ -253,6 +284,20 @@ export function bookIdentity(
   if (!fits.length && spinOffs.length && volumesNamed(book, spinOffs).length)
     return named ? unsure('another title') : refused("another series' book");
 
+  // Not refused: a few series go on under a new name with the same numbering.
+  if (namesRelated(book, names, [...parents, ...spinOffs], series.lengths)) return unsure('another title');
+
+  // "Pokémon Adventures" with the subtitle "Black & White, Vol. 2": the number is in the subtitle,
+  // and so may be the related series' name. "Splatoon 3: Splatlands, Vol. 5" is a volume 5.
+  const whole = [book.title, book.subtitle].filter(Boolean).join(': ').replace(/\s+/g, ' ');
+  const stated = [...whole.matchAll(/\bvol(?:ume)?s?\.?\s*0*(\d{1,3})(?!\d)/gi)].map((m) => Number(m[1]));
+  if (unnumbered && stated.length) {
+    const joined = volumesNamed({ ...book, title: whole, subtitle: null }, [...parents, ...spinOffs]);
+    if (joined.some((f) => !f.unnumbered)) return unsure('another title');
+  }
+  if (fits.length && volume.edition === 'standard' && stated.length && !stated.some((n) => n === volume.number || n === 0))
+    return maker || listed ? unsure('another volume number') : refused('another book');
+
   const theirs = (): Identity => {
     if (maker) {
       // A novel has the same title as the manga made from it, and names its writer only.
@@ -330,6 +375,7 @@ export function seriesIdentity(
   return {
     ...identityNames(mainTitles, otherNames, creators?.parents ?? []),
     spinOffs: creators?.spinOffs ?? [],
+    lengths: creators?.lengths,
     creators,
     publishers: publishers.filter(Boolean),
   };

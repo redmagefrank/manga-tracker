@@ -6,7 +6,8 @@ import { classifyVolumes, editionLabel, shortDate, type VolumeInput, type Volume
 export type ExportSeries = {
   title: string;
   status: string | null;
-  volumes: (VolumeInput & { isbn?: string | null })[];
+  /** isbndbDate: its date is only ISBNdb's, which may be shown in the app but not handed out in a file. */
+  volumes: (VolumeInput & { isbn?: string | null; isbndbDate?: boolean })[];
 };
 
 const STATE_LABEL: Record<VolumeState, string> = {
@@ -45,7 +46,9 @@ export function libraryCsv(series: ExportSeries[], today: string): string {
         !v.edition || v.edition === 'standard' ? 'Standard' : (editionLabel(v.edition) ?? v.edition),
         v.number,
         v.coversFrom != null && v.coversTo != null ? `Vols. ${v.coversFrom}-${v.coversTo}` : '',
-        v.releaseDate ? (v.dateApproximate ? shortDate(v.releaseDate, true) : v.releaseDate) : '',
+        v.releaseDate && !(v as { isbndbDate?: boolean }).isbndbDate
+          ? (v.dateApproximate ? shortDate(v.releaseDate, true) : v.releaseDate)
+          : '',
         STATE_LABEL[v.state] + (v.state === 'owned' && v.viaOmnibus ? ' (in an omnibus)' : ''),
         // Read as itself, or in the collected book that holds it (as the series page shows).
         v.read || v.readViaOmnibus || v.readViaVolumes ? 'Yes' : '',

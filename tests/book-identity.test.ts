@@ -164,3 +164,51 @@ test('the check reads the ISBN\'s own record, remembers it, and lets nothing thr
     globalThis.fetch = real;
   }
 });
+
+test("a book that names a related series after its number is that series'", () => {
+  const alita = seriesIdentity(
+    ['Battle Angel Alita'],
+    ['GUNNM'],
+    by('Kishiro', 'Kishiro', {
+      spinOffs: ['Battle Angel Alita: Last Order', 'Battle Angel Alita: Holy Night & Other Stories'],
+      lengths: { 'Battle Angel Alita: Last Order': 19 },
+    }),
+    ['VIZ Media'],
+  );
+  const ask = (title: string, number: number, subtitle?: string) =>
+    bookIdentity(
+      { title, subtitle, authors: ['Yukito Kishiro'], publisher: 'Viz Media', isbn: '9781421529189' },
+      { edition: 'standard', number },
+      alita,
+    ).verdict;
+  assert.equal(ask('Battle Angel Alita 11: Last Order', 11), 'unconfirmed');
+  assert.equal(ask('Battle Angel Alita, Vol. 12', 12, 'last order : Angel redux'), 'unconfirmed');
+  assert.equal(ask('Battle Angel Alita, Vol. 3', 3, 'Killing Angel'), 'confirmed');
+  // The main series' last volumes, which carry its one-volume sequel's name.
+  const masamune = seriesIdentity(
+    ["Masamune-kun's Revenge"],
+    [],
+    by('Takeoka', 'Tiv', {
+      spinOffs: ["Masamune-kun's Revenge: After School"],
+      lengths: { "Masamune-kun's Revenge: After School": 1 },
+    }),
+    ['Seven Seas'],
+  );
+  const last = { title: "Masamune-kun's Revenge Vol. 11 - After School", authors: ['Takeoka Hazuki', 'Tiv'], publisher: 'Seven Seas', isbn: '9781645054931' };
+  assert.equal(bookIdentity(last, { edition: 'standard', number: 11 }, masamune).verdict, 'confirmed');
+});
+
+test("a number in the subtitle is the book's number", () => {
+  const pokemon = seriesIdentity(
+    ['Pokémon Adventures'],
+    [],
+    by('Kusaka', 'Yamamoto', { spinOffs: ['Pokémon Adventures: Black & White'] }),
+    ['VIZ Media'],
+  );
+  const book = { title: 'Pokémon Adventures', subtitle: 'Black & White, Vol. 2', authors: ['Hidenori Kusaka'], publisher: 'VIZ Media', isbn: '9781421558998' };
+  assert.equal(bookIdentity(book, { edition: 'standard', number: 44 }, pokemon).verdict, 'unconfirmed');
+  assert.equal(bookIdentity(book, { edition: 'standard', number: 2 }, pokemon).verdict, 'unconfirmed');
+  const splatoon = seriesIdentity(['Splatoon'], [], by('Hinodeya'), ['VIZ Media']);
+  const five = { title: 'Splatoon 3', subtitle: 'Splatlands, Vol. 5', authors: ['Sankichi Hinodeya'], publisher: 'VIZ Media', isbn: '9781974749249' };
+  assert.equal(bookIdentity(five, { edition: 'standard', number: 3 }, splatoon).verdict, 'unconfirmed');
+});

@@ -87,6 +87,7 @@ export type Volume = {
   cover_copy?: string | null;
   /** Only from ISBNdb, kept apart and shown where nothing else is known (see isbndbRows). */
   isbndb_cover?: string | null;
+  isbndb_date?: boolean;
   description?: string | null;
   user_volumes: UserVolume[];
 };
@@ -148,7 +149,7 @@ export function fillFromIsbndb(v: Volume, r: IsbndbRow | undefined): Volume {
   if (!r) return v;
   return {
     ...v,
-    ...(!v.release_date && r.release_date ? { release_date: r.release_date, date_approximate: r.date_approximate } : {}),
+    ...(!v.release_date && r.release_date ? { release_date: r.release_date, date_approximate: r.date_approximate, isbndb_date: true } : {}),
     isbndb_cover: lacksCover(v) ? r.cover_path : null,
     description: r.description ?? null,
   };

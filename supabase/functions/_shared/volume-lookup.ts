@@ -392,12 +392,31 @@ export function openLibraryOutage(status: number | undefined): boolean {
   return status === undefined || status === 429 || status >= 500;
 }
 
+/** Publishers of printed manga, as Open Library's catalogue spells them, for narrowing a search. */
+const SEARCHED_PUBLISHERS = [
+  'viz', 'tokyopop', 'seven seas', 'yen', 'kodansha', 'dark horse', 'vertical', 'square enix', 'digital manga', 'del rey',
+  'sublime', 'one peace', 'udon', 'titan', 'ghost ship', 'denpa', 'drawn & quarterly', 'fantagraphics', 'cmx', 'adv manga',
+  'media blasters', 'aurora', 'go comi', 'netcomics', 'ize', 'tapas', 'webtoon', 'inklore', 'abrams', 'penguin', 'random house',
+];
+
+/**
+ * A search narrowed to publishers of manga and the series' own. Open Library gives up after about
+ * ten seconds, and a name of common words ("Heart on Fire") matches so many books that it always
+ * does: the series was tried again every day, and never got further.
+ */
+export function narrowedQuery(value: string, publishers: readonly string[] = []): string {
+  const own = publishers.map((p) => p.replace(/[^\p{L}\p{N}&' ]+/gu, ' ').trim().toLowerCase()).filter((p) => p.length >= 3);
+  const names = [...new Set([...SEARCHED_PUBLISHERS, ...own])];
+  return `${value} publisher:(${names.map((n) => `"${n}"`).join(' OR ')})`;
+}
+
 /** Open Library search: `title` matches the title field, `q` also matches other spellings it has on file. */
 async function fetchOpenLibrary(
   field: 'title' | 'q',
   value: string,
   publisher = '',
   author = '',
+  own: readonly string[] = [],
 ): Promise<BookListing[]> {
   const params = new URLSearchParams({
     [field]: openLibraryQuery(value),
@@ -411,7 +430,14 @@ async function fetchOpenLibrary(
   // (X, Mixed Vegetables and Kill Me, Kiss Me): it isn't sent. A title search of "X" works.
   if (field === 'q' && !openLibraryQueryOk(value)) return [];
   if (!openLibraryQuery(value)) return [];
-  const res = await fetch(`${OPEN_LIBRARY}?${params}`).catch(() => null);
+  let res = await fetch(`${OPEN_LIBRARY}?${params}`).catch(() => null);
+  // Not after a 429: that asks for fewer requests. An ISBN's search can't be narrowed.
+  if (openLibraryOutage(res?.status) && res?.status !== 429 && !publisher && !author && !value.startsWith('isbn:')) {
+    await res?.body?.cancel();
+    params.delete(field);
+    params.set('q', narrowedQuery(openLibraryQuery(value), own));
+    res = await fetch(`${OPEN_LIBRARY}?${params}`).catch(() => null);
+  }
   if (!res?.ok) {
     // Any other refusal of the request itself (4xx but 429) is an answer, not an outage.
     if (!openLibraryOutage(res?.status)) {
@@ -613,7 +639,7 @@ export async function findEnglishVolumes(
       const batch = await Promise.all(
         requests
           .slice(i, i + 3)
-          .map(([f, v, a]) => fetchOpenLibrary(f, v, publisher, a).catch(() => [] as BookListing[])),
+          .map(([f, v, a]) => fetchOpenLibrary(f, v, publisher, a, options.publishers).catch(() => [] as BookListing[])),
       );
       out.push(...batch.flat());
     }

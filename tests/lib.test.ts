@@ -1301,6 +1301,7 @@ test('the spreadsheet export has one row per volume with what you own', async ()
           { number: 2, owned: false, read: false, releaseDate: '2020-02-01' },
           { number: 3, owned: true, read: false, releaseDate: '2020-03-01' },
           { number: 4, owned: false, read: false, releaseDate: '2099-01-01' },
+          { number: 5, owned: false, read: false, releaseDate: '2020-05-01', isbn: '9782222222222', isbndbDate: true },
         ],
       },
       { title: 'Alpha', status: 'FINISHED', volumes: [{ number: 1, owned: false, read: false }] },
@@ -1313,6 +1314,8 @@ test('the spreadsheet export has one row per volume with what you own', async ()
   assert.equal(lines[2], '"Zeta, ""the"" series",Ongoing,Standard,1,,2020-01-01,Owned,Yes,9781111111111');
   assert.equal(lines[3], '"Zeta, ""the"" series",Ongoing,Standard,2,,2020-02-01,Missing,,');
   assert.equal(lines[5], '"Zeta, ""the"" series",Ongoing,Standard,4,,2099-01-01,Not out yet,,');
+  // A date only ISBNdb has isn't handed out in a file.
+  assert.equal(lines[6], '"Zeta, ""the"" series",Ongoing,Standard,5,,,Missing,,9782222222222');
 });
 
 test('Air Gear 15/16/17: one book among the singles, in place of vols. 15-17', async () => {
