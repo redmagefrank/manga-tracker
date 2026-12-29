@@ -373,3 +373,37 @@ test("an ISBN on three volumes is a collected book's: none of them keeps it (Gen
   assert.deepEqual([...r.clear], [1, 2, 3]);
   assert.deepEqual([...r.drop], [1, 2]);
 });
+
+test('a search Open Library gives up on is asked again among publishers of manga', async () => {
+  const { findEnglishVolumes } = await import('../supabase/functions/_shared/volume-lookup.ts');
+  const real = globalThis.fetch;
+  const asked: string[] = [];
+  let limiting = false;
+  globalThis.fetch = (async (input: string | URL) => {
+    const url = new URL(String(input));
+    if (!url.pathname.endsWith('/search.json')) return new Response('{}', { status: 404 });
+    const q = url.searchParams.get('q') ?? '';
+    asked.push(q);
+    if (limiting) return new Response('', { status: 429 });
+    if (!q.includes('publisher:(')) return new Response('', { status: 503 });
+    return Response.json({
+      docs: [{ key: '/works/1', title: 'Heart on Fire', isbn: ['9781421500003'], language: ['eng'], publisher: ['VIZ Media'],
+        editions: { docs: [{ key: '/books/1', title: 'Heart on Fire, Vol. 1', isbn: ['9781421500003'], language: ['eng'], publisher: ['VIZ Media'] }] } }],
+    });
+  }) as typeof fetch;
+  try {
+    const series = { title_english: 'Heart on Fire', title_romaji: 'Heart on Fire' };
+    const options = { printCheck: false, publishers: ['Animate International'] };
+    const found = await findEnglishVolumes(series as never, [], options as never);
+    assert.deepEqual(found.volumes.map((v) => v.isbn), ['9781421500003']);
+    assert.ok(!found.problems?.some((p) => p.includes('Open Library')), String(found.problems));
+    assert.ok(asked.some((q) => q.includes('"animate international"')));
+    limiting = true;
+    asked.length = 0;
+    const later = await findEnglishVolumes(series as never, [], options as never);
+    assert.ok(later.problems?.includes('Open Library is limiting requests right now'));
+    assert.ok(!asked.some((q) => q.includes('publisher:(')), 'asked twice while it was limiting requests');
+  } finally {
+    globalThis.fetch = real;
+  }
+});

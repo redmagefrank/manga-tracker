@@ -14,11 +14,13 @@ export type Creators = {
   /** Titles of the manga it comes from (or follows), and of the ones that come from it. */
   parents?: string[];
   spinOffs?: string[];
+  /** How many volumes those have, by title, where it's known. */
+  lengths?: Record<string, number>;
 };
 
 const QUERY = `query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: MANGA) {
   id source(version: 3) staff(perPage: 15) { edges { role node { name { full last native } } } }
-  relations { edges { relationType(version: 2) node { type format title { english romaji } } } } } } }`;
+  relations { edges { relationType(version: 2) node { type format volumes title { english romaji } } } } } } }`;
 
 type Edge = { role?: string | null; node?: { name?: { full?: string | null; last?: string | null; native?: string | null } | null } | null };
 export type AniListMedia = {
@@ -32,6 +34,7 @@ export type AniListMedia = {
           node?: {
             type?: string | null;
             format?: string | null;
+            volumes?: number | null;
             title?: { english?: string | null; romaji?: string | null } | null;
           } | null;
         }[]
@@ -97,6 +100,11 @@ export function aniListCreators(m: AniListMedia): Creators {
     ...sortCreators(people, novel),
     parents: related(/^(?:PARENT|PREQUEL|SOURCE)$/),
     spinOffs: related(/^(?:SIDE_STORY|SPIN_OFF|SEQUEL|ALTERNATIVE)$/),
+    lengths: Object.fromEntries(
+      (m.relations?.edges ?? []).flatMap(({ node }) =>
+        node?.volumes ? [node.title?.english, node.title?.romaji].filter(Boolean).map((t) => [t, node.volumes]) : [],
+      ),
+    ),
   };
 }
 
