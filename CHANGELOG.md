@@ -10,6 +10,9 @@ version line (☰ menu) shows once that change has reached your phone.
   volume fit and it is shown to be in print; unclear ones go on a list with the reason. Covers and dates
   still come from the other sources, so some books show "Date unknown" until one has it.
 
+- "search choice": every search result now asks "Add to my library" or "Wishlist" first. Series that
+  only Open Library lists, the built-in editions and "Add by its name" used to go straight into the
+  library when tapped.
 - Anything that comes from ISBNdb is noted as theirs, and one command takes all of it out again if
   they ever ask, without touching books, covers or marks from anywhere else (docs/isbndb.md). Until then, the
   other sources are asked for the same ISBNs every week, and one they confirm or replace stays.
