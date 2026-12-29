@@ -5,6 +5,7 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 29, 2026
 
+- Samurai Deeper Kyo's last four volumes are listed as the two books they were printed in, 35/36 and 37/38.
 - Books found for the series people follow that needed attention: Case Closed 32 and 55, Kiss of the
   Rose Princess 2-7 and 9, Wild Ones 5-9, Moriarty the Patriot 17, 20 and 21 and others, and all 17
   hardcovers of Soul Eater: The Perfect Edition. Three first volumes that showed another book's
