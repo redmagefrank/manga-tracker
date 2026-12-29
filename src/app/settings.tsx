@@ -5,7 +5,6 @@ import { Linking as SystemLinking, Pressable, View } from 'react-native';
 import { Button, Card, Chip, ErrorText, Field, Label, Screen, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { exportCollection } from '@/lib/export-collection';
 import { pushStatus } from '@/lib/push';
 import { setWishlistAlerts } from '@/lib/data';
 import { deleteMyAccount, useSettings } from '@/lib/settings';
@@ -212,13 +211,6 @@ export default function AccountSettings() {
 
       <Card style={{ gap: scale(12) }}>
         <Label>Your data</Label>
-        <Button
-          small
-          kind="secondary"
-          label={busy === 'export' ? 'Preparing spreadsheet…' : 'Export to spreadsheet'}
-          disabled={busy === 'export'}
-          onPress={() => run('export', exportCollection)}
-        />
         {confirmDelete ? (
           <>
             <T size={14} color={theme.gap}>
