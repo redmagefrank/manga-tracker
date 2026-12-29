@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 28, 2026
 
+- Books the free sources don't list get their ISBN from ISBNdb: every series with missing ones is asked
+  about once, followed ones first. Only printed books are saved. Their covers and dates still come
+  from the other sources, so some show "Date unknown" until one has it.
+
 - Anything that comes from ISBNdb is noted as theirs, and one command takes all of it out again if
   they ever ask, without touching books, covers or marks from anywhere else (docs/isbndb.md). Until then, the
   other sources are asked for the same ISBNs every week, and one they confirm or replace stays.

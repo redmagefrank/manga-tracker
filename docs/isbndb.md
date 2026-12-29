@@ -1,7 +1,8 @@
 # ISBNdb
 
-A paid ISBN catalogue. Only volume numbers and ISBNs are taken from it. For now there is only a test
-(125 series, saved in `isbndb_test`); it changes nothing in the catalogue.
+A paid ISBN catalogue. Only volume numbers and ISBNs are taken from it. The job (mode
+`isbndb`, every 10 minutes) asks it once about each series that has volumes without an ISBN, and notes
+the answer in `isbndb_test`. An ISBN is saved only if a cover site shows it is a printed book.
 
 An ISBN from ISBNdb may only be saved with `isbndb_save`, which notes it in `admin.isbndb_isbns` with
 what the volume had before. It saves only while `admin.settings` `isbndb` is `on`.
@@ -23,7 +24,7 @@ select admin.isbndb_remove_all();
 
 It can't be undone. It stops the lookups for good and removes:
 
-- the test's results;
+- the notes of what it found;
 - every ISBN only ISBNdb gave that is still on its volume, and the cover found by it (saved copies are deleted by
   the cover jobs afterwards);
 - volumes that were only added because of ISBNdb, unless someone marked them or was alerted to them:

@@ -23,7 +23,8 @@ declare
   n text[] := (select array_agg(isbn order by isbns.n) from isbns);
   r jsonb;
 begin
-  if public.isbndb_save(s, 1, 'standard', n[1]) then raise exception 'ISBNdb saved during the test'; end if;
+  update admin.settings set value = 'off' where key = 'isbndb';
+  if public.isbndb_save(s, 1, 'standard', n[1]) then raise exception 'ISBNdb saved while off'; end if;
   update admin.settings set value = 'on' where key = 'isbndb';
   -- Saved by the server job, so the change log has it too.
   perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
@@ -91,7 +92,7 @@ begin
   end if;
   -- Nothing comes back, from a run already under way or later.
   insert into public.isbndb_test (series_id, kind) values (s, 'empty');
-  if public.isbndb_save(s, 1, 'standard', n[1]) or exists (select 1 from public.isbndb_test) or public.isbndb_test_next(200) <> '[]' then
+  if public.isbndb_save(s, 1, 'standard', n[1]) or exists (select 1 from public.isbndb_test) or public.isbndb_run_next(200) <> '[]' then
     raise exception 'ISBNdb still works after the removal';
   end if;
   -- Running it again is harmless.

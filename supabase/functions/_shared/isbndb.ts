@@ -8,10 +8,12 @@ import {
   isDigitalIsbn,
   mangaPublisherFits,
   notMangaBook,
+  oddPublisherIsbn,
   parseOmnibuses,
   parseVolumes,
   searchNames,
   singleVolume,
+  strayIsbns,
   type BookListing,
 } from './volume-parse.ts';
 
@@ -83,24 +85,44 @@ function fullTitle(b: IsbndbBook): { title: string; subtitle: string | null } {
   return { title: short, subtitle: long || null };
 }
 
-export type IsbndbMatch = { edition: string; number: number; isbn: string };
+/** `unnumbered`: the listing named no volume, so it counts as a series' one book. */
+export type IsbndbMatch = { edition: string; number: number; isbn: string; unnumbered?: boolean };
 
-/** Which volume each book is, by the same rules as every other source: numbers and ISBNs only. */
+/** How many ISBNs are read for one volume: its paperback, ebook and other printings. */
+const MAX_PER_VOLUME = 4;
+
+/**
+ * Which volume each book is, by the same rules as every other source: numbers and ISBNs only. A
+ * volume can come back with several ISBNs, likeliest first: ISBNdb lists ebooks beside print books
+ * and often doesn't say which is which (of 124 known volumes, 30 had the ebook first).
+ */
 export function isbndbMatches(
   listings: BookListing[],
   names: string[],
   opts: { multiVolume?: boolean } = {},
 ): IsbndbMatch[] {
-  const singles = parseVolumes(listings, names).map((v) => ({ edition: 'standard', number: v.number, isbn: v.isbn }));
-  const collected = parseOmnibuses(listings, names).map((o) => ({
-    edition: String(o.line),
-    number: o.number,
-    isbn: o.isbn,
-  }));
-  const found = [...singles, ...collected].filter((v): v is IsbndbMatch => Boolean(v.isbn));
-  if (found.length || opts.multiVolume) return found;
-  const one = singleVolume(listings, names);
-  return one?.isbn ? [{ edition: 'standard', number: 1, isbn: one.isbn }] : [];
+  const out: IsbndbMatch[] = [];
+  let left = listings;
+  // The same books read again without the ISBNs already taken, for each volume's next one.
+  const next = (found: IsbndbMatch[]) => {
+    out.push(...found);
+    const taken = new Set(found.map((f) => f.isbn));
+    left = left.filter((l) => !l.isbn13 || !taken.has(l.isbn13));
+    return found.length > 0;
+  };
+  for (let round = 0; round < MAX_PER_VOLUME; round++) {
+    const found = [
+      ...parseVolumes(left, names).map((v) => ({ edition: 'standard', number: v.number, isbn: v.isbn })),
+      ...parseOmnibuses(left, names).map((o) => ({ edition: String(o.line), number: o.number, isbn: o.isbn })),
+    ].filter((v): v is IsbndbMatch => Boolean(v.isbn));
+    if (!next(found)) break;
+  }
+  if (out.length || opts.multiVolume) return out;
+  for (let round = 0; round < MAX_PER_VOLUME; round++) {
+    const one = singleVolume(left, names);
+    if (!one?.isbn || !next([{ edition: 'standard', number: 1, isbn: one.isbn, unnumbered: true }])) break;
+  }
+  return out;
 }
 
 let nextAt = 0;
@@ -115,10 +137,11 @@ export async function searchIsbndb(
   name: string,
   key: string,
   gapMs = ISBNDB_GAP_MS,
+  pages = MAX_PAGES,
 ): Promise<{ books: IsbndbBook[]; requests: number }> {
   const books: IsbndbBook[] = [];
   let requests = 0;
-  for (let page = 1; page <= MAX_PAGES; page++) {
+  for (let page = 1; page <= pages; page++) {
     await turn(gapMs);
     requests++;
     const params = new URLSearchParams({ text: name.slice(0, 150), page: String(page), pageSize: String(PAGE) });
@@ -162,4 +185,75 @@ export async function isbndbVolumes(
     if (found.length) return { found, books, requests };
   }
   return { found: [], books, requests };
+}
+
+/** One volume looked for by its number, when the search for the series didn't show it. */
+export async function isbndbVolume(
+  names: string[],
+  number: number,
+  key: string,
+  opts: { publishers?: readonly string[]; startYear?: number | null; gapMs?: number } = {},
+): Promise<{ found: IsbndbMatch[]; requests: number }> {
+  const name = searchNames(names)[0];
+  if (!name) return { found: [], requests: 0 };
+  const { books, requests } = await searchIsbndb(`${name} ${number}`, key, opts.gapMs, 1);
+  const found = isbndbMatches(isbndbListings(books, opts), names, { multiVolume: true });
+  return { found: found.filter((f) => f.edition === 'standard' && f.number === number), requests };
+}
+
+type SavedBook = { number: number; edition: string; isbn: string | null; release_date: string | null };
+
+/**
+ * The books to save out of what ISBNdb has for a series: one print ISBN for each volume without one.
+ * `isPrint` says whether an ISBN is a printed book's (see printVerdict).
+ */
+export async function isbndbPicks(
+  found: IsbndbMatch[],
+  saved: readonly SavedBook[],
+  isPrint: (isbn: string) => Promise<boolean>,
+  /** Volumes the English edition has, when known: no volume past it is added. */
+  count?: number | null,
+): Promise<{ number: number; edition: string; isbn: string }[]> {
+  const row = (m: { edition: string; number: number }) =>
+    saved.find((s) => s.edition === m.edition && s.number === m.number);
+  const used = new Set(saved.map((s) => s.isbn).filter(Boolean));
+  const wanted = found.filter((m) => {
+    if (used.has(m.isbn) || row(m)?.isbn) return false;
+    // A collected book isn't added: which volumes it holds isn't known here.
+    return row(m) || (m.edition === 'standard' && m.number > 0 && (!count || m.number <= count));
+  });
+  const volumes = new Map<string, IsbndbMatch[]>();
+  for (const m of wanted) {
+    const key = `${m.edition}:${m.number}`;
+    volumes.set(key, [...(volumes.get(key) ?? []), m]);
+  }
+  const picks: { number: number; edition: string; isbn: string }[] = [];
+  const queue = [...volumes.values()];
+  const worker = async () => {
+    for (let options = queue.shift(); options; options = queue.shift()) {
+      const print: string[] = [];
+      for (const m of options) {
+        if (await isPrint(m.isbn)) print.push(m.isbn);
+        if (print.length && !m.unnumbered) break;
+      }
+      // Two printed books by the bare name: one may be the novel (I Want to Eat Your Pancreas).
+      if (!print.length || (options[0].unnumbered && print.length > 1)) continue;
+      picks.push({ number: options[0].number, edition: options[0].edition, isbn: print[0] });
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]); // a few at a time, to stay polite to the cover sites
+  // Another book with the same name, going by the volumes around it.
+  const singles = [
+    ...saved.filter((s) => s.edition === 'standard' && s.isbn).map((s) => ({ ...s, releaseDate: s.release_date })),
+    ...picks.filter((p) => p.edition === 'standard').map((p) => ({ ...p, releaseDate: null })),
+  ];
+  const stray = strayIsbns(singles);
+  const once = new Set<string>();
+  return picks
+    .sort((a, b) => a.number - b.number)
+    .filter((p) => {
+      if (once.has(p.isbn)) return false;
+      once.add(p.isbn);
+      return p.edition !== 'standard' || !(stray.has(p.number) || oddPublisherIsbn(singles, p.number, p.isbn));
+    });
 }

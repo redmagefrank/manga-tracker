@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  isbndbPicks,
   isbndbListings,
   isbndbMatches,
   isbndbVolumes,
@@ -41,6 +42,7 @@ test('ISBNdb: printed volumes are matched, and ebooks, novels and other books ar
   assert.deepEqual(isbndbMatches(listings, names), [
     { edition: 'standard', number: 1, isbn: '9781787740013' },
     { edition: 'standard', number: 2, isbn: '9781787740020' },
+    { edition: 'standard', number: 1, isbn: '9781787740006' }, // the hardcover, after the paperback
   ]);
   // Its dates and pictures are never passed on.
   assert.ok(listings.every((l) => !l.publishedDate && !l.thumbnail));
@@ -48,7 +50,9 @@ test('ISBNdb: printed volumes are matched, and ebooks, novels and other books ar
 
 test('ISBNdb: an unnumbered book counts only for a series that is one book', () => {
   const listings = isbndbListings([book("Darwin's Game", '9781787740013')]);
-  assert.equal(isbndbMatches(listings, names).length, 1);
+  assert.deepEqual(isbndbMatches(listings, names), [
+    { edition: 'standard', number: 1, isbn: '9781787740013', unnumbered: true },
+  ]);
   assert.equal(isbndbMatches(listings, names, { multiVolume: true }).length, 0);
 });
 
@@ -120,4 +124,33 @@ test("an ISBN only ISBNdb gave is looked for elsewhere: confirmed, replaced, or 
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test('ISBNdb: a print book listed after its ebook is found, and only missing volumes are filled', async () => {
+  const listings = isbndbListings([
+    book("Darwin's Game Vol. 1", '9781787740013'),
+    book("Darwin's Game Vol. 2", '9781787740020'), // the ebook, not marked as one
+    book("Darwin's Game Vol. 2", '9781787740037'),
+    book("Darwin's Game Vol. 3", '9781787740044'),
+    book("Darwin's Game Vol. 9", '9781787740051'),
+  ]);
+  const saved = [
+    { number: 1, edition: 'standard', isbn: '9781787749993', release_date: null },
+    { number: 2, edition: 'standard', isbn: null, release_date: null },
+  ];
+  const isPrint = async (isbn: string) => isbn !== '9781787740020';
+  assert.deepEqual(await isbndbPicks(isbndbMatches(listings, names), saved, isPrint, 5), [
+    { number: 2, edition: 'standard', isbn: '9781787740037' },
+    { number: 3, edition: 'standard', isbn: '9781787740044' }, // 9 is past the 5 volumes known to be out
+  ]);
+});
+
+test('ISBNdb: two printed books by the bare name are left out, as one may be the novel', async () => {
+  const one = [book("Darwin's Game", '9781787740013')];
+  const two = [...one, book("Darwin's Game", '9781787740020')];
+  const picks = (books: IsbndbBook[], ebook = '') =>
+    isbndbPicks(isbndbMatches(isbndbListings(books), names), [], async (i) => i !== ebook);
+  assert.deepEqual(await picks(two), []);
+  assert.deepEqual(await picks(one), [{ number: 1, edition: 'standard', isbn: '9781787740013' }]);
+  assert.deepEqual(await picks(two, '9781787740020'), [{ number: 1, edition: 'standard', isbn: '9781787740013' }]);
 });

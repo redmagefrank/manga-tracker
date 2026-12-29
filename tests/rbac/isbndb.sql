@@ -1,34 +1,40 @@
--- The ISBNdb test picks series with and without ISBNs, skips ones done, stops when switched off,
+-- ISBNdb is asked about series with missing ISBNs only, each once, stops when switched off,
 -- and is out of reach for the app's users.
 begin;
 insert into public.series (id, title_display) values
-  ('00000000-0000-0000-0000-0000000001a1', 'No Isbns'), ('00000000-0000-0000-0000-0000000001a2', 'Three Isbns');
-insert into public.volumes (series_id, number, isbn) values
-  ('00000000-0000-0000-0000-0000000001a1', 1, null),
-  ('00000000-0000-0000-0000-0000000001a2', 1, '9781787740013'),
-  ('00000000-0000-0000-0000-0000000001a2', 2, '9781787740020'),
-  ('00000000-0000-0000-0000-0000000001a2', 3, '9781787740037');
+  ('00000000-0000-0000-0000-0000000001a1', 'No Isbns'), ('00000000-0000-0000-0000-0000000001a2', 'Three Isbns'),
+  ('00000000-0000-0000-0000-0000000001a3', 'Complete');
+insert into public.volumes (series_id, number, isbn, source) values
+  ('00000000-0000-0000-0000-0000000001a1', 1, null, 'imported'),
+  ('00000000-0000-0000-0000-0000000001a2', 1, '9781787740013', 'imported'),
+  ('00000000-0000-0000-0000-0000000001a2', 2, '9781787740020', 'imported'),
+  ('00000000-0000-0000-0000-0000000001a2', 3, null, 'imported'),
+  ('00000000-0000-0000-0000-0000000001a3', 1, '9781787740037', 'imported');
+insert into public.volumes (series_id, number, isbn, source, release_date) values
+  ('00000000-0000-0000-0000-0000000001a3', 2, null, 'imported', current_date + 30); -- not out yet
 do $$
 declare kinds jsonb;
 begin
-  select jsonb_object_agg(x ->> 'id', x ->> 'kind') into kinds from jsonb_array_elements(public.isbndb_test_next(200)) x;
+  select jsonb_object_agg(x ->> 'id', x ->> 'kind') into kinds from jsonb_array_elements(public.isbndb_run_next(200)) x;
   if kinds ->> '00000000-0000-0000-0000-0000000001a1' is distinct from 'empty'
-    or kinds ->> '00000000-0000-0000-0000-0000000001a2' is distinct from 'known' then
-    raise exception 'ISBNdb test picked %', kinds;
+    or kinds ->> '00000000-0000-0000-0000-0000000001a2' is distinct from 'partial' or kinds ? '00000000-0000-0000-0000-0000000001a3' then
+    raise exception 'ISBNdb picked %', kinds;
   end if;
   insert into public.isbndb_test (series_id, kind) values ('00000000-0000-0000-0000-0000000001a1', 'empty');
-  if public.isbndb_test_next(200)::text like '%0000000001a1%' then raise exception 'a tested series was picked again'; end if;
+  if public.isbndb_run_next(200)::text like '%0000000001a1%' then raise exception 'a finished series was picked again'; end if;
+  update public.isbndb_test set error = 'x', checked_at = now() - interval '2 days';
+  if public.isbndb_run_next(200)::text not like '%0000000001a1%' then raise exception 'a failed series was not tried again'; end if;
   update admin.settings set value = 'off' where key = 'isbndb';
-  if public.isbndb_test_next(200) <> '[]' then raise exception 'the ISBNdb test ran while off'; end if;
+  if public.isbndb_run_next(200) <> '[]' then raise exception 'the ISBNdb run went on while off'; end if;
 end $$;
 set local role authenticated;
 do $$ begin
-  perform public.isbndb_test_next(1);
-  raise exception 'a user can run the ISBNdb test';
+  perform public.isbndb_run_next(1);
+  raise exception 'a user can run ISBNdb';
 exception when insufficient_privilege then null; end $$;
 do $$ begin
   perform 1 from public.isbndb_test;
-  raise exception 'a user can read the ISBNdb test';
+  raise exception 'a user can read what ISBNdb found';
 exception when insufficient_privilege then null; end $$;
 rollback;
-\echo ISBNdb test checks passed
+\echo ISBNdb run checks passed
