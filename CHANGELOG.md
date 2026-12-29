@@ -3,6 +3,12 @@
 What changed in Manga Tracker, newest first. The label in quotes is what the app's
 version line (☰ menu) shows once that change has reached your phone.
 
+## December 28, 2026
+
+- Anything that comes from ISBNdb is noted as theirs, and one command takes all of it out again if
+  they ever ask, without touching books, covers or marks from anywhere else (docs/isbndb.md). Until then, the
+  other sources are asked for the same ISBNs every week, and one they confirm or replace stays.
+
 ## December 26, 2026
 
 - One series that takes too long to look up no longer blocks the others. "Version", with 41 books
