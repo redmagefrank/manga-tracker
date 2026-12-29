@@ -246,7 +246,10 @@ export async function setWishlistAlerts(on: boolean) {
  * Adds a series by its name alone, for one AniList doesn't have (for example an
  * American manga like Devil's Candy). Its volumes are then looked up by that name.
  */
-export async function addSeriesByName(name: string, coverUrl: string | null = null): Promise<AddResult> {
+export async function addSeriesByName(
+  name: string,
+  { coverUrl = null, wishlist = false }: { coverUrl?: string | null; wishlist?: boolean } = {},
+): Promise<AddResult> {
   // "devil's candy" typed in lowercase is saved as "Devil's Candy".
   const title = titleCase(name.trim());
   const entries = buildTitleEntries({ romaji: null, english: title, native: null, synonyms: [] });
@@ -259,7 +262,7 @@ export async function addSeriesByName(name: string, coverUrl: string | null = nu
   ) as { seriesId: string; matchedExisting: AddResult['matchedExisting'] } | null;
   if (!added) throw new Error('Could not add the series');
   const { seriesId, matchedExisting } = added;
-  return { seriesId, matchedExisting, ...(await follow(seriesId, false)) };
+  return { seriesId, matchedExisting, ...(await follow(seriesId, wishlist)) };
 }
 
 /**
@@ -285,13 +288,11 @@ export async function setVolumeIsbns(seriesId: string, isbns: string[]) {
 }
 
 /** Adds a built-in English edition (see catalog-search.ts) with its volumes' ISBNs. */
-export async function addKnownEdition(e: {
-  title: string;
-  publisher: string;
-  isbns: string[];
-  status: string;
-}): Promise<AddResult> {
-  const result = await addSeriesByName(e.title);
+export async function addKnownEdition(
+  e: { title: string; publisher: string; isbns: string[]; status: string },
+  { wishlist = false }: { wishlist?: boolean } = {},
+): Promise<AddResult> {
+  const result = await addSeriesByName(e.title, { wishlist });
   check(
     await supabase.rpc('set_known_edition', {
       p_series_id: result.seriesId,
@@ -383,6 +384,19 @@ export function libraryMatches(library: LibraryEntry[], m: AniListManga): Librar
     const names = [entry.series.title_romaji, entry.series.title_english, entry.series.title_native];
     return names.some((n) => n && titleKeys(n).some((k) => keys.has(k)));
   });
+}
+
+/**
+ * The entry added by this name alone, if any. Like add_series_by_name, it skips series linked to
+ * AniList: a name can mean another edition of one (Pretty Guardian Sailor Moon).
+ */
+export function nameMatches(entries: LibraryEntry[], name: string): LibraryEntry | undefined {
+  const keys = new Set(titleKeys(name));
+  return entries.find(
+    ({ series }) =>
+      series.anilist_id === null &&
+      [series.title_display, series.title_english].some((n) => n && titleKeys(n).some((k) => keys.has(k))),
+  );
 }
 
 // ---------------------------------------------------------------------------
