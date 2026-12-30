@@ -113,7 +113,7 @@ const googleKeyOf = () =>
   (globalThis as { Deno?: { env: { get: (name: string) => string | undefined } } }).Deno?.env.get('GOOGLE_BOOKS_API_KEY') ?? '';
 
 /** Google Books' own entry for an ISBN; null when it has none, undefined when it didn't answer. */
-async function googleBook(isbn: string, key: string): Promise<GoogleBook | null | undefined> {
+export async function googleBook(isbn: string, key: string): Promise<GoogleBook | null | undefined> {
   const get = async (url: string) => {
     const res = await fetch(url, { signal: AbortSignal.timeout(10000) }).catch(() => null);
     if (res?.ok) return res.json().catch(() => undefined);
@@ -128,6 +128,17 @@ async function googleBook(isbn: string, key: string): Promise<GoogleBook | null 
   // Only a book's own page has its full categories.
   const page = await get(`${GOOGLE}/${id}?fields=volumeInfo(title,subtitle,categories,pageCount)&key=${key}`);
   return page ? (page.volumeInfo ?? null) : undefined;
+}
+
+/** novelOrManga for one ISBN, each asked about once. */
+export function googleKind(key = googleKeyOf()) {
+  const asked = new Map<string, Promise<'novel' | 'manga' | null>>();
+  return (isbn: string, edition: string) => {
+    if (!key) return Promise.resolve(null);
+    const known = asked.get(isbn) ?? googleBook(isbn, key).then((b) => (b ? novelOrManga(b, edition) : null));
+    asked.set(isbn, known);
+    return known;
+  };
 }
 
 const inWords = (b: BookFacts) =>

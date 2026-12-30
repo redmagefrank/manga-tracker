@@ -14,6 +14,9 @@ A book is saved when all of these hold:
 - the check every source's books go through (`book-identity.ts`) has nothing against it, going by ISBNdb and by
   Open Library's record. That one tells a related series' books apart (Battle Angel Alita: Last Order).
 
+A novel often carries the manga's title, writer and publisher. When a book may be one, or doesn't name the
+manga's artist, Google Books is asked which it is. If that doesn't tell and the manga comes from a novel, it is held.
+
 An ISBN refused in `isbn_checks` is never saved.
 
 A novel publisher or label, or a publisher the series isn't known to have, is a warning. The book still

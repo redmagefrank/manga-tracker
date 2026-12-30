@@ -372,6 +372,7 @@ export function identityDoubt(b: BookFacts, volume: { edition: string; number: n
   const { verdict, why } = bookIdentity(b, volume, series);
   if (why === "another series' book") return why;
   if (why === 'another title' || why === 'another volume number') return 'another title';
+  if (why === 'may be the novel') return why;
   return verdict === 'refused' ? 'the checks disagree' : null;
 }
 
@@ -394,10 +395,12 @@ export async function isbndbPicks(
     settle?: ReturnType<typeof settler>;
     /** Who the series is, and Open Library's own records, for the check every source goes through. */
     identity?: SeriesIdentity;
+    /** Whether Google Books has a book as the novel or as the manga made from it; null: it doesn't tell. */
+    kind?: (isbn: string, edition: string) => Promise<'novel' | 'manga' | null>;
     records?: (isbns: string[]) => Promise<ReadonlyMap<string, BookFacts | null>>;
   } = {},
 ): Promise<{ picks: IsbndbPick[]; held: IsbndbHeld[] }> {
-  const { count, complete, settle, identity, records } = opts;
+  const { count, complete, settle, identity, records, kind } = opts;
   const row = (m: { edition: string; number: number }) =>
     saved.find((s) => s.edition === m.edition && s.number === m.number);
   const used = new Set(saved.map((s) => s.isbn).filter(Boolean));
@@ -431,20 +434,27 @@ export async function isbndbPicks(
         const b = m.book;
         const other =
           b && identity ? identityDoubt({ ...fullTitle(b), authors: b.authors, publisher: b.publisher, isbn: m.isbn }, m, identity) : null;
-        const why: Doubt | undefined =
+        // Amazon can't be asked about 979 books, so no picture proves nothing about them.
+        const rest: Doubt | undefined =
+          v !== 'print'
+            ? 'not proven to be in print'
+            : m.unnumbered && count !== 1
+              ? 'no volume number'
+              : past(m)
+                ? 'past the last known volume'
+                : undefined;
+        let why: Doubt | undefined =
           v === 'ebook' && m.isbn.startsWith('978')
             ? 'ebook'
-            : ((other !== 'the checks disagree' ? other : null) ??
-              m.doubt ??
-              other ??
-              // Amazon can't be asked about 979 books, so no picture proves nothing about them.
-              (v !== 'print'
-                ? 'not proven to be in print'
-                : m.unnumbered && count !== 1
-                  ? 'no volume number'
-                  : past(m)
-                    ? 'past the last known volume'
-                    : undefined));
+            : ((other !== 'the checks disagree' && other !== 'may be the novel' ? other : null) ?? m.doubt ?? other ?? rest);
+        // A novel has the manga's title and writer. Google Books is asked when it may be one, and when
+        // the manga's artist isn't named: not every manga made from a novel is known to be.
+        const drawn = identity?.creators?.artists ?? [];
+        if (kind && (why === 'may be the novel' || (!why && b && drawn.length && !namesOne(b.authors ?? [], drawn)))) {
+          const said = await kind(m.isbn, m.edition);
+          if (said === 'novel') why = 'a novel';
+          else if (said === 'manga') why = rest;
+        }
         if (why) doubted.push({ m, why });
         else fit.push(m);
         if (fit.length && !m.unnumbered) break;
@@ -476,12 +486,16 @@ export async function isbndbPicks(
   // The ISBN's own record elsewhere may say it is another book than ISBNdb does.
   if (identity && records && picks.length) {
     const said = await records(picks.map((p) => p.isbn));
-    picks = picks.filter((p) => {
+    const kept: IsbndbPick[] = [];
+    for (const p of picks) {
       const record = said.get(p.isbn);
-      const why = record && identityDoubt(record, p, identity);
+      let why = record ? identityDoubt(record, p, identity) : null;
+      const known = why === 'may be the novel' && kind ? await kind(p.isbn, p.edition) : null;
+      if (known) why = known === 'novel' ? 'a novel' : null;
       if (why) held.push({ ...p, why });
-      return !why;
-    });
+      else kept.push(p);
+    }
+    picks = kept;
   }
   // Another book with the same name, going by the volumes around it.
   const singles = [
