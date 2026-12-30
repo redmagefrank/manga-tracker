@@ -260,6 +260,31 @@ test("ISBNdb: a related series' book is refused, and one its own record contradi
   assert.deepEqual(r.held.map((h) => [h.number, h.why]), [[2, 'another title'], [12, 'another title']]);
 });
 
+test('ISBNdb: Google Books tells the novel from the manga made from it', async () => {
+  const mage = ['Bakery Mage'];
+  const person = (role: string, full: string, last: string) => ({ role, node: { name: { full, last } } });
+  const staff = { edges: [person('Original Story', 'Mia Kudo', 'Kudo'), person('Art', 'Ren Hoshi', 'Hoshi'), person('Original Character Design', 'Yu Asagi', 'Asagi')] };
+  const said: Record<string, 'novel' | 'manga' | null> = { '9781787740013': 'novel', '9781787740020': 'manga', '9781787740037': null };
+  const run = async (source: string, authors: string[]) => {
+    const creators = aniListCreators({ id: 1, source, staff });
+    const all = Object.keys(said).map((isbn, i) => book(`Bakery Mage, Vol. ${i + 1}`, isbn, { authors, publisher: 'Yen Press' }));
+    const series = { publishers: ['Yen Press'], creators };
+    const matches = isbndbMatches(isbndbListings(all, series), mage).map((m) => {
+      const b = all.find((x) => x.isbn13 === m.isbn)!;
+      return { ...m, book: b, doubt: bookDoubt(b, series) ?? undefined };
+    });
+    const r = await isbndbPicks(matches, [], print, { identity: seriesIdentity(mage, [], creators, ['Yen Press']), kind: async (i) => said[i] });
+    return [r.picks.map((p) => p.number), r.held.map((h) => [h.number, h.why])];
+  };
+  // Known to come from a novel: only the writer is named, or the novel's illustrator beside the artist.
+  const strict = [[2], [[1, 'a novel'], [3, 'may be the novel']]];
+  assert.deepEqual(await run('LIGHT_NOVEL', ['Mia Kudo']), strict);
+  assert.deepEqual(await run('LIGHT_NOVEL', ['Mia Kudo', 'Ren Hoshi', 'Yu Asagi']), strict);
+  // Not known to: the novel is still told from it, and the rest is taken as the manga.
+  assert.deepEqual(await run('ORIGINAL', ['Mia Kudo']), [[2, 3], [[1, 'a novel']]]);
+  assert.deepEqual(await run('ORIGINAL', ['Mia Kudo', 'Ren Hoshi']), [[1, 2, 3], []]);
+});
+
 test("ISBNdb's details: dates, plain descriptions and https pictures, asked for by ISBN", async () => {
   const { book, ...details } = isbndbDetails({
       isbn13: '9781787740013',

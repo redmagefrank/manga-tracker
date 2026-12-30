@@ -100,7 +100,7 @@ import {
 } from '../_shared/health.ts';
 import { bookIdentity, IDENTITY_RULES, seriesIdentity } from '../_shared/book-identity.ts';
 import { creatorsOf } from '../_shared/creators.ts';
-import { isbnGate, isbnRecords, type CheckedBook } from '../_shared/isbn-gate.ts';
+import { googleKind, isbnGate, isbnRecords, type CheckedBook } from '../_shared/isbn-gate.ts';
 import { doubtLeft, ISBNDB_BULK, isbndbByIsbn, looksMadeUp, wrongBook } from '../_shared/isbndb-details.ts';
 import { englishComplete, englishPublishers, englishVolumes } from '../_shared/mangaupdates.ts';
 import { fullTitle, isbndbPicks, IsbndbRefused, isbndbVolume, isbndbVolumes, REFUSED, settler } from '../_shared/isbndb.ts';
@@ -2148,6 +2148,7 @@ async function isbndbRun(db: Client, dry: boolean) {
   const out = { looked: 0, withBooks: 0, saved: 0, held: 0, refused: 0, requests: 0, failed: [] as string[], stopped: '' };
   const creators = await creatorsOf(todo);
   const verdict = (isbn: string) => printVerdict(isbn, null);
+  const kind = googleKind();
   for (const s of todo) {
     if (Date.now() - WORKER_STARTED > LANE_SEARCH_MS) break;
     const detail = { publishers: s.publishers ?? [] };
@@ -2162,7 +2163,7 @@ async function isbndbRun(db: Client, dry: boolean) {
       startYear: s.year,
       multiVolume: (count ?? 0) > 1 || saved.filter((v) => v.edition === 'standard').length > 1,
     };
-    const opts = { count, complete: englishComplete(detail), settle: settler(names, series), identity, records: isbnRecords };
+    const opts = { count, complete: englishComplete(detail), settle: settler(names, series), identity, records: isbnRecords, kind };
     const row: Record<string, unknown> = {
       series_id: s.id,
       kind: s.kind,
