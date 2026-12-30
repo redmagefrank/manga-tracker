@@ -2242,6 +2242,20 @@ async function isbnCheckRun(db: Client) {
   if (!doubtful.length) return { ...out, stopped: 'nothing left to check' };
   const who = await identities(doubtful);
   const books = doubtful.flatMap((s) => s.books.map((b) => ({ ...b, series: s.id })));
+  // Why each is doubted: a record that leaves the number out doesn't answer one that gives another.
+  const { data: whys, error: whyErr } = await db
+    .from('isbn_checks')
+    .select('series_id, isbn, why')
+    .eq('verdict', 'unconfirmed')
+    .in('series_id', doubtful.map((s) => s.id))
+    .in('why', ['another volume number', 'another title']);
+  if (whyErr) throw new Error(`doubts not read: ${whyErr.message}`);
+  const doubts = new Map(
+    ((whys ?? []) as { series_id: string; isbn: string; why: 'another volume number' | 'another title' }[]).map((w) => [
+      `${w.series_id} ${w.isbn}`,
+      w.why,
+    ]),
+  );
   for (let i = 0; i < books.length && inTime(); i += ISBNDB_BULK) {
     const part = books.slice(i, i + ISBNDB_BULK);
     let found: Awaited<ReturnType<typeof isbndbByIsbn>>;
@@ -2256,7 +2270,7 @@ async function isbnCheckRun(db: Client) {
       const { identity, known } = who.get(b.series)!;
       const { title, subtitle } = said ? fullTitle(said) : { title: '', subtitle: null };
       const verdict = title && known
-        ? bookIdentity({ title, subtitle, authors: said!.authors, publisher: said!.publisher, isbn: b.isbn }, b, identity)
+        ? bookIdentity({ title, subtitle, authors: said!.authors, publisher: said!.publisher, isbn: b.isbn }, b, identity, doubts.get(`${b.series} ${b.isbn}`))
         : null;
       const settled = verdict && verdict.verdict !== 'unconfirmed';
       const { error } = await db

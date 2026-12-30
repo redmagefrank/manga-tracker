@@ -212,3 +212,14 @@ test("a number in the subtitle is the book's number", () => {
   const five = { title: 'Splatoon 3', subtitle: 'Splatlands, Vol. 5', authors: ['Sankichi Hinodeya'], publisher: 'VIZ Media', isbn: '9781974749249' };
   assert.equal(bookIdentity(five, { edition: 'standard', number: 3 }, splatoon).verdict, 'unconfirmed');
 });
+
+test("a second opinion that leaves the number out doesn't answer a record that gives another", () => {
+  const s = { names: ['Yu-Gi-Oh!', 'Yu-Gi-Oh! Duelist'], parents: [], spinOffs: [], creators: by('Takahashi'), publishers: ['VIZ Media'] };
+  const nine = { edition: 'standard', number: 9 };
+  const book = (title: string) => ({ title, authors: ['Kazuki Takahashi'], publisher: 'VIZ Media LLC', isbn: '9781591167167' });
+  const first = bookIdentity(book('Yu-Gi-Oh! Duelist, Vol. 2'), nine, s);
+  assert.equal(first.why, 'another volume number');
+  assert.equal(bookIdentity(book('Yu-Gi-Oh! Duelist'), nine, s, first.why).verdict, 'unconfirmed');
+  assert.equal(bookIdentity(book('Yu-Gi-Oh!, Vol. 9'), nine, s, first.why).verdict, 'confirmed');
+  assert.equal(bookIdentity(book('Yu-Gi-Oh!'), nine, s, 'another author').verdict, 'confirmed');
+});
