@@ -45,10 +45,32 @@ begin
   if public.isbndb_run_next(200)::text like '%0000000001a1%' then raise exception 'a finished series was picked again'; end if;
   update public.isbndb_test set error = 'x', checked_at = now() - interval '2 days';
   if public.isbndb_run_next(200)::text not like '%0000000001a1%' then raise exception 'a failed series was not tried again'; end if;
+  -- While series wait for the search, only a book without a cover or a date is asked about; then the rest.
+  update public.volumes set release_date = '2020-01-01', cover_link = 'https://example.com/a'
+    where isbn = '9781787740037';
+  if public.isbndb_details_next(500)::text like '%9781787740037%' then raise exception 'details took the search''s requests'; end if;
+  if public.isbndb_details_next(500)::text not like '%9781787740013%' then raise exception 'a book without a date was not asked about'; end if;
+  insert into public.isbndb_test (series_id, kind) select id, 'empty' from public.series
+    on conflict (series_id) do update set stage = 'run', error = null;
+  if public.isbndb_details_next(500)::text not like '%9781787740037%' then raise exception 'details did not go on after the search'; end if;
   update admin.settings set value = 'off' where key = 'isbndb';
   if public.isbndb_run_next(200) <> '[]' then raise exception 'the ISBNdb run went on while off'; end if;
 end $$;
+do $$ begin
+  -- What Yen Press's page says of both editions is kept, and the ebook's ISBN stays off books.
+  insert into public.yen_titles (isbn, path) values ('9781975390013', '/titles/9781975390013-x'), ('9781975390020', '/titles/9781975390020-x');
+  if public.yen_titles_note('9781975390013', '[{"isbn":"9781975390013","kind":"ebook"},{"isbn":"9781975390020","kind":"print"}]') <> 1 then
+    raise exception 'the ebook was not counted';
+  end if;
+  if exists (select 1 from public.yen_titles_next(9)) or not public.is_ebook_isbn('9781975390013') or public.is_ebook_isbn('9781975390020') then
+    raise exception 'Yen Press''s page was not noted';
+  end if;
+end $$;
 set local role authenticated;
+do $$ begin
+  perform 1 from public.yen_titles;
+  raise exception 'a user can read the Yen Press list';
+exception when insufficient_privilege then null; end $$;
 do $$ begin
   perform public.isbndb_run_next(1);
   raise exception 'a user can run ISBNdb';

@@ -105,6 +105,7 @@ import { doubtLeft, ISBNDB_BULK, isbndbByIsbn, looksMadeUp, wrongBook } from '..
 import { englishComplete, englishPublishers, englishVolumes } from '../_shared/mangaupdates.ts';
 import { fullTitle, isbndbPicks, IsbndbRefused, isbndbVolume, isbndbVolumes, REFUSED, settler } from '../_shared/isbndb.ts';
 import { likelyEbook, LIST_RULES_UPDATED_AT, printVerdict, syncEnglishVolumes } from '../_shared/volume-lookup.ts';
+import { YEN_ISBN, yenPage, yenSitemap, yenTitlePage, yenTitles, type YenKind } from '../_shared/yen-press.ts';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
 // The 150 seconds a run has are counted from when its worker started, and one worker can serve
@@ -2147,7 +2148,13 @@ async function isbndbRun(db: Client, dry: boolean) {
   if (!todo.length) return 'nothing left to look for';
   const out = { looked: 0, withBooks: 0, saved: 0, held: 0, refused: 0, requests: 0, failed: [] as string[], stopped: '' };
   const creators = await creatorsOf(todo);
-  const verdict = (isbn: string) => printVerdict(isbn, null);
+  // Yen Press's own pages settle its ISBNs; one they don't list as a paper book is held.
+  const verdict = async (isbn: string) => {
+    const { data: yen } = await db.from('yen_titles').select('kind').eq('isbn', isbn).maybeSingle();
+    if (yen?.kind) return yen.kind as YenKind;
+    const said = await printVerdict(isbn, null);
+    return said === 'print' && (yen || YEN_ISBN.test(isbn)) ? 'unsure' : said;
+  };
   const kind = googleKind();
   for (const s of todo) {
     if (Date.now() - WORKER_STARTED > LANE_SEARCH_MS) break;
@@ -2340,6 +2347,52 @@ async function isbnCheckRun(db: Client) {
   }
   // What it confirmed can settle the volumes around it.
   for (const s of doubtful) await isbnGate(db, s.id, who.get(s.id)!.identity, { known: who.get(s.id)!.known }).check([]);
+  return out;
+}
+
+const YEN_PAGES = 150; // per run
+const YEN_MS = 125e3;
+
+/**
+ * Which of Yen Press's ISBNs are paper and which ebooks, from its own pages (mode "isbn-check", see
+ * yen-press.ts). Its list of titles is read once a week, each title's page once.
+ */
+async function yenRun(db: Client) {
+  const inTime = () => Date.now() - WORKER_STARTED < YEN_MS;
+  if (!inTime()) return 'no time left';
+  const out = { listed: 0, read: 0, ebooks: 0, stopped: '' };
+  const { data: last, error: lastErr } = await db
+    .from('yen_titles').select('listed_at').not('path', 'is', null).order('listed_at', { ascending: false }).limit(1);
+  if (lastErr) return `skipped: ${lastErr.message}`;
+  if (!last?.length || Date.parse(last[0].listed_at) < Date.now() - 7 * 864e5) {
+    const listed_at = new Date().toISOString();
+    const rows = yenTitles((await yenSitemap()) ?? '').map((t) => ({ ...t, listed_at }));
+    for (let i = 0; i < rows.length; i += 1000) {
+      const { error } = await db.from('yen_titles').upsert(rows.slice(i, i + 1000));
+      if (error) throw new Error(`Yen Press's list not saved: ${error.message}`);
+    }
+    out.listed = rows.length;
+  }
+  const { data, error } = await db.rpc('yen_titles_next', { p_limit: YEN_PAGES });
+  if (error) return `skipped: ${error.message}`;
+  const queue = (data ?? []) as { isbn: string; path: string }[];
+  const done = new Set<string>(); // a page gives both editions, so the other one's needn't be read
+  const worker = async () => {
+    for (let t = queue.shift(); t && inTime() && !out.stopped; t = queue.shift()) {
+      if (done.has(t.isbn)) continue;
+      try {
+        const books = yenPage((await yenTitlePage(t.path)) ?? '');
+        for (const b of books) done.add(b.isbn);
+        const { data: n, error: noteErr } = await db.rpc('yen_titles_note', { p_isbn: t.isbn, p_books: books });
+        if (noteErr) throw new Error(noteErr.message);
+        out.read++;
+        out.ebooks += (n as number) ?? 0;
+      } catch (e) {
+        out.stopped = e instanceof Error ? e.message : String(e);
+      }
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
   return out;
 }
 
@@ -2778,7 +2831,10 @@ Deno.serve(async (req) => {
       summary.isbndb = await isbndbRun(db, dry);
       if (!dry) summary.isbndbRecheck = await isbndbRecheck(db);
     }
-    if (mode === 'isbn-check' && !dry) summary.isbnCheck = await isbnCheckRun(db);
+    if (mode === 'isbn-check' && !dry) {
+      summary.isbnCheck = await isbnCheckRun(db);
+      summary.yenPress = await yenRun(db).catch((e) => `failed: ${e instanceof Error ? e.message : e}`);
+    }
     if (mode === 'catalog-links') summary.links = await catalogLinks(db, dry);
     if (mode === 'cover-index')
       await indexCovers(db, Number(url.searchParams.get('batch') ?? body.batch ?? COVER_INDEX_BATCH), dry, summary);

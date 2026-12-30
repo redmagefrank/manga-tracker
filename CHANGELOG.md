@@ -3,6 +3,12 @@
 What changed in Manga Tracker, newest first. The label in quotes is what the app's
 version line (☰ menu) shows once that change has reached your phone.
 
+## December 30, 2026
+
+- Yen Press's own pages now tell its ebooks' ISBNs from its paperbacks', so an ebook's no longer gets in as the
+  book's. 180 books saved under another edition's number, mostly the ebook's, now have the paperback's.
+- ISBNdb's daily limit now goes to finding missing ISBNs first, and to extra details for complete books after that.
+
 ## December 29, 2026
 
 - About 180 light novels that were listed as volumes of the manga with the same name (The Asterisk War 5-17,
