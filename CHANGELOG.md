@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 29, 2026
 
+- The catalog now also finds printed series whose English license ended or whose publisher closed, and
+  printed ones that were wrongly noted as digital only: about 1,100 series, added over the next days.
+  Many will show no books at first. AniList decides which titles count as adult and stay out.
 - US numbering everywhere: about 130 US books that sat under Japanese volume numbers are now under the
   name and number on their cover. Yu-Gi-Oh! 8-38 are Yu-Gi-Oh! Duelist 1-24 and Millennium World 1-7,
   and Pokémon Adventures past 29, Peach Girl past 8 and Sailor Moon past 11 are split the same way.
