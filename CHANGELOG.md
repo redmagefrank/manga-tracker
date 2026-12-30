@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 29, 2026
 
+- About 180 light novels that were listed as volumes of the manga with the same name (The Asterisk War 5-17,
+  for one) were removed, and the lookup now tells the two apart. Cardcaptor Sakura 7-12 stay as they are:
+  they are the books sold here as Master of the Clow 1-6.
 - More books get ISBNdb's date, description and cover: a title it lists without the volume number no longer
   counts against a book whose ISBN is confirmed.
 - The catalog now also finds printed series whose English license ended or whose publisher closed, and

@@ -23,7 +23,7 @@ export type IsbnCheck = CheckedBook & {
   /** Who gave the ISBN, when known. */
   source: string | null;
   /** Whose description of the book settled it. A person's word is never changed. */
-  checked_by: 'open library' | 'listing' | 'isbndb' | 'neighbours' | 'person' | null;
+  checked_by: 'open library' | 'listing' | 'isbndb' | 'google books' | 'neighbours' | 'person' | null;
   /** What the ISBN is, in that description's words. */
   book: string | null;
   rules: number;
@@ -85,6 +85,49 @@ export async function isbnRecords(isbns: readonly string[]): Promise<Map<string,
     }
   }
   return out;
+}
+
+const GOOGLE = 'https://www.googleapis.com/books/v1/volumes';
+const NOVEL_LENGTH = 215; // pages: a volume of manga has 160 to 200, a light novel 200 to 400
+export type GoogleBook = { title?: string; subtitle?: string; categories?: string[]; pageCount?: number };
+
+/**
+ * Whether Google Books has a book as the light novel or as the manga; null when it doesn't tell.
+ * Publishers' own titles there say "(light novel)" or "(manga)", and their categories are full ones
+ * ("Comics & Graphic Novels / Light Novel"). Seven Seas files its novels under manga too, so a long
+ * book needs the word. Tried on Dec 29, 2026 on 758 books whose record left it open.
+ */
+export function novelOrManga(b: GoogleBook, edition: string): 'novel' | 'manga' | null {
+  const title = [b.title, b.subtitle].filter(Boolean).join(' ');
+  if (/\blight novel\b|\((?:\w+ )?novel\)/i.test(title)) return 'novel';
+  if (/\bmanga\b|\bcomics?\b|\bgraphic novel\b/i.test(title)) return 'manga';
+  const kinds = (b.categories ?? []).join(' | ');
+  if (!kinds) return null;
+  const drawn = /\bmanga\b|\bmanhwa\b|\bmanhua\b/i.test(kinds);
+  if (/light novel/i.test(kinds)) return drawn ? null : 'novel';
+  if (!drawn && !/comics|graphic novel/i.test(kinds)) return /fiction/i.test(kinds) ? 'novel' : null;
+  return edition === 'standard' && (b.pageCount ?? 0) >= NOVEL_LENGTH ? null : 'manga';
+}
+
+const googleKeyOf = () =>
+  (globalThis as { Deno?: { env: { get: (name: string) => string | undefined } } }).Deno?.env.get('GOOGLE_BOOKS_API_KEY') ?? '';
+
+/** Google Books' own entry for an ISBN; null when it has none, undefined when it didn't answer. */
+async function googleBook(isbn: string, key: string): Promise<GoogleBook | null | undefined> {
+  const get = async (url: string) => {
+    const res = await fetch(url, { signal: AbortSignal.timeout(10000) }).catch(() => null);
+    if (res?.ok) return res.json().catch(() => undefined);
+    await res?.body?.cancel();
+    return undefined;
+  };
+  const found = await get(`${GOOGLE}?q=isbn:${isbn}&fields=items(id,volumeInfo(industryIdentifiers))&key=${key}`);
+  if (!found) return undefined;
+  type Item = { id: string; volumeInfo?: { industryIdentifiers?: { identifier: string }[] } };
+  const id = ((found.items ?? []) as Item[]).find((x) => x.volumeInfo?.industryIdentifiers?.some((i) => i.identifier === isbn))?.id;
+  if (!id) return null;
+  // Only a book's own page has its full categories.
+  const page = await get(`${GOOGLE}/${id}?fields=volumeInfo(title,subtitle,categories,pageCount)&key=${key}`);
+  return page ? (page.volumeInfo ?? null) : undefined;
 }
 
 const inWords = (b: BookFacts) =>
@@ -152,9 +195,11 @@ export function isbnGate(
     known?: boolean;
     /** Records already asked for (see isbnRecords), for a run over many series. */
     records?: ReadonlyMap<string, BookFacts | null>;
+    /** Google Books' key, to tell a manga from the novel it was made from. */
+    googleKey?: string;
   } = {},
 ): IsbnGate {
-  const { listingOf, known = true } = opts;
+  const { listingOf, known = true, googleKey = googleKeyOf() } = opts;
   const checks = new Map<string, IsbnCheck>();
   const unchecked = new Set<string>();
   let loaded = false;
@@ -190,6 +235,19 @@ export function isbnGate(
       if ((record === undefined || !known) && found.verdict !== 'confirmed') {
         unchecked.add(b.isbn);
         continue;
+      }
+      if (found.why === 'may be the novel' && googleKey) {
+        const said = await googleBook(b.isbn, googleKey);
+        if (said === undefined) {
+          unchecked.add(b.isbn);
+          continue;
+        }
+        const kind = said && novelOrManga(said, b.edition);
+        if (kind) {
+          found.verdict = kind === 'novel' ? 'refused' : 'confirmed';
+          found.why = kind === 'novel' ? 'a novel' : null;
+          found.checked_by = 'google books';
+        }
       }
       unchecked.delete(b.isbn);
       checks.set(b.isbn, {

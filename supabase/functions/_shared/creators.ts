@@ -9,6 +9,8 @@ export type Creators = {
   all: Person[];
   /** Those who drew the manga, without the novel's writer and its character designer. */
   artists: Person[];
+  /** Who designed the characters: usually the novel's illustrator, whom its record names. */
+  designers?: Person[];
   /** The story is also a (light) novel, which may carry the same English title. */
   novel: boolean;
   /** Titles of the manga it comes from (or follows), and of the ones that come from it. */
@@ -68,9 +70,11 @@ function sortCreators(people: { name: Person; role: string }[], novel: boolean):
     .filter((p) => p.name.length);
   const of = (re: RegExp) => known.filter((p) => re.test(p.role)).map((p) => p.name);
   const theirs = of(/original (?:story|creator|work|character)/i); // the novel's own people
+  const drew = of(/\bart\b|artist/i).filter((a) => !theirs.some((t) => samePerson(a, t)));
   return {
     all: of(/story|art|original|author/i),
-    artists: of(/\bart\b|artist/i).filter((a) => !theirs.some((t) => samePerson(a, t))),
+    artists: drew,
+    designers: of(/character design/i).filter((d) => !drew.some((a) => samePerson(a, d))),
     novel,
   };
 }
