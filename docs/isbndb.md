@@ -17,6 +17,9 @@ A book is saved when all of these hold:
 A novel often carries the manga's title, writer and publisher. When a book may be one, or doesn't name the
 manga's artist, Google Books is asked which it is. If that doesn't tell and the manga comes from a novel, it is held.
 
+Yen Press gives its ebooks ISBNs like its paperbacks'. Its own pages settle those (`yen_titles`, read by the
+`isbn-check` job); one they don't list as a paper book is held.
+
 An ISBN refused in `isbn_checks` is never saved.
 
 A novel publisher or label, or a publisher the series isn't known to have, is a warning. The book still
@@ -52,6 +55,9 @@ They are asked for by ISBN, 100 at a time, for every book in the catalogue, and 
 date or cover from there only for a book that has none from another source, and the description with the
 large cover (press and hold). Alerts and the health check don't use them. A cover file is saved only for a
 book without one, and deleted once another source has it. At most 100 MB of covers are kept.
+
+ISBNdb counts each ISBN of a bulk request against the plan's daily limit (5,000). So while series wait for
+the search, only books without a cover or a date are asked about.
 
 Some ISBNs saved in the catalogue are wrong, so a book is used only when its title, volume number and
 author (or publisher, when no author is given) fit the volume. For an ISBN another source has confirmed
