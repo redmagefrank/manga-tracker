@@ -51,7 +51,8 @@ large cover (press and hold). Alerts and the health check don't use them. A cove
 book without one, and deleted once another source has it. At most 100 MB of covers are kept.
 
 Some ISBNs saved in the catalogue are wrong, so a book is used only when its title, volume number and
-author (or publisher, when no author is given) fit the volume. Otherwise only the reason is kept, in
+author (or publisher, when no author is given) fit the volume. For an ISBN another source has confirmed
+(`isbn_checks`), only a novel or another author's book counts against it. Otherwise only the reason is kept, in
 `doubt`. That makes a list of ISBNs to look at:
 
 ```sql
