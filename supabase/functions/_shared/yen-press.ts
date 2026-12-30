@@ -4,17 +4,17 @@
 
 const SITEMAP = 'https://yenpress.com/sitemap.xml';
 
-export type YenKind = 'print' | 'ebook';
+export type YenKind = 'print' | 'ebook' | 'novel';
 
 /** ISBN blocks only Yen Press uses (978-1-9753, 979-8-8554). It has others inside Hachette's. */
 export const YEN_ISBN = /^(?:97819753|97988554)/;
 
-/** The titles in its sitemap: ISBN and address. Novels are left out, by their address. */
-export function yenTitles(sitemap: string): { isbn: string; path: string }[] {
+/** The titles in its sitemap: ISBN and address. A novel's address says so ("...-vol-5-light-novel"). */
+export function yenTitles(sitemap: string): { isbn: string; path: string; novel: boolean }[] {
   const out = new Map<string, string>();
   for (const [, path, isbn] of sitemap.matchAll(/https:\/\/yenpress\.com(\/titles\/(97[89]\d{10})[^\s<]*)/g))
-    if (!/-novel(?:-|$)/.test(path)) out.set(isbn, path);
-  return [...out].map(([isbn, path]) => ({ isbn, path }));
+    out.set(isbn, path);
+  return [...out].map(([isbn, path]) => ({ isbn, path, novel: /-novel(?:(?:-vol|-volume|-omnibus)?-\d+|-version)?$/.test(path) && !/graphic-novel/.test(path) }));
 }
 
 /** The ISBNs on a title's page. The page has one block of details for the ebook and one for the paper book. */

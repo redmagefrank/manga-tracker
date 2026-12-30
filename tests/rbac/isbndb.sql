@@ -65,6 +65,11 @@ do $$ begin
   if exists (select 1 from public.yen_titles_next(9)) or not public.is_ebook_isbn('9781975390013') or public.is_ebook_isbn('9781975390020') then
     raise exception 'Yen Press''s page was not noted';
   end if;
+  -- A page that failed waits, and a novel it sells stays off books too.
+  insert into public.yen_titles (isbn, path, failed_at) values ('9781975390037', '/titles/9781975390037-x', now());
+  insert into public.yen_titles (isbn, path, kind, read_at) values ('9781975390044', '/titles/9781975390044-x-light-novel', 'novel', now());
+  if exists (select 1 from public.yen_titles_next(9)) then raise exception 'a failed page was read again at once'; end if;
+  if not public.is_ebook_isbn('9781975390044') then raise exception 'a novel can get on a book'; end if;
 end $$;
 set local role authenticated;
 do $$ begin

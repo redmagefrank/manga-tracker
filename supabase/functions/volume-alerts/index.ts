@@ -2151,7 +2151,7 @@ async function isbndbRun(db: Client, dry: boolean) {
   // Yen Press's own pages settle its ISBNs; one they don't list as a paper book is held.
   const verdict = async (isbn: string) => {
     const { data: yen } = await db.from('yen_titles').select('kind').eq('isbn', isbn).maybeSingle();
-    if (yen?.kind) return yen.kind as YenKind;
+    if (yen?.kind) return yen.kind === 'print' ? 'print' : 'ebook'; // a novel is refused the same way
     const said = await printVerdict(isbn, null);
     return said === 'print' && (yen || YEN_ISBN.test(isbn)) ? 'unsure' : said;
   };
@@ -2360,17 +2360,21 @@ const YEN_MS = 125e3;
 async function yenRun(db: Client) {
   const inTime = () => Date.now() - WORKER_STARTED < YEN_MS;
   if (!inTime()) return 'no time left';
-  const out = { listed: 0, read: 0, ebooks: 0, stopped: '' };
+  const out = { listed: 0, read: 0, ebooks: 0, broken: 0, stopped: '' };
   const { data: last, error: lastErr } = await db
     .from('yen_titles').select('listed_at').not('path', 'is', null).order('listed_at', { ascending: false }).limit(1);
   if (lastErr) return `skipped: ${lastErr.message}`;
   if (!last?.length || Date.parse(last[0].listed_at) < Date.now() - 7 * 864e5) {
     const listed_at = new Date().toISOString();
-    const rows = yenTitles((await yenSitemap()) ?? '').map((t) => ({ ...t, listed_at }));
-    for (let i = 0; i < rows.length; i += 1000) {
-      const { error } = await db.from('yen_titles').upsert(rows.slice(i, i + 1000));
-      if (error) throw new Error(`Yen Press's list not saved: ${error.message}`);
-    }
+    const rows = yenTitles((await yenSitemap()) ?? '');
+    // A novel's page needn't be read. The others' kind isn't touched: it comes from their page.
+    const books = rows.filter((t) => !t.novel).map(({ isbn, path }) => ({ isbn, path, listed_at }));
+    const novels = rows.filter((t) => t.novel).map(({ isbn, path }) => ({ isbn, path, listed_at, read_at: listed_at, kind: 'novel' as YenKind }));
+    for (const part of [novels, books])
+      for (let i = 0; i < part.length; i += 1000) {
+        const { error } = await db.from('yen_titles').upsert(part.slice(i, i + 1000));
+        if (error) throw new Error(`Yen Press's list not saved: ${error.message}`);
+      }
     out.listed = rows.length;
   }
   const { data, error } = await db.rpc('yen_titles_next', { p_limit: YEN_PAGES });
@@ -2381,7 +2385,15 @@ async function yenRun(db: Client) {
     for (let t = queue.shift(); t && inTime() && !out.stopped; t = queue.shift()) {
       if (done.has(t.isbn)) continue;
       try {
-        const books = yenPage((await yenTitlePage(t.path)) ?? '');
+        const page = await yenTitlePage(t.path).catch(() => undefined);
+        // Some pages always fail on their side. They go to the back; many of them, and the site is down.
+        if (page === undefined) {
+          const { error: failErr } = await db.from('yen_titles').update({ failed_at: new Date().toISOString() }).eq('isbn', t.isbn);
+          if (failErr) throw new Error(failErr.message);
+          if (++out.broken >= 60 && out.broken > out.read) throw new Error('Yen Press gives no pages');
+          continue;
+        }
+        const books = yenPage(page ?? '');
         for (const b of books) done.add(b.isbn);
         const { data: n, error: noteErr } = await db.rpc('yen_titles_note', { p_isbn: t.isbn, p_books: books });
         if (noteErr) throw new Error(noteErr.message);
