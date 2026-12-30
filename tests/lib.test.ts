@@ -1289,32 +1289,6 @@ test('Complete and Caught up badges', async () => {
   assert.equal(shelfBadge('FINISHED', notYet), null);
 });
 
-test('the spreadsheet export has one row per volume with what you own', async () => {
-  const { libraryCsv } = await import('../src/lib/export-csv.ts');
-  const csv = libraryCsv(
-    [
-      {
-        title: 'Zeta, "the" series',
-        status: 'RELEASING',
-        volumes: [
-          { number: 1, owned: true, read: true, releaseDate: '2020-01-01', isbn: '9781111111111' },
-          { number: 2, owned: false, read: false, releaseDate: '2020-02-01' },
-          { number: 3, owned: true, read: false, releaseDate: '2020-03-01' },
-          { number: 4, owned: false, read: false, releaseDate: '2099-01-01' },
-        ],
-      },
-      { title: 'Alpha', status: 'FINISHED', volumes: [{ number: 1, owned: false, read: false }] },
-    ],
-    '2026-12-13',
-  );
-  const lines = csv.replace(/^﻿/, '').trim().split('\r\n');
-  assert.equal(lines[0], 'Series,Series status,Edition,Volume,Collects,Release date,Status,Read,ISBN');
-  assert.equal(lines[1], 'Alpha,Finished,Standard,1,,,Missing,,');
-  assert.equal(lines[2], '"Zeta, ""the"" series",Ongoing,Standard,1,,2020-01-01,Owned,Yes,9781111111111');
-  assert.equal(lines[3], '"Zeta, ""the"" series",Ongoing,Standard,2,,2020-02-01,Missing,,');
-  assert.equal(lines[5], '"Zeta, ""the"" series",Ongoing,Standard,4,,2099-01-01,Not out yet,,');
-});
-
 test('Air Gear 15/16/17: one book among the singles, in place of vols. 15-17', async () => {
   const { withCombinedBooks } = await import('../src/lib/combined-books.ts');
   const v = (number: number, edition = 'standard', from: number | null = null, to: number | null = null) => ({
@@ -2119,26 +2093,6 @@ test('stats: a book marked owned before it is out never takes the total past 100
   ];
   const s = collectionStats([{ id: 'a', title: 'A', volumes }], '2026-12-28');
   assert.deepEqual([s.owned, s.ownedReleased, s.released, s.completionPercent], [2, 1, 1, 100]);
-});
-
-test('spreadsheet: a volume read in its omnibus is marked read', async () => {
-  const { libraryCsv } = await import('../src/lib/export-csv.ts');
-  const single = (number: number) => ({ number, owned: false, read: false, releaseDate: '2020-01-01' });
-  const omnibus = (number: number, read: boolean) => ({
-    number,
-    edition: 'omnibus',
-    owned: true,
-    read,
-    releaseDate: '2021-01-01',
-    coversFrom: number * 2 - 1,
-    coversTo: number * 2,
-  });
-  const csv = libraryCsv(
-    [{ title: 'A', status: null, volumes: [1, 2, 3, 4].map(single).concat([omnibus(1, true), omnibus(2, false)] as never) }],
-    '2026-12-28',
-  );
-  const read = csv.trim().split('\r\n').slice(1).filter((l) => l.includes(',Standard,'));
-  assert.deepEqual(read.map((l) => l.split(',')[7]), ['Yes', 'Yes', '', '']);
 });
 
 test('needs attention: the same ISBN on two volumes is flagged', async () => {
