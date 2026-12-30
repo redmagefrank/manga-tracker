@@ -58,11 +58,11 @@ begin
 end $$;
 do $$ begin
   -- What Yen Press's page says of both editions is kept, and the ebook's ISBN stays off books.
-  insert into public.yen_titles (isbn, path) values ('9781975317478', '/titles/9781975317478-x'), ('9781975317485', '/titles/9781975317485-x');
-  if public.yen_titles_note('9781975317478', '[{"isbn":"9781975317478","kind":"ebook"},{"isbn":"9781975317485","kind":"print"}]') <> 1 then
+  insert into public.yen_titles (isbn, path) values ('9781975390013', '/titles/9781975390013-x'), ('9781975390020', '/titles/9781975390020-x');
+  if public.yen_titles_note('9781975390013', '[{"isbn":"9781975390013","kind":"ebook"},{"isbn":"9781975390020","kind":"print"}]') <> 1 then
     raise exception 'the ebook was not counted';
   end if;
-  if exists (select 1 from public.yen_titles_next(9)) or not public.is_ebook_isbn('9781975317478') or public.is_ebook_isbn('9781975317485') then
+  if exists (select 1 from public.yen_titles_next(9)) or not public.is_ebook_isbn('9781975390013') or public.is_ebook_isbn('9781975390020') then
     raise exception 'Yen Press''s page was not noted';
   end if;
 end $$;

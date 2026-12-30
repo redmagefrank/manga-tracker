@@ -6,7 +6,7 @@ version line (☰ menu) shows once that change has reached your phone.
 ## December 30, 2026
 
 - Yen Press's own pages now tell its ebooks' ISBNs from its paperbacks', so an ebook's no longer gets in as the
-  book's. Books saved under one before are being listed; none is changed yet.
+  book's. 180 books saved under another edition's number, mostly the ebook's, now have the paperback's.
 - ISBNdb's daily limit now goes to finding missing ISBNs first, and to extra details for complete books after that.
 
 ## December 29, 2026
