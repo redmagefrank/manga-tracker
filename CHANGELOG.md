@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 29, 2026
 
+- The catalog now also finds printed series whose English license ended or whose publisher closed, and
+  printed ones that were wrongly noted as digital only: about 1,100 series, added over the next days.
+  Many will show no books at first. AniList decides which titles count as adult and stay out.
 - Fixed: some of ISBNdb's first covers and dates were for other books, where our own ISBN was wrong. Its
   details are now used only when the title, volume and author fit, and the ISBNs it finds go through the same
   check as every other source's.

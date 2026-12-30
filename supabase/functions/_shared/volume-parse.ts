@@ -837,6 +837,20 @@ const PRINT_PUBLISHERS =
 const COUNTS_BOOKS = /\bvols?\b|\bvolumes?\b|\bomnibus|\bedition/i;
 
 /**
+ * Notes that mention a digital edition beside a printed one: "10 Volumes; Early Digital" (the
+ * ebook came first), "Published, 2 Volumes - Ongoing / Online, 8 Volumes" (NETCOMICS), or a part
+ * of its own that counts books next to one about the digital edition ("Digital simulpub | 13
+ * Volumes - Ongoing"). A bare "Digital" part describes the whole entry ("22 Volumes | Digital").
+ */
+function printedBesideDigital(notes: string): boolean {
+  if (/\bearly digital\b/i.test(notes) || /\bpublished,\s*(?:\d+\s+vol|vol)/i.test(notes)) return true;
+  const parts = notes.split('|').map((n) => n.trim()).filter(Boolean);
+  const digital = parts.filter((n) => DIGITAL_ONLY.test(n));
+  if (!digital.length || digital.some((n) => /^\W*digital(?:\s+only)?\W*$/i.test(n))) return false;
+  return parts.some((n) => !DIGITAL_ONLY.test(n) && COUNTS_BOOKS.test(n) && !/\b(?:cancel|dropped|unreleased)/i.test(n));
+}
+
+/**
  * Whether one of a series' MangaUpdates publisher entries is a printed edition. Notes that name
  * print ("Print & Digital", "7 Physical Volumes") settle it. Otherwise the notes don't say digital only ("Digital",
  * "Webtoon Version"), the publisher doesn't only sell ebooks, and it either is a known print
@@ -849,7 +863,8 @@ export function printedPublisher(p: { publisher_name?: string; notes?: string })
   const name = (p.publisher_name ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const notes = p.notes ?? '';
   if (/\b(?:print|physical|webtoon unscrolled)/i.test(`${name} ${notes}`)) return true;
-  if (DIGITAL_ONLY.test(`${name} ${notes}`) || DIGITAL_PUBLISHERS.test(name)) return false;
+  if (DIGITAL_ONLY.test(name) || DIGITAL_PUBLISHERS.test(name)) return false;
+  if (DIGITAL_ONLY.test(notes)) return PRINT_PUBLISHERS.test(name) && printedBesideDigital(notes);
   return PRINT_PUBLISHERS.test(name) || COUNTS_BOOKS.test(notes);
 }
 

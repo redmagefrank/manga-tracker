@@ -17,8 +17,27 @@ export const ENGLISH_INDEX_TYPES: Record<string, string[]> = {
   Manhwa: ['KR'],
   Manhua: ['CN', 'TW', 'HK'],
 };
-/** Left out: adult titles (the app's catalogue has none). */
+/**
+ * Left out of the licensed list, where they are thousands of ebooks. Printed ones come in from
+ * the print publishers' own series lists, and AniList decides whether they are adult.
+ */
 export const ENGLISH_INDEX_EXCLUDED_GENRES = ['Adult', 'Hentai'];
+/** Whether MangaUpdates marks a series adult. AniList has the last word (see heldBack). */
+export function muAdult(genres: { genre?: string }[] | null | undefined): boolean {
+  return (genres ?? []).some((g) => ENGLISH_INDEX_EXCLUDED_GENRES.includes(g.genre ?? ''));
+}
+
+/**
+ * Why a printed series isn't added, or null when it is. AniList decides what counts as adult: a
+ * matched entry's own mark settles it. With no sure match, one either site suggests is adult
+ * waits for a person, because it would otherwise be added straight from MangaUpdates.
+ */
+export function heldBack(hit: AniListCandidate | null, adultFit: boolean, markedAdult: boolean): string | null {
+  if (hit) return hit.isAdult ? 'adult on AniList' : null;
+  if (adultFit) return 'may be an adult title on AniList';
+  return markedAdult ? 'adult on MangaUpdates, no sure AniList entry' : null;
+}
+
 /** The first year listed. Earlier English manga are listed under their own years too. */
 export const ENGLISH_INDEX_FIRST_YEAR = 1950;
 
@@ -35,12 +54,22 @@ export function searchNames(title: string, names: string[]): string[] {
 }
 
 /**
+ * Notes of a licence that never became a book: dropped or cancelled, or only chapters (in a
+ * magazine), with no count of volumes ("Dropped", "20 Chapters - Canceled", "Never released").
+ * "Canceled / 4 Vols" did.
+ */
+function neverABook(notes: string): boolean {
+  if (/\bnever (?:released|published|printed)\b/i.test(notes)) return true;
+  return /\b(?:dropped|cancell?ed|chapters?)\b/i.test(notes) && !/\bvol|\bomnibus|\bbooks?\b|\bedition|\bprint|\bphysical/i.test(notes);
+}
+
+/**
  * Whether a series has a printed English edition, from its MangaUpdates publishers: an
  * English publisher entry that is a printed edition (see printedPublisher).
  */
 export function printedInEnglish(publishers: MuPublisher[] | undefined): boolean {
   return (publishers ?? []).some((p) => {
-    return /english/i.test(p.type ?? '') && printedPublisher(p);
+    return /english/i.test(p.type ?? '') && printedPublisher(p) && !neverABook(p.notes ?? '');
   });
 }
 
@@ -60,23 +89,22 @@ export function oneShotOfSeries(format: string | null | undefined, englishVolume
   return format === 'ONE_SHOT' && (englishVolumes ?? 0) > 1;
 }
 
+type MatchSeries = { names: string[]; year?: number | null; countries?: string[]; englishVolumes?: number | null };
+
 /**
- * The AniList entry for a MangaUpdates series, or null when none fits for sure. A candidate
+ * The AniList entries that may be a MangaUpdates series. A candidate
  * fits when one of its names is one of the series' names (spelling, spaces and punctuation
  * aside), it's a manga or one-shot from a country the type allows, and, when both give a year, it
  * started within two years of it. A one-shot never fits a series of several volumes: it's the
  * short original the series grew from, often under the very same name (Komi Can't Communicate,
- * You and I Are Polar Opposites). Two fits that can't be told apart: null (a person looks).
+ * You and I Are Polar Opposites). Adult entries count: leaving them out made their series look
+ * unknown to AniList, and it was then added straight from MangaUpdates.
  */
-export function pickAniListMatch(
-  series: { names: string[]; year?: number | null; countries?: string[]; englishVolumes?: number | null },
-  candidates: AniListCandidate[],
-): AniListCandidate | null {
+export function aniListFits(series: MatchSeries, candidates: AniListCandidate[]): AniListCandidate[] {
   // MangaUpdates marks some names: "アシッド タウン (Original)".
   const clean = (n: string) => n.replace(/\s*\((?:original|official|english|alternative)[^)]*\)\s*$/i, '');
   const wanted = new Set(series.names.map((n) => matchKey(clean(n))).filter((k) => k.length >= 2));
-  const fits = candidates.filter((c) => {
-    if (c.isAdult) return false;
+  return candidates.filter((c) => {
     if (c.format && c.format !== 'MANGA' && c.format !== 'ONE_SHOT') return false;
     if (oneShotOfSeries(c.format, series.englishVolumes)) return false;
     if (series.countries?.length && c.countryOfOrigin && !series.countries.includes(c.countryOfOrigin)) return false;
@@ -85,6 +113,14 @@ export function pickAniListMatch(
     const names = [c.title.english, c.title.romaji, c.title.native, ...(c.synonyms ?? [])];
     return names.some((n) => n && wanted.has(matchKey(n)));
   });
+}
+
+/**
+ * The AniList entry for a MangaUpdates series, or null when none fits for sure: two fits that
+ * can't be told apart are left for a person.
+ */
+export function pickAniListMatch(series: MatchSeries, candidates: AniListCandidate[]): AniListCandidate | null {
+  const fits = aniListFits(series, candidates);
   if (fits.length <= 1) return fits[0] ?? null;
   // Several with the same name (a remake, a sequel under the same title): settled only by the
   // one whose name is written exactly like the series' own ("@Full Moon", not "Full Moon"),

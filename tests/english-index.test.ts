@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { muSeries, muYear, pickAniListMatch, printedInEnglish } from '../supabase/functions/_shared/english-index.ts';
+import {
+  aniListFits,
+  heldBack,
+  muAdult,
+  muSeries,
+  muYear,
+  pickAniListMatch,
+  printedInEnglish,
+} from '../supabase/functions/_shared/english-index.ts';
 
 test('english list: printed or digital only, from the English publishers', () => {
   // Fullmetal Alchemist, as MangaUpdates lists it.
@@ -86,4 +94,33 @@ test('english list: a series no AniList entry fits is added from MangaUpdates', 
   assert.equal(e?.row.country, 'JP');
   assert.ok(e!.titles.length >= 2);
   assert.equal(muSeries({ mu_id: 8, title: ' ', type: 'Manhwa' }), null);
+});
+
+test('english list: AniList decides what counts as adult', () => {
+  const entry = (id: number, isAdult: boolean, year = 2012) => ({
+    id,
+    isAdult,
+    format: 'MANGA',
+    countryOfOrigin: 'JP',
+    startDate: { year },
+    title: { english: 'Made in Abyss', romaji: 'Made in Abyss' },
+  });
+  const series = { names: ['Made in Abyss'], year: 2012, countries: ['JP'] };
+  assert.equal(muAdult([{ genre: 'Drama' }, { genre: 'Adult' }]), true);
+  assert.equal(muAdult([{ genre: 'Mature' }]), false);
+  assert.equal(muAdult(undefined), false);
+  // Marked adult by MangaUpdates only: added.
+  const ok = pickAniListMatch(series, [entry(1, false)]);
+  assert.equal(ok?.id, 1);
+  assert.equal(heldBack(ok, false, true), null);
+  // Adult on AniList: matched and held, whatever MangaUpdates says.
+  const adult = pickAniListMatch(series, [entry(2, true)]);
+  assert.equal(adult?.id, 2);
+  assert.equal(heldBack(adult, true, false), 'adult on AniList');
+  // No sure entry: held if either site suggests it is adult, otherwise added from MangaUpdates.
+  const two = [entry(3, true, 2011), entry(4, false, 2013)];
+  assert.equal(pickAniListMatch(series, two), null);
+  assert.ok(heldBack(null, aniListFits(series, two).some((c) => c.isAdult), false));
+  assert.ok(heldBack(null, false, true));
+  assert.equal(heldBack(null, false, false), null);
 });
