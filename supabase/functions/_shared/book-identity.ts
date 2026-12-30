@@ -71,6 +71,11 @@ export type Identity = { verdict: 'confirmed' | 'unconfirmed' | 'refused'; why?:
 const NOVEL_TITLE = /\b(?:light )?novel\b/i;
 /** Publishers of light novels only, beside the imprints notMangaBook knows. */
 const NOVEL_HOUSE = /^cross infinite world\b/i;
+/** Imprints that print only comics, by name or by their ISBNs: Ize Press' webtoons are as long as novels. */
+const COMICS_ONLY = /^ize press\b/i;
+const COMICS_ONLY_ISBN = /^9798400/;
+/** Several books a shop wrapped up and sells as one: "BLAME! 6-Book Set", published by "Generic". */
+const BUNDLE = /\b\d+[- ]books? (?:set|bundle|collection)\b|\b(?:set|bundle|collection) of \d+ books\b/i;
 const COMIC = /\bmanga\b|\bmanhwa\b|\bmanhua\b|\bcomics?\b|\bgraphic novels?\b/i;
 
 /** Companies that only bring a publisher's books to a country, a library or a shop: they say nothing about who published one. */
@@ -273,6 +278,18 @@ export function bookIdentity(
   }
   if (notMangaBook({ subject: [...(book.subjects ?? [])] }) && !artist && !comic) return refused('a novel');
 
+  if (BUNDLE.test(title) || imprints.some((p) => /^generic$/i.test(p))) return refused('another book');
+
+  // Seven Seas' and Yen's novels are often catalogued without their imprint or the words "light
+  // novel", so with the manga's title, writer and publisher (The Asterisk War 5-17, found Dec 29,
+  // 2026). Such a record doesn't name the manga's artist, or names the novel's illustrator too.
+  const maybeNovel =
+    Boolean(creators?.novel) &&
+    !comic &&
+    !imprints.some((p) => COMICS_ONLY.test(p)) &&
+    !COMICS_ONLY_ISBN.test(book.isbn ?? '') &&
+    (!artist || creditsOne(authors, creators?.designers ?? []));
+
   const fits = volumesNamed(book, names);
   // A record often leaves out that a book is an omnibus: its number is what has to fit.
   const same = fits.some(
@@ -305,11 +322,11 @@ export function bookIdentity(
       // A novel has the same title as the manga made from it, and names its writer only.
       if (outside && !artist) return refused('another book');
       if (manga && !listed && publishers.length && !artist) return unsure('another publisher');
-      return confirmed;
+      return maybeNovel ? unsure('may be the novel') : confirmed;
     }
     // Neither its author nor its publisher is the series': Bastard!! (VIZ) for the webtoon Bastard.
     if (stranger) return outside || (manga && !listed && publishers.length) ? refused('another book') : unsure('another author');
-    if (listed) return confirmed;
+    if (listed) return maybeNovel ? unsure('may be the novel') : confirmed;
     // Nothing is known about who made the series: no reason to refuse a book either.
     if (!creators?.all.length && !publishers.length) return unsure('no author or publisher given');
     return outside ? refused('another book') : unsure('no author or publisher given');

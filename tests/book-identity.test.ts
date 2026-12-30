@@ -5,7 +5,7 @@ import { test } from 'node:test';
 
 import { bookIdentity, seriesIdentity, settleByNeighbours } from '../supabase/functions/_shared/book-identity.ts';
 import { aniListCreators, type Creators } from '../supabase/functions/_shared/creators.ts';
-import { isbnGate } from '../supabase/functions/_shared/isbn-gate.ts';
+import { isbnGate, novelOrManga } from '../supabase/functions/_shared/isbn-gate.ts';
 
 const by = (story: string, art = story, extra: Partial<Creators> = {}): Creators => ({
   ...aniListCreators({
@@ -58,6 +58,86 @@ test('a light novel is refused, and the manga of the same name is not', () => {
   // J-Novel Club prints a few manga.
   const own = { names: ['Animeta!'], creators: by('Hanamura'), publishers: ['J-Novel'] };
   assert.equal(check(own, 1, 'Animeta! Volume 1', ['Yaso Hanamura'], 'J-Novel Club'), 'confirmed');
+});
+
+test("a record that leaves out the manga's artist, or names the novel's illustrator, may be the novel's", () => {
+  const creators = aniListCreators({
+    id: 1,
+    source: 'LIGHT_NOVEL',
+    staff: {
+      edges: [
+        { role: 'Original Story', node: { name: { full: 'Yuu Miyazaki', last: 'Miyazaki' } } },
+        { role: 'Story & Art', node: { name: { full: 'Ningen', last: null } } },
+        { role: 'Character Design', node: { name: { full: 'okiura', last: null } } },
+      ],
+    },
+  });
+  const s = { names: ['The Asterisk War'], creators, publishers: ['Yen Press'] };
+  const title = 'The Asterisk War, Vol. 2';
+  const novel = 'unconfirmed: may be the novel';
+  assert.equal(check(s, 2, title, ['Yuu Miyazaki'], 'Yen Press'), novel);
+  assert.equal(check(s, 2, title, ['Yuu Miyazaki', 'okiura'], 'Yen Press LLC'), novel);
+  assert.equal(check(s, 2, title, ['Yuu Miyazaki', 'Ningen', 'okiura'], 'Yen Press LLC'), novel);
+  assert.equal(check(s, 2, title, [], 'Yen Press'), novel);
+  assert.equal(check(s, 2, title, ['Yuu Miyazaki', 'Ningen'], 'Yen Press'), 'confirmed');
+  assert.equal(check(s, 2, `${title} (manga)`, ['Yuu Miyazaki'], 'Yen Press'), 'confirmed');
+  // Ize Press prints only webtoons.
+  assert.equal(check(s, 2, title, ['Yuu Miyazaki'], 'Ize Press'), 'confirmed');
+  assert.equal(check({ ...s, creators: { ...creators, novel: false } }, 2, title, ['Yuu Miyazaki'], 'Yen Press'), 'confirmed');
+});
+
+test("a shop's set of several books is not a volume", () => {
+  const s = { names: ['BLAME!'], creators: by('Nihei'), publishers: ['Vertical'] };
+  const title = 'BLAME! Manga Vol 1-6 Complete Master Edition 6-Book Set by Tsutomu Nihei';
+  assert.equal(check(s, 1, title, ['Tsutomu Nihei'], 'Generic', '9798897225583', 'named:Complete Master Edition'), 'refused: another book');
+});
+
+test('Google Books tells a novel from the manga', () => {
+  const comics = ['Comics & Graphic Novels / East Asian Style / Manga / Fantasy'];
+  assert.equal(novelOrManga({ title: 'The Asterisk War, Vol. 2 (light novel)', categories: comics }, 'standard'), 'novel');
+  assert.equal(novelOrManga({ title: 'Only the Ring Finger Knows (Yaoi Novel)', categories: comics }, 'standard'), 'novel');
+  assert.equal(novelOrManga({ title: 'Failure Frame (Manga) Vol. 2', pageCount: 300 }, 'standard'), 'manga');
+  assert.equal(novelOrManga({ title: 'Who Killed the Hero?, Vol. 1', categories: ['Comics & Graphic Novels / Light Novel', 'Fiction / Fantasy'] }, 'standard'), 'novel');
+  assert.equal(novelOrManga({ title: 'Kamikaze Girls', categories: ['Fiction / Women'] }, 'standard'), 'novel');
+  assert.equal(novelOrManga({ title: 'Black Bullet, Vol. 1', categories: comics, pageCount: 190 }, 'standard'), 'manga');
+  // As long as a novel, filed under manga: Seven Seas does that with its novels.
+  assert.equal(novelOrManga({ title: 'Secrets of the Silent Witch, Vol. 8', categories: comics, pageCount: 260 }, 'standard'), null);
+  assert.equal(novelOrManga({ title: 'Black Bullet Omnibus', categories: comics, pageCount: 560 }, 'omnibus'), 'manga');
+  assert.equal(novelOrManga({ title: 'Black Bullet, Vol. 1' }, 'standard'), null);
+});
+
+test('a book that may be the novel is looked up in Google Books, and not saved when that is down', async () => {
+  const real = globalThis.fetch;
+  const id = seriesIdentity(['Black Bullet'], [], by('Kanzaki', 'Morinohon', { novel: true }), ['Yen Press']);
+  const book = { isbn: '9780316344982', edition: 'standard', number: 4 };
+  let up = false;
+  let title = 'Black Bullet, Vol. 4 (light novel)';
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'openlibrary.org') {
+      const b = { title: 'Black Bullet, Vol. 4', authors: [{ name: 'Shiden Kanzaki' }], publishers: ['Yen Press'] };
+      return Response.json({ [`ISBN:${book.isbn}`]: url.searchParams.get('jscmd') === 'details' ? { details: b } : b });
+    }
+    if (!up) return new Response('', { status: 429 });
+    return url.pathname.endsWith('/volumes')
+      ? Response.json({ items: [{ id: 'x', volumeInfo: { industryIdentifiers: [{ identifier: book.isbn }] } }] })
+      : Response.json({ volumeInfo: { title } });
+  }) as typeof fetch;
+  try {
+    const down = isbnGate(checksTable(), 's', id, { googleKey: 'k' });
+    assert.equal((await down.check([book])).size, 0);
+    assert.equal(down.unchecked.size, 1);
+    up = true;
+    const db = checksTable();
+    assert.equal((await isbnGate(db, 's', id, { googleKey: 'k' }).check([book])).get(book.isbn), 'refused');
+    assert.equal(db.rows[0].checked_by, 'google books');
+    title = 'Black Bullet, Vol. 4 (manga)';
+    assert.equal((await isbnGate(checksTable(), 's', id, { googleKey: 'k' }).check([book])).get(book.isbn), 'confirmed');
+    // Without a key it is held for a second look.
+    assert.equal((await isbnGate(checksTable(), 's', id).check([book])).get(book.isbn), 'held');
+  } finally {
+    globalThis.fetch = real;
+  }
 });
 
 test('titles and names as catalogues write them are the same book', () => {
