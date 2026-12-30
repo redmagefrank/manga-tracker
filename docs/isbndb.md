@@ -10,17 +10,22 @@ A book is saved when all of these hold:
 
 - its title, author, publisher and volume number fit the series;
 - a cover site, or Open Library's record of the edition, shows it is a printed book;
-- its ISBN fits those of the volumes around it.
+- its ISBN fits those of the volumes around it;
+- the check every source's books go through (`book-identity.ts`) has nothing against it, going by ISBNdb and by
+  Open Library's record. That one tells a related series' books apart (Battle Angel Alita: Last Order).
+
+An ISBN refused in `isbn_checks` is never saved.
 
 A novel publisher or label, or a publisher the series isn't known to have, is a warning. The book still
 gets in if it names the manga's own artist. When a detail is missing or doesn't fit, Open Library's record of the
 same ISBN is asked. What is still unclear goes in `isbndb_test.held` with the reason. Clear ebooks,
-novels and other books are refused, and listed there too (`ebook`, `a novel`, `another book`).
+novels and other books are refused, and listed there too (`ebook`, `a novel`, `another book`,
+`another series' book`).
 
 ```sql
 select s.title_display, h.* from isbndb_test t join series s on s.id = t.series_id,
   jsonb_to_recordset(t.held) h(number int, edition text, isbn text, why text)
-where h.why not in ('ebook', 'a novel', 'another book');
+where h.why not in ('ebook', 'a novel', 'another book', 'another series'' book');
 ```
 
 ## Steps
@@ -44,6 +49,15 @@ They are asked for by ISBN, 100 at a time, for every book in the catalogue, and 
 date or cover from there only for a book that has none from another source, and the description with the
 large cover (press and hold). Alerts and the health check don't use them. A cover file is saved only for a
 book without one, and deleted once another source has it. At most 100 MB of covers are kept.
+
+Some ISBNs saved in the catalogue are wrong, so a book is used only when its title, volume number and
+author (or publisher, when no author is given) fit the volume. Otherwise only the reason is kept, in
+`doubt`. That makes a list of ISBNs to look at:
+
+```sql
+select s.title_display, v.number, v.edition, v.isbn, b.doubt from isbndb_books b
+  join volumes v on v.isbn = b.isbn join series s on s.id = v.series_id where b.doubt is not null order by 1, 2;
+```
 
 ISBNdb's terms allow storing its data while the subscription is active, as far as the app needs it.
 Within 30 days of the subscription ending, everything but the bare ISBNs must be deleted, backups too, and a cover
