@@ -5,6 +5,11 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 29, 2026
 
+- US numbering everywhere: about 130 US books that sat under Japanese volume numbers are now under the
+  name and number on their cover. Yu-Gi-Oh! 8-38 are Yu-Gi-Oh! Duelist 1-24 and Millennium World 1-7,
+  and Pokémon Adventures past 29, Peach Girl past 8 and Sailor Moon past 11 are split the same way.
+  Your marks moved with the books.
+- About 540 books that belonged to other series were removed, and those series are being looked up again.
 - Export to spreadsheet is gone from Settings for now. It may come back later.
 - Samurai Deeper Kyo's last four volumes are listed as the two books they were printed in, 35/36 and 37/38.
 - Every book is now checked before it is added, whichever source it came from: its title, volume and

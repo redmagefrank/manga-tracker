@@ -234,6 +234,8 @@ export function bookIdentity(
   book: BookFacts,
   volume: { edition: string; number: number },
   series: SeriesIdentity,
+  /** What another source already has against the book, when this one is a second opinion. */
+  doubt?: Reason | null,
 ): Identity {
   const refused = (why: Reason): Identity => ({ verdict: 'refused', why });
   const unsure = (why: Reason): Identity => ({ verdict: 'unconfirmed', why });
@@ -312,14 +314,16 @@ export function bookIdentity(
     if (!creators?.all.length && !publishers.length) return unsure('no author or publisher given');
     return outside ? refused('another book') : unsure('no author or publisher given');
   };
-  // A record with no number at all doesn't contradict the source that gave one.
+  // A record with no number at all doesn't contradict the source that gave one: not one that
+  // agrees with the volume, nor one that says it's another ("Yu-Gi-Oh! Duelist, Vol. 2" for vol. 9).
+  if (!same && unnumbered && (doubt === 'another volume number' || doubt === 'another title')) return unsure(doubt);
   if (same || unnumbered) return theirs();
   if (fits.length) return maker || listed ? unsure('another volume number') : refused('another book');
 
   // "Naoki Urasawa's Monster, Vol. 12": the author's name in front.
   const possessive = title.match(/^(.{3,40}?)['’]s\s+(.+)$/);
   if (possessive && maker && creditsOne([possessive[1]], creators?.all ?? []))
-    return bookIdentity({ ...book, title: possessive[2], subtitle: null }, volume, series);
+    return bookIdentity({ ...book, title: possessive[2], subtitle: null }, volume, series, doubt);
   // A novel's name without its subtitle ("The Wallflower, Volume 3"), or a longer one.
   const at = titleForms(book).map((f) => splitVolume(f.title)).find((x) => x?.number === volume.number);
   const heads = names.map((n) => n.split(/\s*[:\u2013\u2014]\s*|\s+-\s+/)[0]).filter((h) => matchKey(h).length >= 4);
