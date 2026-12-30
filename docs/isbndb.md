@@ -18,7 +18,8 @@ A novel often carries the manga's title, writer and publisher. When a book may b
 manga's artist, Google Books is asked which it is. If that doesn't tell and the manga comes from a novel, it is held.
 
 Yen Press gives its ebooks ISBNs like its paperbacks'. Its own pages settle those (`yen_titles`, read by the
-`isbn-check` job); one they don't list as a paper book is held.
+`isbn-check` job); one they don't list as a paper book is held. Its light
+novels are refused.
 
 An ISBN refused in `isbn_checks` is never saved.
 

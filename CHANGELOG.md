@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 30, 2026
 
+- 363 volumes that had no ISBN now have their paperback's, from Yen Press's own pages.
+- Seven more books that weren't the manga (six light novels and a reprint of Dumas' novel) were removed, and every
+  light novel Yen Press sells is now kept off the lists.
 - Yen Press's own pages now tell its ebooks' ISBNs from its paperbacks', so an ebook's no longer gets in as the
   book's. 180 books saved under another edition's number, mostly the ebook's, now have the paperback's.
 - ISBNdb's daily limit now goes to finding missing ISBNs first, and to extra details for complete books after that.

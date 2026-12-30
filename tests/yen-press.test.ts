@@ -21,10 +21,13 @@ test('a page that is unclear says nothing', () => {
   assert.deepEqual(yenPage(block('Digital', '9781975317485') + block('Main', '9781975317485', '5"x7.5"')), []);
 });
 
-test('the sitemap gives each title once, without novels', () => {
+test('the sitemap gives each title once, and tells novels', () => {
   const loc = (p: string) => `<url><loc>\n  https://yenpress.com${p}\n</loc></url>`;
-  const map = loc('/series/x') + loc('/titles/9781975317485-white-cat-vol-1') + loc('/titles/9781975317485-white-cat-vol-1') +
-    loc('/titles/9781975372460-date-a-live-vol-17-light-novel') + loc('/titles/9781975341367-the-graphic-novels-of-x');
-  assert.deepEqual(yenTitles(map).map((t) => t.isbn), ['9781975317485', '9781975341367']);
+  const novels = ['9781975372460-date-a-live-vol-17-light-novel', '9781975300001-solo-leveling-vol-2-novel', '9781975300002-semantic-error-novel-5', '9798400905544-omniscient-reader-s-viewpoint-novel-vol-6'];
+  const books = ['9781975317485-white-cat-vol-1', '9781975300003-the-novel-s-extra-vol-1', '9781975341367-the-mortal-instruments-the-graphic-novel-vol-10'];
+  const map = loc('/series/x') + [...novels, ...books, books[0]].map((t) => loc(`/titles/${t}`)).join('');
+  const found = yenTitles(map);
+  assert.deepEqual(found.filter((t) => t.novel).map((t) => t.path.slice(8)), novels);
+  assert.deepEqual(found.filter((t) => !t.novel).map((t) => t.path.slice(8)), books);
   assert.ok(YEN_ISBN.test('9781975317485') && !YEN_ISBN.test('9781975980000'));
 });
