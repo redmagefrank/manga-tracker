@@ -122,6 +122,14 @@ export function wrongBook(
 }
 
 /**
+ * What still counts against a book whose ISBN another source has confirmed (`sure`): that ISBNdb
+ * knows it as a novel or as another book. It often leaves out the volume number, or spells the author otherwise.
+ */
+export function doubtLeft(doubt: string | null, sure: boolean): string | null {
+  return sure && /^another (?:title|author|publisher)$/.test(doubt ?? '') ? null : doubt;
+}
+
+/**
  * ISBNdb's stand-in for a missing cover ("Note: This is not the actual book cover"): the title on a
  * plain band over a plain block of another colour. Checked on 55 real answers.
  */

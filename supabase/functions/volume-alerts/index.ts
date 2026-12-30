@@ -101,7 +101,7 @@ import {
 import { bookIdentity, IDENTITY_RULES, seriesIdentity } from '../_shared/book-identity.ts';
 import { creatorsOf } from '../_shared/creators.ts';
 import { isbnGate, isbnRecords, type CheckedBook } from '../_shared/isbn-gate.ts';
-import { ISBNDB_BULK, isbndbByIsbn, looksMadeUp, wrongBook } from '../_shared/isbndb-details.ts';
+import { doubtLeft, ISBNDB_BULK, isbndbByIsbn, looksMadeUp, wrongBook } from '../_shared/isbndb-details.ts';
 import { englishComplete, englishPublishers, englishVolumes } from '../_shared/mangaupdates.ts';
 import { fullTitle, isbndbPicks, IsbndbRefused, isbndbVolume, isbndbVolumes, REFUSED, settler } from '../_shared/isbndb.ts';
 import { likelyEbook, LIST_RULES_UPDATED_AT, printVerdict, syncEnglishVolumes } from '../_shared/volume-lookup.ts';
@@ -2365,6 +2365,7 @@ async function isbndbDetailsRun(db: Client) {
   const todo = (data ?? []) as {
     isbn: string;
     cover: boolean;
+    sure: boolean;
     number: number;
     edition: string;
     id: string; // of its series, as are the rest
@@ -2390,7 +2391,7 @@ async function isbndbDetailsRun(db: Client) {
       if (!d) continue;
       const names = [...new Set(a.names.filter((n): n is string => Boolean(n)))];
       const publishers = englishPublishers({ publishers: a.publishers ?? [] });
-      const doubt = wrongBook(d.book, a, names, { publishers, creators: creators.get(a.id) ?? null });
+      const doubt = doubtLeft(wrongBook(d.book, a, names, { publishers, creators: creators.get(a.id) ?? null }), a.sure);
       if (!doubt) continue;
       doubts.set(a.isbn, doubt);
       found.delete(a.isbn);

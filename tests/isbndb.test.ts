@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { aniListCreators, mangaUpdatesCreators } from '../supabase/functions/_shared/creators.ts';
-import { isbndbByIsbn, isbndbDetails, looksMadeUp, wrongBook } from '../supabase/functions/_shared/isbndb-details.ts';
+import { doubtLeft, isbndbByIsbn, isbndbDetails, looksMadeUp, wrongBook } from '../supabase/functions/_shared/isbndb-details.ts';
 import { seriesIdentity } from '../supabase/functions/_shared/book-identity.ts';
 import {
   bookDoubt,
@@ -303,6 +303,10 @@ test("ISBNdb's details are used only for the volume they are about", () => {
   assert.equal(check({ title: "Darwin's Game Vol. 2" }, 2), null);
   assert.equal(check({ title: "Darwin's Game Vol. 2" }, 3), 'another title');
   assert.equal(check({ title: "Darwin's Game" }), null);
+  // With an ISBN another source has confirmed, a title without its number is no reason to doubt.
+  assert.equal(doubtLeft('another title', true), null);
+  assert.equal(doubtLeft('another title', false), 'another title');
+  assert.equal(doubtLeft('a novel', true), 'a novel');
   // Another book of the same name, as for Helter Skelter, The Swamp and Dominion.
   assert.equal(check({ title: "Darwin's Game", authors: ['Patricia Moyes'], publisher: 'Holt' }), 'another book');
   assert.equal(check({ title: "Darwin's Game", authors: ['Yuki Otaka', 'x'], subjects: ['Light novels'] }), 'may be the novel');

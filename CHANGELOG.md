@@ -5,6 +5,8 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 29, 2026
 
+- More books get ISBNdb's date, description and cover: a title it lists without the volume number no longer
+  counts against a book whose ISBN is confirmed.
 - The catalog now also finds printed series whose English license ended or whose publisher closed, and
   printed ones that were wrongly noted as digital only: about 1,100 series, added over the next days.
   Many will show no books at first. AniList decides which titles count as adult and stay out.
