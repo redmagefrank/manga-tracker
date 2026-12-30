@@ -10,17 +10,22 @@ A book is saved when all of these hold:
 
 - its title, author, publisher and volume number fit the series;
 - a cover site, or Open Library's record of the edition, shows it is a printed book;
-- its ISBN fits those of the volumes around it.
+- its ISBN fits those of the volumes around it;
+- the check every source's books go through (`book-identity.ts`) has nothing against it, going by ISBNdb and by
+  Open Library's record. That one tells a related series' books apart (Battle Angel Alita: Last Order).
+
+An ISBN refused in `isbn_checks` is never saved.
 
 A novel publisher or label, or a publisher the series isn't known to have, is a warning. The book still
 gets in if it names the manga's own artist. When a detail is missing or doesn't fit, Open Library's record of the
 same ISBN is asked. What is still unclear goes in `isbndb_test.held` with the reason. Clear ebooks,
-novels and other books are refused, and listed there too (`ebook`, `a novel`, `another book`).
+novels and other books are refused, and listed there too (`ebook`, `a novel`, `another book`,
+`another series' book`).
 
 ```sql
 select s.title_display, h.* from isbndb_test t join series s on s.id = t.series_id,
   jsonb_to_recordset(t.held) h(number int, edition text, isbn text, why text)
-where h.why not in ('ebook', 'a novel', 'another book');
+where h.why not in ('ebook', 'a novel', 'another book', 'another series'' book');
 ```
 
 ## Steps

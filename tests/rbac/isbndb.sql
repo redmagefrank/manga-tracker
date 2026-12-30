@@ -29,6 +29,12 @@ begin
   insert into public.isbndb_test (series_id, kind) select id, 'empty' from public.series where title_display like 'Batch %' limit 50;
   if public.isbndb_run_next(200) <> '[]' then raise exception 'the batch did not wait'; end if;
   delete from public.isbndb_test;
+  -- One found to be another book's is never saved again; and a series waiting for the other sources goes last.
+  insert into public.isbn_checks (series_id, isbn, edition, number, verdict, checked_by, rules)
+    values ('00000000-0000-0000-0000-0000000001a1', '9781787740044', 'standard', 1, 'refused', 'person', 2);
+  if public.isbndb_save('00000000-0000-0000-0000-0000000001a1', 1, 'standard', '9781787740044') then raise exception 'a refused ISBN was saved'; end if;
+  update public.series set volumes_synced_at = '2000-01-01' where id = '00000000-0000-0000-0000-0000000001a1';
+  if public.isbndb_run_next(50)::text like '%0000000001a1%' then raise exception 'a waiting series was not left for last'; end if;
   update admin.settings set value = 'on' where key = 'isbndb';
   select jsonb_object_agg(x ->> 'id', x ->> 'kind') into kinds from jsonb_array_elements(public.isbndb_run_next(200)) x;
   if kinds ->> '00000000-0000-0000-0000-0000000001a1' is distinct from 'empty'

@@ -4,6 +4,7 @@ import test from 'node:test';
 
 import { aniListCreators, mangaUpdatesCreators } from '../supabase/functions/_shared/creators.ts';
 import { isbndbByIsbn, isbndbDetails, looksMadeUp, wrongBook } from '../supabase/functions/_shared/isbndb-details.ts';
+import { seriesIdentity } from '../supabase/functions/_shared/book-identity.ts';
 import {
   bookDoubt,
   isbndbPicks,
@@ -241,6 +242,22 @@ test('ISBNdb: a doubtful book is settled by Open Library, or held', async () => 
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test("ISBNdb: a related series' book is refused, and one its own record contradicts is held", async () => {
+  const alita = ['Battle Angel Alita'];
+  const creators = {
+    ...aniListCreators({ id: 1, staff: { edges: [{ role: 'Story & Art', node: { name: { full: 'Yukito Kishiro', last: 'Kishiro' } } }] } }),
+    spinOffs: ['Battle Angel Alita: Last Order'],
+  };
+  const identity = seriesIdentity(alita, [], creators, ['Viz']);
+  const by = (title: string, isbn: string) => book(title, isbn, { authors: ['Yukito Kishiro'], publisher: 'VIZ Media' });
+  const all = [by('Battle Angel Alita, Vol. 1', '9781787740013'), by('Battle Angel Alita, Vol. 2', '9781787740020'), by('Battle Angel Alita, Vol. 12: Last Order', '9781787740037')];
+  const matches = isbndbMatches(isbndbListings(all, { publishers: ['Viz'] }), alita).map((m) => ({ ...m, book: all.find((b) => b.isbn13 === m.isbn) }));
+  const records = async () => new Map([['9781787740020', { title: 'Battle Angel Alita, Vol. 7', authors: ['Yukito Kishiro'], publisher: 'Viz' }]]);
+  const r = await isbndbPicks(matches, [], print, { identity, records });
+  assert.deepEqual(r.picks.map((p) => p.number), [1]);
+  assert.deepEqual(r.held.map((h) => [h.number, h.why]), [[2, 'another title'], [12, 'another title']]);
 });
 
 test("ISBNdb's details: dates, plain descriptions and https pictures, asked for by ISBN", async () => {

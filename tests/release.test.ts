@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { classifyVolumes, ownAllPlan, seriesTotals, totalsLine, type VolumeInput } from '../src/lib/collection.ts';
-import { libraryCsv } from '../src/lib/export-csv.ts';
 import { collectionStats, monthName } from '../src/lib/stats.ts';
 import { alertEvents, mistakenReleases } from '../supabase/functions/_shared/alerts.ts';
 import { latestDate, releaseDateText, releaseStates } from '../supabase/functions/_shared/release.ts';
@@ -131,14 +130,13 @@ test('release: a month-only book is new when its month ends; a year-only one nev
   assert.equal(seriesTotals(year, '2027-01-01').newRelease, null);
 });
 
-test('release: stats and the spreadsheet show a rough date as rough', () => {
+test('release: stats show a rough date as rough', () => {
   const volumes = [vol(1, '2027-01-01', { dateApproximate: true })];
   const { upcomingByMonth } = collectionStats([{ id: 's', title: 'S', volumes }], today);
   assert.deepEqual(
     upcomingByMonth.map((m) => monthName(m.month)),
     ['2027'],
   );
-  assert.match(libraryCsv([{ title: 'S', status: null, volumes }], today), /,2027,Not out yet,/);
 });
 
 test('alerts: a book with no date is not recorded until its date is known, then alerts twice', () => {

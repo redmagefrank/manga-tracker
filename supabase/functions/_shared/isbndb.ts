@@ -3,6 +3,7 @@
 // which series a book is, and then dropped: a match is a volume number and an ISBN. Dates and
 // covers come from the other sources. Server only.
 
+import { bookIdentity, type BookFacts, type SeriesIdentity } from './book-identity.ts';
 import { namesOne, samePerson, type Creators } from './creators.ts';
 import {
   ENGLISH_ISBN,
@@ -97,6 +98,7 @@ export type Doubt =
   | 'ebook'
   | 'a novel'
   | 'another book'
+  | "another series' book"
   // To look at: another source couldn't settle it either.
   | 'no author given'
   | 'another author'
@@ -108,8 +110,10 @@ export type Doubt =
   | 'past the last known volume'
   | 'two books fit'
   | 'numbered unlike its neighbours'
+  | 'another title'
+  | 'the checks disagree'
   | 'not proven to be in print';
-export const REFUSED: ReadonlySet<Doubt> = new Set<Doubt>(['ebook', 'a novel', 'another book']);
+export const REFUSED: ReadonlySet<Doubt> = new Set<Doubt>(['ebook', 'a novel', 'another book', "another series' book"]);
 
 /**
  * `unnumbered`: the listing named no volume, so it counts as a series' one book.
@@ -359,6 +363,18 @@ type SavedBook = { number: number; edition: string; isbn: string | null; release
 export type IsbndbPick = { number: number; edition: string; isbn: string };
 export type IsbndbHeld = IsbndbPick & { why: Doubt };
 
+/**
+ * What the check every other source's books go through (book-identity.ts) has against a book the
+ * rules above let in. It knows the related series, whose books carry this one's name too (Battle
+ * Angel Alita: Last Order). Where the two only disagree about the author, a person has to look.
+ */
+export function identityDoubt(b: BookFacts, volume: { edition: string; number: number }, series: SeriesIdentity): Doubt | null {
+  const { verdict, why } = bookIdentity(b, volume, series);
+  if (why === "another series' book") return why;
+  if (why === 'another title' || why === 'another volume number') return 'another title';
+  return verdict === 'refused' ? 'the checks disagree' : null;
+}
+
 const MAX_SETTLED = 10; // doubtful books looked up elsewhere, per series
 
 /**
@@ -376,9 +392,12 @@ export async function isbndbPicks(
     count?: number | null;
     complete?: boolean;
     settle?: ReturnType<typeof settler>;
+    /** Who the series is, and Open Library's own records, for the check every source goes through. */
+    identity?: SeriesIdentity;
+    records?: (isbns: string[]) => Promise<ReadonlyMap<string, BookFacts | null>>;
   } = {},
 ): Promise<{ picks: IsbndbPick[]; held: IsbndbHeld[] }> {
-  const { count, complete, settle } = opts;
+  const { count, complete, settle, identity, records } = opts;
   const row = (m: { edition: string; number: number }) =>
     saved.find((s) => s.edition === m.edition && s.number === m.number);
   const used = new Set(saved.map((s) => s.isbn).filter(Boolean));
@@ -409,10 +428,15 @@ export async function isbndbPicks(
       const doubted: { m: IsbndbMatch; why: Doubt }[] = [];
       for (const m of options) {
         const v = await verdict(m.isbn);
+        const b = m.book;
+        const other =
+          b && identity ? identityDoubt({ ...fullTitle(b), authors: b.authors, publisher: b.publisher, isbn: m.isbn }, m, identity) : null;
         const why: Doubt | undefined =
           v === 'ebook' && m.isbn.startsWith('978')
             ? 'ebook'
-            : (m.doubt ??
+            : ((other !== 'the checks disagree' ? other : null) ??
+              m.doubt ??
+              other ??
               // Amazon can't be asked about 979 books, so no picture proves nothing about them.
               (v !== 'print'
                 ? 'not proven to be in print'
@@ -427,7 +451,7 @@ export async function isbndbPicks(
       }
       for (const d of fit.length ? [] : doubted) {
         if (!settle) break;
-        if (REFUSED.has(d.why) || past(d.m) || settled >= MAX_SETTLED) continue;
+        if (REFUSED.has(d.why) || d.why === 'another title' || d.why === 'the checks disagree' || past(d.m) || settled >= MAX_SETTLED) continue;
         settled++;
         const r = await settle(d.m);
         if (!r) continue;
@@ -449,6 +473,16 @@ export async function isbndbPicks(
     }
   };
   await Promise.all([worker(), worker(), worker()]); // a few at a time, to stay polite to the cover sites
+  // The ISBN's own record elsewhere may say it is another book than ISBNdb does.
+  if (identity && records && picks.length) {
+    const said = await records(picks.map((p) => p.isbn));
+    picks = picks.filter((p) => {
+      const record = said.get(p.isbn);
+      const why = record && identityDoubt(record, p, identity);
+      if (why) held.push({ ...p, why });
+      return !why;
+    });
+  }
   // Another book with the same name, going by the volumes around it.
   const singles = [
     ...saved.filter((s) => s.edition === 'standard' && s.isbn).map((s) => ({ ...s, releaseDate: s.release_date })),

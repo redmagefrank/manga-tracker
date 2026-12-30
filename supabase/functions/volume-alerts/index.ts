@@ -2100,8 +2100,9 @@ async function isbndbRun(db: Client, dry: boolean) {
   const verdict = (isbn: string) => printVerdict(isbn, null);
   for (const s of todo) {
     if (Date.now() - WORKER_STARTED > LANE_SEARCH_MS) break;
-    const names = [...new Set([...s.titles, ...(s.names ?? [])].filter((n): n is string => Boolean(n)))];
     const detail = { publishers: s.publishers ?? [] };
+    const identity = seriesIdentity(s.titles, s.names ?? [], creators.get(s.id) ?? null, englishPublishers(detail));
+    const names = identity.names;
     // In the test the ISBNs we know are hidden, to see whether the rules would find the same ones.
     const saved = (s.volumes ?? []).map((v) => (s.stage === 'test' ? { ...v, isbn: null } : v));
     const count = englishVolumes(detail);
@@ -2111,7 +2112,7 @@ async function isbndbRun(db: Client, dry: boolean) {
       startYear: s.year,
       multiVolume: (count ?? 0) > 1 || saved.filter((v) => v.edition === 'standard').length > 1,
     };
-    const opts = { count, complete: englishComplete(detail), settle: settler(names, series) };
+    const opts = { count, complete: englishComplete(detail), settle: settler(names, series), identity, records: isbnRecords };
     const row: Record<string, unknown> = {
       series_id: s.id,
       kind: s.kind,
