@@ -67,7 +67,7 @@ begin
   perform public.isbndb_details_tidy();
   if (select array_agg(path) from public.isbndb_cover_trash) is distinct from array['y.jpg'] then raise exception 'the wrong cover was dropped'; end if;
   update public.volumes set cover_checked_at = now(), cover_url = null where isbn = n[8];
-  if public.isbndb_details_next(100) -> 0 is distinct from jsonb_build_object('isbn', n[8], 'cover', true)
+  if not coalesce(public.isbndb_details_next(100) -> 0 @> jsonb_build_object('isbn', n[8], 'cover', true, 'number', 8, 'id', s), false)
     or public.isbndb_details_next(100)::text like '%9781975346485%' then
     raise exception 'asked about the wrong books: %', public.isbndb_details_next(100);
   end if;
