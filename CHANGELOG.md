@@ -5,6 +5,8 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 31, 2026
 
+- Twelve printed Seven Seas series the automatic search couldn't find are now listed with their books: GUNBURED ×
+  SISTERS, Syrup: A Yuri Anthology and Gladiator Battle Life, for example, and seven due in 2027.
 - About 700 books Seven Seas and Kodansha print that were missing are now listed, upcoming ones included, and about
   60 that were listed without an ISBN have theirs (Citrus 1-10, for one).
 - 1,162 volumes that had no ISBN now have their print book's, from Seven Seas' and Kodansha's own pages.
