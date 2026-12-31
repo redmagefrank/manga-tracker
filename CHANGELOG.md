@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 31, 2026
 
+- Sixteen series that were listed twice (D.Gray-man, Wolf's Rain and Fairy Tail, for three) are now one entry each,
+  with everyone's owned and read marks. Six empty copies of series listed elsewhere were taken out.
+- Eight series that showed another series' books now show their own, or none if they have none (Ninja Slayer 1 and The
+  Alchemist Who Survived 1, for two). Ai Ore! now lists all 8 volumes.
 - Everyone's collections are now copied once a day to a private place, and each copy is kept for 30 days:
   follows, owned and read marks, wishlists and settings. If something is ever lost, it can be put back.
 - Fixed: the lookup turned down J-Novel Club's manga (I Shall Survive Using Potions!, for one) as if they were its
