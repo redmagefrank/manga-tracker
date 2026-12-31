@@ -7,6 +7,20 @@ version line (☰ menu) shows once that change has reached your phone.
 
 - Everyone's collections are now copied once a day to a private place, and each copy is kept for 30 days:
   follows, owned and read marks, wishlists and settings. If something is ever lost, it can be put back.
+- Fixed: the lookup turned down J-Novel Club's manga (I Shall Survive Using Potions!, for one) as if they were its
+  novels, so missing volumes of theirs can be found again.
+- About 450 books Yen Press prints that were missing are now listed, upcoming ones included, and about 240 that were
+  listed without an ISBN have theirs, from its own pages.
+- 29 Yen Press books saved under another book's or edition's number now have the right one (Triage X 1, for one), and
+  two books listed in the wrong place were taken out: a novel, and an anthology shown as Lycoris Recoil 7.
+- Light novels from Yen Press's novel line, Yen On, are now kept off the lists even when their title doesn't say so.
+- Twelve printed Seven Seas series the automatic search couldn't find are now listed with their books: GUNBURED ×
+  SISTERS, Syrup: A Yuri Anthology and Gladiator Battle Life, for example, and seven due in 2027.
+- About 700 books Seven Seas and Kodansha print that were missing are now listed, upcoming ones included, and about
+  60 that were listed without an ISBN have theirs (Citrus 1-10, for one).
+- 1,162 volumes that had no ISBN now have their print book's, from Seven Seas' and Kodansha's own pages.
+- 50 books saved under another book's number, mostly the ebook's (Fairy Tail 39, for one), now have the print book's.
+- About 4,400 Kodansha ebooks and 1,150 Seven Seas novels are now kept off the lists.
 
 ## December 30, 2026
 

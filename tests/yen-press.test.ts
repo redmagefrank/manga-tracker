@@ -15,6 +15,12 @@ test('the page says which ISBN is the ebook\'s, whichever comes first', () => {
   assert.deepEqual(yenPage(block('Main', print.isbn, '5"x7.5"') + block('Digital', ebook.isbn)), [print, ebook]);
 });
 
+test('a Yen On book is a novel, on paper too', () => {
+  const page = block('Main', '9798855428780', '5.5"x8.25"').replace('</div>', '<span class="type">Imprint</span>\n<p class="info">Yen On</p></div>');
+  assert.deepEqual(yenPage(page), [{ isbn: '9798855428780', kind: 'novel' }]);
+  assert.deepEqual(yenPage(page.replace('Yen On', 'Yen Press')), [{ isbn: '9798855428780', kind: 'print' }]);
+});
+
 test('a page that is unclear says nothing', () => {
   assert.deepEqual(yenPage(''), []);
   assert.deepEqual(yenPage(block('Main', '9781975317485')), []); // no size: not shown to be paper
