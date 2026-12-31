@@ -8,6 +8,7 @@ import { withCombinedBooks } from './combined-books';
 import { exactContents } from './exact-contents';
 import { supabase } from './supabase';
 import { logUsage } from './usage';
+import type { CalendarBook } from './calendar';
 import { immediateProblems, stillProblems } from '@shared/health.ts';
 import { releaseStates } from '@shared/release.ts';
 import { titleCase } from '@shared/volume-parse.ts';
@@ -566,6 +567,73 @@ function withCurrentProblems<T extends AttentionSeries>(series: T, volumes: Volu
     .rpc('set_health_problems', { p_series_id: series.id, p_problems: current })
     .then(() => undefined);
   return { ...series, health_problems: current };
+}
+
+/** A book on the release calendar, with what its cover needs. */
+export type ReleaseBook = CalendarBook & { volume: Volume; color: string | null };
+
+type ReleaseSeries = Pick<
+  Series,
+  'id' | 'title_display' | 'title_english' | 'title_romaji' | 'title_native' | 'cover_color'
+>;
+const RELEASE_COLUMNS = `${VOLUME_COLUMNS}, series!inner(id, title_display, title_english, title_romaji, title_native, cover_color)`;
+
+/**
+ * Every book in the catalogue dated from the start of this month on, or only to this year (see
+ * calendarBooks), with whether you follow its series and your marks on it.
+ */
+export async function loadReleases(today: string): Promise<ReleaseBook[]> {
+  type Row = Volume & { series: ReleaseSeries };
+  const dated = `release_date.gte.${today.slice(0, 7)}-01,and(date_approximate.is.true,release_date.eq.${today.slice(0, 4)}-01-01)`;
+  const pages = async (build: () => ReturnType<typeof releaseQuery>) => {
+    const rows: Row[] = [];
+    for (let from = 0; ; from += VOLUME_PAGE) {
+      const page = check(await build().range(from, from + VOLUME_PAGE - 1)) as unknown as Row[];
+      rows.push(...page);
+      if (page.length < VOLUME_PAGE) return rows;
+    }
+  };
+  const releaseQuery = () => supabase.from('volumes').select(RELEASE_COLUMNS).order('id');
+  const [rows, follows] = await Promise.all([
+    pages(() => releaseQuery().or(dated)),
+    supabase.from('user_series').select('series_id, wishlist').then(check),
+  ]);
+  const followed = new Map((follows as { series_id: string; wishlist: boolean }[]).map((f) => [f.series_id, f.wishlist]));
+  // Books of your series that only ISBNdb has a date for show here as they do on their own page.
+  if (followed.size)
+    rows.push(
+      ...(await pages(() =>
+        releaseQuery()
+          .in('series_id', [...followed.keys()])
+          .is('release_date', null)
+          .not('isbn', 'is', null),
+      )),
+    );
+  const isbndb = await isbndbRows(rows);
+  return rows.flatMap((row) => {
+    const v = fillFromIsbndb(row, isbndb.get(row.isbn));
+    if (!v.release_date) return [];
+    const s = row.series;
+    const wishlist = followed.get(s.id);
+    return {
+      id: v.id,
+      seriesId: s.id,
+      title: s.title_display,
+      names: [s.title_display, s.title_english, s.title_romaji, s.title_native].filter((n): n is string => Boolean(n)),
+      number: v.number,
+      edition: v.edition,
+      coversFrom: v.covers_from,
+      coversTo: v.covers_to,
+      isbn: v.isbn,
+      date: v.release_date,
+      approximate: v.date_approximate,
+      follow: wishlist === undefined ? null : wishlist ? 'wishlist' : 'library',
+      owned: userVolume(v).owned,
+      preordered: userVolume(v).preordered,
+      volume: v,
+      color: s.cover_color,
+    } satisfies ReleaseBook;
+  });
 }
 
 export type SeriesDetail = { series: Series; follow: UserSeries | null; volumes: Volume[]; titles: string[] };

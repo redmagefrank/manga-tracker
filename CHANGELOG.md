@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 31, 2026
 
+- New: a release calendar (More > Release calendar) with every manga book the app knows is coming out in English, by
+  month and day. Books from your library and wishlist are marked, and you can show only those, only first volumes, or
+  search every month by title. Books with no exact day yet are listed apart.
 - Everyone's collections are now copied once a day to a private place, and each copy is kept for 30 days:
   follows, owned and read marks, wishlists and settings. If something is ever lost, it can be put back.
 - Fixed: the lookup turned down J-Novel Club's manga (I Shall Survive Using Potions!, for one) as if they were its

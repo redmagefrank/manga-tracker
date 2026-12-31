@@ -343,6 +343,13 @@ export default function Stats() {
                 No dated releases coming up for the series you collect.
               </T>
             )}
+            <Link href="/calendar" asChild>
+              <Pressable accessibilityRole="link" hitSlop={8} style={{ marginTop: Spacing.one }}>
+                <T size={14} weight="600" color={theme.accent}>
+                  See everything coming out in the release calendar ›
+                </T>
+              </Pressable>
+            </Link>
           </Card>
         </>
       ) : null}
