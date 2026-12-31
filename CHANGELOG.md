@@ -3,6 +3,12 @@
 What changed in Manga Tracker, newest first. The label in quotes is what the app's
 version line (☰ menu) shows once that change has reached your phone.
 
+## December 31, 2026
+
+- 1,162 volumes that had no ISBN now have their print book's, from Seven Seas' and Kodansha's own pages.
+- 50 books saved under another book's number, mostly the ebook's (Fairy Tail 39, for one), now have the print book's.
+- About 4,400 Kodansha ebooks and 1,150 Seven Seas novels are now kept off the lists.
+
 ## December 30, 2026
 
 - 363 volumes that had no ISBN now have their paperback's, from Yen Press's own pages.
