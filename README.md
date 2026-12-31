@@ -16,6 +16,7 @@ Track the manga you read and the volumes on your shelf, on iPhone, Android and t
 - A cover grid per series: click a cover to add it to or remove it from your collection, and use the Read button under it to mark it read. Upcoming volumes toggle Preordered. Volumes can be owned in any order.
 - Missing volumes are highlighted. A gap below your highest owned volume is shown in red, and newer unowned volumes in amber.
 - Series totals, for example `Owned 12 of 15 · 3 missing · latest vol. 15 (next: vol. 16, Mar 3, 2027)`.
+- Your library, wishlist, missing volumes and stats open without signal, to look at but not change.
 - A release calendar (More > Release calendar): every English book the catalogue has a date for, by month and day, with the ones from your library and wishlist marked.
 - A Missing volumes view across the whole collection, to use as a shopping list.
 - Books only: chapters aren't tracked.

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { Button, T } from '@/components/ui';
+import { useOffline, useReconnects } from '@/lib/connection';
 import { coverSource, isPlaceholderCover, needsFullSizeDecode } from '@/lib/covers';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -175,6 +176,8 @@ export function VolumeGrid({
 }) {
   const theme = useTheme();
   const width = tileWidth(useWindowDimensions().width);
+  const reconnects = useReconnects();
+  const offline = useOffline();
   // What each cover is doing, for the fix sheet's details.
   const status = useRef(new Map<string, string[]>());
   // The picture each cover is showing, for the larger view on a long press.
@@ -242,14 +245,16 @@ export function VolumeGrid({
                 ]}
               >
                 <VolumeCover
-                  // A new list of pictures (after a refresh) starts over from the first one.
-                  key={v.covers.join('|')}
+                  // A new list of pictures (after a refresh), or the signal coming back, starts over
+                  // from the first one.
+                  key={`${reconnects}|${v.covers.join('|')}`}
                   sources={v.covers}
                   number={v.number}
                   kind={v.coverKind ?? (isCollected(v.edition) ? (editionLabel(v.edition) ?? 'Edition') : 'Vol.')}
                   color={theme.backgroundSelected}
                   dim={v.state !== 'owned' || Boolean(v.viaOmnibus)}
-                  onWhy={onFixCover ? (reasons) => onFixCover(v, reasons) : undefined}
+                  // Without signal the reason is plain, and there's nothing to fix.
+                  onWhy={onFixCover && !offline ? (reasons) => onFixCover(v, reasons) : undefined}
                   onStatus={(lines) => status.current.set(v.id, lines)}
                   onShown={(src) => showing.current.set(v.id, src)}
                 />

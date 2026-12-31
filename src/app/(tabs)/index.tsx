@@ -9,6 +9,7 @@ import { ComingUp } from '@/components/coming-up';
 import { FilterButton } from '@/components/filter-sheet';
 import { AUDIENCES, GENRES, genreOptions, matchesGenres, THEMES } from '@/lib/genres';
 import { SeriesCard, toVolumeInputs } from '@/components/series-card';
+import { SavedNote } from '@/components/saved-note';
 import { ErrorText, Field, T } from '@/components/ui';
 import { MaxContentWidth, scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -62,7 +63,7 @@ const in30Days = () => new Date(Date.now() + 30 * 86400e3).toISOString().slice(0
 
 export default function Library() {
   const theme = useTheme();
-  const { library, error } = useLibrary();
+  const { library, error, savedAt, waiting } = useLibrary();
   const [filter, setFilter] = useState<Filter>('all');
   const [status, setStatus] = useState<StatusFilter>('any');
   const [sort, setSort] = useState<Sort>('title');
@@ -228,6 +229,7 @@ export default function Library() {
         }}
         ListHeaderComponent={
           <View style={{ gap: pad, marginBottom: pad }}>
+            <SavedNote savedAt={savedAt} waiting={waiting} />
             <MilestoneBanner library={library} />
             {attention ? (
               <Pressable onPress={() => router.push('/attention')} accessibilityRole="button">
@@ -303,7 +305,7 @@ export default function Library() {
             />
 
             <ErrorText error={error} />
-            {!library && !error ? <ActivityIndicator /> : null}
+            {!library && !error && !waiting ? <ActivityIndicator /> : null}
             {library && library.length === 0 ? (
               <T secondary>Your library is empty. Add a series to start tracking your volumes.</T>
             ) : null}

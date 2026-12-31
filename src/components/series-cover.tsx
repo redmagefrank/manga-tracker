@@ -5,13 +5,15 @@ import { Image } from 'expo-image';
 import { useState, type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
 
+import { useReconnects } from '@/lib/connection';
 import { coverSource, isPlaceholderCover, needsFullSizeDecode } from '@/lib/covers';
 
 type Props = { sources: string[]; fallback?: ReactNode };
 
-/** Starts over from the first source whenever the list changes. */
+/** Starts over from the first source whenever the list changes, or the signal comes back. */
 export function SeriesCover(props: Props) {
-  return <Pictures key={props.sources.join('|')} {...props} />;
+  const reconnects = useReconnects();
+  return <Pictures key={`${reconnects}|${props.sources.join('|')}`} {...props} />;
 }
 
 function Pictures({ sources, fallback = null }: Props) {

@@ -1,5 +1,5 @@
-import { useFocusEffect, router } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { router } from 'expo-router';
+import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, Share, View } from 'react-native';
 
 import { RemovalWarning } from '@/components/removal-warning';
@@ -7,6 +7,7 @@ import { SeriesCover } from '@/components/series-cover';
 import { toVolumeInputs } from '@/components/series-card';
 import { FilterButton } from '@/components/filter-sheet';
 import { AUDIENCES, GENRES, genreOptions, matchesGenres, THEMES } from '@/lib/genres';
+import { SavedNote } from '@/components/saved-note';
 import { Button, Card, ErrorText, Field, Screen, T } from '@/components/ui';
 import { Colors, Spacing, scale } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -26,13 +27,13 @@ import {
 import { seriesCoverSources } from '@/lib/covers';
 import {
   loadLibrary,
-  loadWishlist,
   removeFromLibrary,
   startCollecting,
   updateFollow,
   userVolume,
   type LibraryEntry,
 } from '@/lib/data';
+import { useShelf } from '@/lib/use-library';
 
 type Sort = 'recent' | 'title' | 'next' | 'volumes';
 const SORTS: { key: Sort; label: string }[] = [
@@ -53,8 +54,9 @@ const STATUS_COLOR: Record<string, string> = {
 
 /** Series wanted but not collected yet: what they are, what's coming, and Start collecting. */
 export default function Wishlist() {
-  const [items, setItems] = useState<LibraryEntry[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { entries: items, error: loadError, savedAt, waiting, reload } = useShelf('wishlist');
+  const [actionError, setError] = useState<string | null>(null);
+  const error = actionError ?? loadError;
   const [status, setStatus] = useState<StatusFilter>('any');
   const [sort, setSort] = useState<Sort>('recent');
   // Audiences picked, and genres or themes picked: a series shows if it has any of the
@@ -107,20 +109,6 @@ export default function Wishlist() {
     setSharing(false);
   }
 
-  const reload = useCallback(async () => {
-    try {
-      setItems(await loadWishlist());
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  }, []);
-  useFocusEffect(
-    useCallback(() => {
-      void reload();
-    }, [reload]),
-  );
-
   const shown = useMemo(() => {
     const today = todayIso();
     const list = (items ?? [])
@@ -141,8 +129,9 @@ export default function Wishlist() {
 
   return (
     <Screen>
+      <SavedNote savedAt={savedAt} waiting={waiting} />
       <ErrorText error={error} />
-      {!items && !error ? <ActivityIndicator /> : null}
+      {!items && !error && !waiting ? <ActivityIndicator /> : null}
       {items && !items.length ? (
         <T secondary>
           Your wishlist is empty. Tap ☆ Wishlist on a series in Add a series or Recommendations to keep track of series
@@ -234,7 +223,7 @@ function WishCard({
   entry: LibraryEntry;
   totals: ReturnType<typeof seriesTotals>;
   onChanged: () => Promise<void>;
-  onError: (e: string) => void;
+  onError: (e: string | null) => void;
 }) {
   const theme = useTheme();
   const [note, setNote] = useState(entry.notes ?? '');
@@ -252,6 +241,7 @@ function WishCard({
 
   const run = async (key: string, work: () => Promise<unknown>) => {
     setBusy(key);
+    onError(null);
     try {
       await work();
       await onChanged();

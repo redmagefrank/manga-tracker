@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, View } from 'react-native';
 
 import { toVolumeInputs } from '@/components/series-card';
 import { SeriesCover } from '@/components/series-cover';
+import { SavedNote } from '@/components/saved-note';
 import { Card, CountCard, ErrorText, Field, Pill, Screen, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -18,7 +19,7 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** Every released volume not owned, across the whole collection: a shopping list. */
 export default function Missing() {
   const theme = useTheme();
-  const { library, error } = useLibrary();
+  const { library, error, savedAt, waiting } = useLibrary();
   const [query, setQuery] = useState('');
 
   const rows = useMemo(() => {
@@ -53,8 +54,9 @@ export default function Missing() {
 
   return (
     <Screen>
+      <SavedNote savedAt={savedAt} waiting={waiting} />
       <ErrorText error={error} />
-      {!library && !error ? <ActivityIndicator /> : null}
+      {!library && !error && !waiting ? <ActivityIndicator /> : null}
       {library ? (
         <CountCard
           label="To complete your shelf"
