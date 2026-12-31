@@ -23,6 +23,7 @@ import {
 } from '@/lib/collection';
 import { userVolume, type LibraryEntry } from '@/lib/data';
 import { usePushNotifications } from '@/lib/push';
+import { canScan } from '@/lib/scanner';
 import { normalizeTitle } from '@/lib/titles';
 import { useLibrary } from '@/lib/use-library';
 import { MilestoneBanner } from '@/components/milestone-banner';
@@ -153,6 +154,17 @@ export default function Library() {
         options={{
           headerRight: () => (
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              {canScan() ? (
+                <Pressable
+                  onPress={() => router.push('/scan')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Scan a book"
+                  hitSlop={10}
+                  style={({ pressed }) => ({ paddingHorizontal: scale(10), opacity: pressed ? 0.6 : 1 })}
+                >
+                  <Barcode color={theme.text} />
+                </Pressable>
+              ) : null}
               <Pressable
                 onPress={() => {
                   if (searching) setQuery('');
@@ -339,6 +351,17 @@ export default function Library() {
         </Pressable>
       ) : null}
     </SafeAreaView>
+  );
+}
+
+/** A drawn barcode, for the scan button. */
+function Barcode({ color }: { color: string }) {
+  return (
+    <View style={{ height: scale(20), flexDirection: 'row', gap: scale(2) }}>
+      {[3, 1.5, 1.5, 3, 1.5, 3].map((w, i) => (
+        <View key={i} style={{ width: scale(w), height: '100%', backgroundColor: color }} />
+      ))}
+    </View>
   );
 }
 

@@ -9,6 +9,7 @@
     "@react-native-async-storage/async-storage": "2.2.0",
     "@supabase/supabase-js": "^2.120.0",
     "expo": "~58.1.2",
+    "expo-camera": "~58.0.14",
     "expo-constants": "~58.0.16",
     "expo-device": "~58.0.5",
     "expo-file-system": "~58.0.17",
@@ -50,7 +51,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test": "node --experimental-strip-types --no-warnings --test tests/lib.test.ts tests/exact-contents.test.ts tests/series-cases.test.ts tests/reported-books.test.ts tests/first-volume.test.ts tests/english-index.test.ts tests/cover-copies.test.ts tests/removal-warning.test.ts tests/sweep-guards.test.ts tests/print-checks.test.ts tests/library-of-congress.test.ts tests/release.test.ts tests/print-isbns.test.ts tests/isbndb.test.ts tests/book-identity.test.ts tests/yen-press.test.ts tests/reader-backup.test.ts tests/calendar.test.ts",
+    "test": "node --experimental-strip-types --no-warnings --test tests/lib.test.ts tests/exact-contents.test.ts tests/series-cases.test.ts tests/reported-books.test.ts tests/first-volume.test.ts tests/english-index.test.ts tests/cover-copies.test.ts tests/removal-warning.test.ts tests/sweep-guards.test.ts tests/print-checks.test.ts tests/library-of-congress.test.ts tests/release.test.ts tests/print-isbns.test.ts tests/isbndb.test.ts tests/book-identity.test.ts tests/yen-press.test.ts tests/reader-backup.test.ts tests/calendar.test.ts tests/scan.test.ts",
     "typecheck": "tsc --noEmit",
     "phone": "expo start"
   },

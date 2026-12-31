@@ -658,6 +658,45 @@ export async function loadSeries(seriesId: string): Promise<SeriesDetail> {
   };
 }
 
+/** A scanned book: its series as its own page shows it, and which of its volumes the ISBN is on. */
+export type ScanMatch = {
+  detail: SeriesDetail;
+  /** Usually one. A few books are listed under several numbers (one book holding vols. 10-12). */
+  volumeIds: string[];
+  /** The ISBN is another English printing of the book the app lists. */
+  otherPrinting: boolean;
+};
+
+/**
+ * The catalogue's book with this ISBN, or null when it has none. When more than one series lists
+ * it, the one you collect wins, then one on your wishlist.
+ */
+export async function findBookByIsbn(isbn: string): Promise<ScanMatch | null> {
+  type Row = { id: string; series_id: string };
+  const [listed, printings] = await Promise.all([
+    supabase.from('volumes').select('id, series_id').eq('isbn', isbn).then(check),
+    supabase.from('volume_printings').select('volumes(id, series_id)').eq('isbn', isbn).then(check),
+  ]);
+  const otherPrinting = !listed?.length;
+  const rows = otherPrinting
+    ? ((printings ?? []) as unknown as { volumes: Row | null }[]).flatMap((p) => p.volumes ?? [])
+    : (listed as Row[]);
+  if (!rows.length) return null;
+  const ids = [...new Set(rows.map((r) => r.series_id))].sort();
+  let seriesId = ids[0];
+  if (ids.length > 1) {
+    const follows = check(await supabase.from('user_series').select('series_id, wishlist').in('series_id', ids)) as {
+      series_id: string;
+      wishlist: boolean;
+    }[];
+    seriesId = (follows.find((f) => !f.wishlist) ?? follows[0])?.series_id ?? seriesId;
+  }
+  const detail = await loadSeries(seriesId);
+  const mine = new Set(rows.filter((r) => r.series_id === seriesId).map((r) => r.id));
+  const volumeIds = detail.volumes.filter((v) => mine.has(v.id)).map((v) => v.id);
+  return volumeIds.length ? { detail, volumeIds, otherPrinting } : null;
+}
+
 // ---------------------------------------------------------------------------
 // Writes
 // ---------------------------------------------------------------------------
