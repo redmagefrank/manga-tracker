@@ -26,6 +26,8 @@ The files above are lost with the Supabase project. To keep a second copy in Clo
 3. In Supabase, under Edge Functions > Secrets, add `BACKUP_R2_BUCKET` = `manga-tracker-backups`. For a new
    token also add `BACKUP_R2_ACCESS_KEY_ID` and `BACKUP_R2_SECRET_ACCESS_KEY`.
 
+The day's copy is there after the next run at :24, and one that fails is tried again every hour.
+
 Never use the covers bucket: it is open to the web, and the job refuses it.
 
 ## Restoring
