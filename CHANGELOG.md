@@ -5,6 +5,8 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 31, 2026
 
+- Fixed: the lookup turned down J-Novel Club's manga (I Shall Survive Using Potions!, for one) as if they were its
+  novels, so missing volumes of theirs can be found again.
 - About 450 books Yen Press prints that were missing are now listed, upcoming ones included, and about 240 that were
   listed without an ISBN have theirs, from its own pages.
 - 29 Yen Press books saved under another book's or edition's number now have the right one (Triage X 1, for one), and

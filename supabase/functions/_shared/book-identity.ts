@@ -71,6 +71,8 @@ export type Identity = { verdict: 'confirmed' | 'unconfirmed' | 'refused'; why?:
 const NOVEL_TITLE = /\b(?:light )?novel\b/i;
 /** Publishers of light novels only, beside the imprints notMangaBook knows. */
 const NOVEL_HOUSE = /^cross infinite world\b/i;
+/** J-Novel Club prints light novels and the manga made from them, under one name. */
+const BOTH_KINDS = /^j-novel (?:club|heart)\b/i;
 /** Imprints that print only comics, by name or by their ISBNs: Ize Press' webtoons are as long as novels. */
 const COMICS_ONLY = /^ize press\b/i;
 const COMICS_ONLY_ISBN = /^9798400/;
@@ -262,19 +264,20 @@ export function bookIdentity(
   // Who published it: what the record says, distributors aside, and whose block its ISBN is from.
   const imprints = (book.publisher ?? '').split(';').map((p) => p.trim()).filter((p) => p && !DISTRIBUTOR.test(p));
   const block = isbnGroup(book.isbn);
-  const manga = Boolean(block) || imprints.some((p) => publisherGroup(p));
+  const comic = COMIC.test([title, ...(book.subjects ?? [])].join(' | '));
+  const manga = Boolean(block) || imprints.some((p) => publisherGroup(p) || (comic && BOTH_KINDS.test(p)));
   const listed =
     imprints.some((p) => ownPublisher(p, publishers)) || (block !== null && publishers.some((p) => publisherGroup(p) === block));
   const outside = imprints.length > 0 && !manga && !listed && !isRebindIsbn(book.isbn);
 
-  const comic = COMIC.test([title, ...(book.subjects ?? [])].join(' | '));
   if (editionFilter(NOVEL_TITLE, names)(title.replace(/graphic novels?/gi, ''))) return refused('a novel');
   // An imprint that prints only novels, unless it is the series' own (J-Novel Club prints a few
   // manga) or the title says it's the manga.
   const novels = imprints.filter((p) => notMangaBook({ publisher: p }) || NOVEL_HOUSE.test(p));
   if (novels.length && !comic && !novels.some((p) => publishers.some((q) => matchKey(q).length >= 3 && matchKey(p).includes(matchKey(q))))) {
-    if (novels.length === imprints.length) return refused('a novel');
-    if (!artist) return unsure('may be the novel');
+    const both = novels.some((p) => BOTH_KINDS.test(p));
+    if (novels.length === imprints.length && !(both && maker)) return refused('a novel');
+    if (both || !artist) return unsure('may be the novel');
   }
   if (notMangaBook({ subject: [...(book.subjects ?? [])] }) && !artist && !comic) return refused('a novel');
 
