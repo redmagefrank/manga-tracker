@@ -5,6 +5,8 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 31, 2026
 
+- Everyone's collections are now copied once a day to a private place, and each copy is kept for 30 days:
+  follows, owned and read marks, wishlists and settings. If something is ever lost, it can be put back.
 - Fixed: the lookup turned down J-Novel Club's manga (I Shall Survive Using Potions!, for one) as if they were its
   novels, so missing volumes of theirs can be found again.
 - About 450 books Yen Press prints that were missing are now listed, upcoming ones included, and about 240 that were
