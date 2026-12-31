@@ -86,6 +86,16 @@ test("a record that leaves out the manga's artist, or names the novel's illustra
   assert.equal(check({ ...s, creators: { ...creators, novel: false } }, 2, title, ['Yuu Miyazaki'], 'Yen Press'), 'confirmed');
 });
 
+test('J-Novel Club prints novels and manga under one name', () => {
+  const s = { names: ['I Shall Survive Using Potions!'], creators: by('FUNA', 'Sukima', { novel: true }), publishers: ['Kodansha'] };
+  const at = (title: string, authors: string[]) => check(s, 1, title, authors, 'J-Novel Club', '9781718372306');
+  assert.equal(at('I Shall Survive Using Potions (Manga) Volume 1', ['FUNA', 'Sukima']), 'confirmed');
+  // The record doesn't say which it is: Google Books is asked.
+  assert.equal(at('I Shall Survive Using Potions Volume 1', ['FUNA', 'Sukima']), 'unconfirmed: may be the novel');
+  assert.equal(at('I Shall Survive Using Potions Volume 1', ['FUNA']), 'unconfirmed: may be the novel');
+  assert.equal(at('I Shall Survive Using Potions Volume 1 (light novel)', ['FUNA']), 'refused: a novel');
+});
+
 test("a shop's set of several books is not a volume", () => {
   const s = { names: ['BLAME!'], creators: by('Nihei'), publishers: ['Vertical'] };
   const title = 'BLAME! Manga Vol 1-6 Complete Master Edition 6-Book Set by Tsutomu Nihei';
