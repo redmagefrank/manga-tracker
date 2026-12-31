@@ -1,11 +1,12 @@
-// The More tab: the lists that used to be buttons on My Manga.
+// The More tab: the lists that used to be buttons on My Manga, then the pages for keeping the
+// catalog right.
 
 import { router, type Href } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { toVolumeInputs } from '@/components/series-card';
-import { Screen, T } from '@/components/ui';
+import { Label, Screen, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { seriesTotals, todayIso } from '@/lib/collection';
@@ -117,6 +118,13 @@ export default function More() {
         />
         <Row icon="✨" title="Recommendations" detail="Series picked from what you collect" href="/recommendations" />
         <Row
+          icon="💡"
+          title="Tips & symbols"
+          detail="What the marks on the covers mean, and handy tricks"
+          href="/tips"
+        />
+        <Label style={{ marginTop: scale(Spacing.three), marginBottom: scale(Spacing.one) }}>Catalog upkeep</Label>
+        <Row
           icon="⚠️"
           title="Needs attention"
           detail="Series the weekly check couldn't fix on its own"
@@ -132,12 +140,6 @@ export default function More() {
             href="/catalog-totals"
           />
         ) : null}
-        <Row
-          icon="💡"
-          title="Tips & symbols"
-          detail="What the marks on the covers mean, and handy tricks"
-          href="/tips"
-        />
       </View>
     </Screen>
   );

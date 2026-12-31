@@ -5,6 +5,7 @@ import {
   classifyVolumes,
   parseVolumeRange,
   seriesTotals,
+  cardLine,
   totalsLine,
   type VolumeInput,
 } from '../src/lib/collection.ts';
@@ -88,7 +89,7 @@ test('series totals and summary line', () => {
   assert.equal(t.gapCount, 3);
   assert.equal(t.latestReleased, 15);
   assert.equal(totalsLine(t), 'Owned 12 of 15 · 3 missing · latest vol. 15 (next: vol. 16, Mar 3, 2027)');
-  assert.equal(totalsLine(t, true), 'Owned 12 of 15'); // complete series show only the count
+  assert.equal(cardLine(t), 'Owned 12 of 15'); // under a cover: the badge has what's missing
 });
 
 test('volume ranges parse', () => {
@@ -1501,7 +1502,7 @@ test('genre filter: any of the audiences, and any of the genres or themes', asyn
   assert.equal(matchesGenres(seinenAction, [], []), true);
 });
 
-import { numberRanges, wishlistText } from '../src/lib/share-text.ts';
+import { missingLabel, numberRanges, wishlistText } from '../src/lib/share-text.ts';
 
 test('wishlist share text: ranges, notes and missing volumes', () => {
   assert.equal(numberRanges([7, 1, 2, 3, 5, 8]), '1–3, 5, 7–8');
@@ -2110,4 +2111,25 @@ test('needs attention: the same ISBN on two volumes is flagged', async () => {
     healthProblems({ volumes: [v(1, '9781974702657'), v(2, '9781974702664'), v(3, isbn)], today: '2026-12-28' });
   assert.deepEqual(problems('9781974702664'), ['Same ISBN saved on more than one book, for vol. 2–3']);
   assert.deepEqual(problems('9781974702671'), []);
+});
+
+test('missing volumes are listed as ranges, without hiding what each book holds', () => {
+  const singles = (...ns: number[]) => ns.map((number) => ({ number, edition: 'standard' }));
+  const book = (edition: string, number: number, coversFrom: number | null, coversTo: number | null) => ({
+    number,
+    edition,
+    coversFrom,
+    coversTo,
+  });
+  assert.equal(missingLabel(singles(1, 3, 5, 6, 7, 8)), 'vol. 1, 3, 5–8');
+  // One book holding 15–17 stays apart: it is one book to buy, not three.
+  assert.equal(missingLabel([...singles(13, 14), book('standard', 15, 15, 17), ...singles(18)]), 'vol. 13–14, 15–17, 18');
+  assert.equal(missingLabel([book('omnibus', 2, 4, 6), book('omnibus', 3, 7, 9)]), 'vol. 2–3');
+  assert.equal(
+    missingLabel([book('deluxe', 2, 4, 6), book('deluxe', 3, 7, 9), book('deluxe', 5, 13, 15)]),
+    'deluxe 2–3 (vols. 4–9), 5 (vols. 13–15)',
+  );
+  // Books that share a volume, or whose contents aren't known, aren't joined into one range of volumes.
+  assert.equal(missingLabel([book('deluxe', 2, 4, 8), book('deluxe', 3, 8, 12)]), 'deluxe 2 (vols. 4–8), 3 (vols. 8–12)');
+  assert.equal(missingLabel([book('deluxe', 1, null, null), book('deluxe', 2, null, null)]), 'deluxe 1–2');
 });

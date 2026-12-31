@@ -7,21 +7,11 @@ import { SeriesCover } from '@/components/series-cover';
 import { Card, CountCard, ErrorText, Field, Pill, Screen, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { classifyVolumes, editionLabel, isCollected, todayIso, type VolumeView, compareTitles } from '@/lib/collection';
+import { classifyVolumes, todayIso, compareTitles } from '@/lib/collection';
 import { seriesCoverSources } from '@/lib/covers';
+import { missingLabel } from '@/lib/share-text';
 import { normalizeTitle } from '@/lib/titles';
 import { useLibrary } from '@/lib/use-library';
-
-/**
- * "vol. 1, 3" in the publisher's English numbering. For a series published as 2-in-1s that
- * is the 2-in-1s' own numbers; other collected-only lines say their name ("deluxe 2").
- */
-function listLabel(vols: VolumeView[]): string {
-  const edition = vols[0]?.edition;
-  if (!isCollected(edition) || edition === 'omnibus')
-    return `vol. ${vols.map((v) => (!isCollected(v.edition) && v.coversFrom != null && v.coversTo != null && v.coversTo > v.coversFrom ? `${v.coversFrom}–${v.coversTo}` : v.number)).join(', ')}`;
-  return `${(editionLabel(vols[0].edition) ?? 'edition').toLowerCase()} ${vols.map((v) => (v.coversFrom != null ? `${v.number} (vols. ${v.coversFrom}–${v.coversTo})` : v.number)).join(', ')}`;
-}
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -103,7 +93,7 @@ export default function Missing() {
                 </T>
                 <Pill label={`${gaps.length + newer.length} missing`} color={theme.missing} />
                 <T size={14} secondary>
-                  {capitalize(listLabel([...gaps, ...newer].sort((a, b) => a.number - b.number)))}
+                  {capitalize(missingLabel([...gaps, ...newer].sort((a, b) => a.number - b.number)))}
                 </T>
               </View>
             </Card>

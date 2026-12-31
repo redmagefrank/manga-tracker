@@ -6,7 +6,7 @@ import { SeriesCover } from '@/components/series-cover';
 import { T } from '@/components/ui';
 import { Colors, scale } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { formatDate, readingLine, shelfBadge, seriesTotals, shortDate, todayIso, totalsLine } from '@/lib/collection';
+import { cardLine, formatDate, readingLine, shelfBadge, seriesTotals, shortDate, todayIso } from '@/lib/collection';
 import { seriesCoverSources } from '@/lib/covers';
 import { userVolume, type LibraryEntry } from '@/lib/data';
 
@@ -140,7 +140,7 @@ export const SeriesCard = memo(function SeriesCard({
                 : totals.nextVolume
                   ? `Next: ${totals.unitLabel} ${totals.nextVolume.number}${totals.nextVolume.dateText ? ` · ${totals.nextVolume.dateText}` : ''}`
                   : 'No upcoming volume known'
-              : totalsLine(totals, shelf === 'complete')}
+              : cardLine(totals)}
           </T>
           {/* Once everything owned is read, the lit 📖 says so: no "All read" line. */}
           {reading && !allRead ? (

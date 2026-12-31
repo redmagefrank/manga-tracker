@@ -50,6 +50,12 @@ const STATE_LABEL: Record<VolumeState, string> = {
 };
 
 const TILE_WIDTH = scale(104);
+const GAP = scale(12);
+/** The page's and the card's padding on both sides, and the card's border. */
+const AROUND = scale(Spacing.three) * 4 + 2;
+
+/** Three across on a phone, however narrow; more at full size where there's room. */
+const tileWidth = (screen: number) => Math.min(TILE_WIDTH, Math.floor((screen - AROUND - GAP * 2) / 3));
 
 const hostOf = (url: string) => url.replace(/^https?:\/\//, '').split('/')[0];
 
@@ -168,6 +174,7 @@ export function VolumeGrid({
   onFixCover?: (v: GridVolume, reasons: string[]) => void;
 }) {
   const theme = useTheme();
+  const width = tileWidth(useWindowDimensions().width);
   // What each cover is doing, for the fix sheet's details.
   const status = useRef(new Map<string, string[]>());
   // The picture each cover is showing, for the larger view on a long press.
@@ -197,7 +204,7 @@ export function VolumeGrid({
                 ? `Part in ${v.partial.owned.join(', ')}`
                 : STATE_LABEL[v.state];
         return (
-          <View key={v.id} style={styles.tile}>
+          <View key={v.id} style={{ width }}>
             <Pressable
               accessibilityRole="checkbox"
               accessibilityState={{
@@ -299,7 +306,12 @@ export function VolumeGrid({
                   },
                 ]}
               >
-                <T size={11} weight="600" color={v.read ? theme.accentText : theme.textSecondary}>
+                <T
+                  size={11}
+                  weight="600"
+                  color={v.read ? theme.accentText : theme.textSecondary}
+                  style={{ textAlign: 'center' }}
+                >
                   {v.read
                     ? '✓ Read'
                     : v.readViaOmnibus
@@ -424,8 +436,7 @@ export function GridLegend() {
 }
 
 const styles = StyleSheet.create({
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: scale(Spacing.three) },
-  tile: { width: TILE_WIDTH },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: GAP, rowGap: scale(Spacing.three) },
   frame: { borderRadius: 8, overflow: 'hidden', alignSelf: 'stretch' },
   cover: { aspectRatio: 2 / 3, width: '100%' },
   placeholder: { alignItems: 'center', justifyContent: 'center' },
@@ -452,6 +463,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 999,
     paddingVertical: 2,
+    paddingHorizontal: 4,
     alignItems: 'center',
   },
 });

@@ -406,11 +406,9 @@ export const formatDate = (iso: string): string => releaseDateText(iso);
 export const shortDate = releaseDateText;
 
 /** "Owned 12 of 15 · 3 missing · latest vol. 15 (next: vol. 16, Mar 3, 2027)" */
-/** With `complete` (a finished series the user owns in full), only the owned count is shown. */
-export function totalsLine(t: SeriesTotals, complete = false): string {
+export function totalsLine(t: SeriesTotals): string {
   if (t.releasedCount === 0 && !t.nextVolume) return 'No volumes added yet';
   const parts = [`Owned ${t.ownedCount} of ${t.releasedCount}`];
-  if (complete) return parts[0];
   parts.push(t.missingCount === 0 ? 'none missing' : `${t.missingCount} missing`);
   if (t.latestReleased !== null) parts.push(`latest ${t.unitLabel} ${t.latestReleased}`);
   let line = parts.join(' · ');
@@ -419,6 +417,13 @@ export function totalsLine(t: SeriesTotals, complete = false): string {
     line += ` (next: ${t.unitLabel} ${t.nextVolume.number}${when})`;
   }
   return line;
+}
+
+/** Under a cover on My Manga: "Owned 12 of 15". What's missing is already on the cover's badge. */
+export function cardLine(t: SeriesTotals): string {
+  if (t.releasedCount) return `Owned ${t.ownedCount} of ${t.releasedCount}`;
+  if (!t.nextVolume) return 'No volumes added yet';
+  return `Next: ${t.unitLabel} ${t.nextVolume.number}${t.nextVolume.dateText ? ` · ${t.nextVolume.dateText}` : ''}`;
 }
 
 /** Parses "1-12", "1, 3, 5-7" into a sorted list of volume numbers. */

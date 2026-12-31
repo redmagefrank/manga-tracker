@@ -578,6 +578,32 @@ type ReleaseSeries = Pick<
 >;
 const RELEASE_COLUMNS = `${VOLUME_COLUMNS}, series!inner(id, title_display, title_english, title_romaji, title_native, cover_color)`;
 
+function releaseBook(v: Volume, s: ReleaseSeries, follow: CalendarBook['follow']): ReleaseBook | [] {
+  if (!v.release_date) return [];
+  return {
+    id: v.id,
+    seriesId: s.id,
+    title: s.title_display,
+    names: [s.title_display, s.title_english, s.title_romaji, s.title_native].filter((n): n is string => Boolean(n)),
+    number: v.number,
+    edition: v.edition,
+    coversFrom: v.covers_from,
+    coversTo: v.covers_to,
+    isbn: v.isbn,
+    date: v.release_date,
+    approximate: v.date_approximate,
+    follow,
+    owned: userVolume(v).owned,
+    preordered: userVolume(v).preordered,
+    volume: v,
+    color: s.cover_color,
+  };
+}
+
+/** The dated books of a library already loaded, as the calendar has them. */
+export const libraryReleases = (library: LibraryEntry[]): ReleaseBook[] =>
+  library.flatMap((e) => e.volumes.flatMap((v) => releaseBook(v, e.series, 'library')));
+
 /**
  * Every book in the catalogue dated from the start of this month on, or only to this year (see
  * calendarBooks), with whether you follow its series and your marks on it.
@@ -612,27 +638,8 @@ export async function loadReleases(today: string): Promise<ReleaseBook[]> {
   const isbndb = await isbndbRows(rows);
   return rows.flatMap((row) => {
     const v = fillFromIsbndb(row, isbndb.get(row.isbn));
-    if (!v.release_date) return [];
-    const s = row.series;
-    const wishlist = followed.get(s.id);
-    return {
-      id: v.id,
-      seriesId: s.id,
-      title: s.title_display,
-      names: [s.title_display, s.title_english, s.title_romaji, s.title_native].filter((n): n is string => Boolean(n)),
-      number: v.number,
-      edition: v.edition,
-      coversFrom: v.covers_from,
-      coversTo: v.covers_to,
-      isbn: v.isbn,
-      date: v.release_date,
-      approximate: v.date_approximate,
-      follow: wishlist === undefined ? null : wishlist ? 'wishlist' : 'library',
-      owned: userVolume(v).owned,
-      preordered: userVolume(v).preordered,
-      volume: v,
-      color: s.cover_color,
-    } satisfies ReleaseBook;
+    const wishlist = followed.get(row.series.id);
+    return releaseBook(v, row.series, wishlist === undefined ? null : wishlist ? 'wishlist' : 'library');
   });
 }
 

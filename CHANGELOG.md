@@ -5,6 +5,12 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 31, 2026
 
+- My Manga has a "Coming up" row with the next books of the series you collect, and a link to the release calendar.
+- Under each cover on My Manga it now just says "Owned 12 of 14": what's missing is already on the cover.
+- The series page fits three volumes across on a phone instead of two.
+- Missing volumes lists numbers in a row as a range: "5–27".
+- Library and Stats have their own, clearer icons along the bottom, and the More page keeps Needs attention and
+  Catalog totals in a group of their own below the everyday pages.
 - Sixteen series that were listed twice (D.Gray-man, Wolf's Rain and Fairy Tail, for three) are now one entry each,
   with everyone's owned and read marks. Six empty copies of series listed elsewhere were taken out.
 - Eight series that showed another series' books now show their own, or none if they have none (Ninja Slayer 1 and The
