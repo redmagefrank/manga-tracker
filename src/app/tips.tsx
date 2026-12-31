@@ -161,6 +161,11 @@ export default function Tips() {
             detail="More › Missing volumes lists everything released that you don't have, across all series."
           />
           <Tip
+            icon="📶"
+            title="No signal in the store?"
+            detail="Your shelf, wishlist and missing volumes still open, as of the last time you were connected. Changes wait until you're back online."
+          />
+          <Tip
             icon="🔄"
             title="Something's missing?"
             detail="Open the series and tap Refresh volumes. Still wrong? ☰ › Report a bug."

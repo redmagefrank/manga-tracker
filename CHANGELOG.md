@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 31, 2026
 
+- My Manga, the wishlist, Missing volumes, Stats and your series pages now open without signal, from a copy kept on
+  your phone, so you can check your shelf inside a store. A line at the top says when the copy is from. You can't make
+  changes until you're connected again; the page catches up by itself then. They also open faster on a slow connection.
+- The app no longer sends you to the sign-in page when it's opened without signal.
 - Reprints of old novels that share a manga's name (The Count of Monte Cristo) are no longer saved as its volumes,
   nor is a book whose record gives only a title.
 - My Manga has a "Coming up" row with the next books of the series you collect, and a link to the release calendar.

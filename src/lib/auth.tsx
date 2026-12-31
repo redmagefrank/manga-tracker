@@ -1,7 +1,8 @@
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
-import { supabase, supabaseConfigured } from './supabase';
+import { shelfCopy } from './shelf-copy';
+import { storedSession, supabase, supabaseConfigured } from './supabase';
 
 type AuthState = { session: Session | null; loading: boolean };
 
@@ -17,9 +18,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!supabaseConfigured) return;
-    supabase.auth.getSession().then(({ data }) => setState({ session: data.session, loading: false }));
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => setState({ session, loading: false }));
-    return () => data.subscription.unsubscribe();
+    let heard = false;
+    let gone = false;
+    // The saved sign-in opens the app at once, with or without signal. If the server has since
+    // ended it, SIGNED_OUT follows and the sign-in page shows.
+    void storedSession().then((saved) => {
+      if (saved && !heard && !gone) setState({ session: saved, loading: false });
+    });
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') void shelfCopy.clear();
+      if (session || event === 'SIGNED_OUT') {
+        heard = true;
+        setState({ session, loading: false });
+        return;
+      }
+      // No sign-in, or one that couldn't be renewed without signal: the saved one tells which.
+      void storedSession().then((saved) => {
+        if (heard || gone) return;
+        // Signed out while the app was starting: the copy goes too.
+        if (!saved) void shelfCopy.clear();
+        setState({ session: saved, loading: false });
+      });
+    });
+    return () => {
+      gone = true;
+      data.subscription.unsubscribe();
+    };
   }, []);
 
   return (

@@ -2,6 +2,7 @@ import { Link } from 'expo-router';
 import { useMemo } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 
+import { SavedNote } from '@/components/saved-note';
 import { Bar, Card, ErrorText, Label, Screen, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -210,11 +211,12 @@ function SeriesList({ title, rows, empty }: { title: string; rows: SeriesCount[]
 /** Collection stats: totals, the unread backlog, nearly complete series and upcoming releases. */
 export default function Stats() {
   const theme = useTheme();
-  const { library, error } = useLibrary();
+  const { library, error, savedAt, waiting } = useLibrary();
   const stats = useMemo(() => (library ? libraryStats(library) : null), [library]);
 
   return (
     <Screen>
+      <SavedNote savedAt={savedAt} waiting={waiting} />
       <ErrorText error={error} />
       {!stats && !error ? <ActivityIndicator /> : null}
       {stats ? (

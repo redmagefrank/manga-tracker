@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 
 import { Button, Card, Chip, ErrorText, Label, Screen, T } from '@/components/ui';
+import { SavedNote } from '@/components/saved-note';
 import { SeriesCover } from '@/components/series-cover';
 import { toVolumeInputs } from '@/components/series-card';
 import { CoverFix, type CoverFixTarget } from '@/components/cover-fix';
@@ -37,6 +38,7 @@ import {
   loadSeries,
   READING_STATUSES,
   removeFromLibrary,
+  savedSeries,
   startCollecting,
   setVolumeFlags,
   updateFollow,
@@ -45,6 +47,9 @@ import {
   type SeriesDetail,
   type UserVolume,
 } from '@/lib/data';
+import { useAuth } from '@/lib/auth';
+import { isOffline, NoSignalError } from '@/lib/connection';
+import { useRetry } from '@/lib/use-retry';
 import { normalizeTitle } from '@/lib/titles';
 
 import { seriesCoverSources, volumeCoverSources } from '@/lib/covers';
@@ -71,6 +76,8 @@ const EDITION_TITLE: Record<string, string> = {
   black: 'Black Edition (2-in-1)',
   allinone: 'All-in-One Edition',
 };
+
+const NOT_SAVED = 'No signal, so nothing was changed. Try again once you’re connected.';
 
 const STATUS_LABEL: Record<ReadingStatus, string> = {
   reading: 'Reading',
@@ -114,14 +121,50 @@ export default function SeriesScreen() {
   // Saves for the same volume run one after another, so quick double clicks land in order.
   const saveQueue = useRef(new Map<string, Promise<unknown>>());
 
+  // Set while the page shows the phone's saved copy (when it's from), until the server answers.
+  const userId = useAuth().session?.user.id;
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const latest = useRef(0);
+  const loaded = useRef(false);
+
   const reload = useCallback(async () => {
+    const mine = ++latest.current;
+    const showSaved = async () => {
+      const saved = userId ? await savedSeries(id, userId) : null;
+      if (!saved || mine !== latest.current) return;
+      setDetail(saved.detail);
+      setSavedAt(saved.at);
+    };
+    // Known to be offline: no waiting for this load to fail too.
+    if (!loaded.current || isOffline()) await showSaved();
     try {
-      setDetail(await loadSeries(id));
+      const fresh = await loadSeries(id);
+      if (mine !== latest.current) return;
+      loaded.current = true;
+      setDetail(fresh);
+      setSavedAt(null);
       setError(null);
+      setWaiting(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      // Back to what the server last had, without a mark that couldn't be saved.
+      await showSaved();
+      if (mine !== latest.current) return;
+      loaded.current = false;
+      const noSignal = e instanceof NoSignalError;
+      setWaiting(noSignal);
+      if (!noSignal) setError(e instanceof Error ? e.message : String(e));
     }
-  }, [id]);
+  }, [id, userId]);
+  useRetry(waiting, reload);
+
+  // The saved copy is for looking only: a change made on it could undo a newer one.
+  const lookOnly = savedAt !== null;
+  const blocked = () => {
+    if (!lookOnly) return false;
+    setError(waiting || isOffline() ? NOT_SAVED : 'Still checking for changes. Try that again in a moment.');
+    return true;
+  };
 
   useFocusEffect(
     useCallback(() => {
@@ -132,6 +175,10 @@ export default function SeriesScreen() {
   /** Runs a write, shows any error, then reloads. */
   const run = useCallback(
     async (key: string, fn: () => Promise<unknown>) => {
+      if (lookOnly) {
+        setError(NOT_SAVED);
+        return;
+      }
       setBusy(key);
       setError(null);
       try {
@@ -143,7 +190,7 @@ export default function SeriesScreen() {
         setBusy(null);
       }
     },
-    [reload],
+    [reload, lookOnly],
   );
 
   // Lookup settings change a series for everyone who follows it: admins only.
@@ -155,6 +202,10 @@ export default function SeriesScreen() {
   const sync = useCallback(
     async (auto: boolean) => {
       if (!detail) return;
+      if (lookOnly) {
+        setError(NOT_SAVED);
+        return;
+      }
       setBusy('sync');
       setSyncMessage(auto ? 'Looking up English volumes…' : null);
       try {
@@ -173,7 +224,7 @@ export default function SeriesScreen() {
         setBusy(null);
       }
     },
-    [detail, reload],
+    [detail, reload, lookOnly],
   );
   // "Report a problem": a short form that emails the app's owner which series and what's wrong
   // (see report-bug.tsx); the server's health check also looks the series over again.
@@ -185,20 +236,20 @@ export default function SeriesScreen() {
     });
   }, [detail]);
   useEffect(() => {
-    if (!syncAfterReload.current || !detail) return;
+    if (!syncAfterReload.current || !detail || lookOnly) return;
     syncAfterReload.current = false;
     void sync(false);
-  }, [detail, sync]);
+  }, [detail, sync, lookOnly]);
 
   // Fill in the English volume list the first time a collected series is opened,
   // and refresh it when it is more than a week old.
   useEffect(() => {
-    if (!detail?.follow || autoSynced.current) return;
+    if (!detail?.follow || lookOnly || autoSynced.current) return;
     if (!needsVolumeSync(detail.series)) return;
     autoSynced.current = true;
     const t = setTimeout(() => sync(true), 0);
     return () => clearTimeout(t);
-  }, [detail, sync]);
+  }, [detail, sync, lookOnly]);
 
   const today = todayIso();
   const follow = detail?.follow ?? null;
@@ -280,8 +331,9 @@ export default function SeriesScreen() {
   if (!detail) {
     return (
       <Screen>
+        <SavedNote savedAt={savedAt} waiting={waiting} />
         <ErrorText error={error} />
-        {!error ? <ActivityIndicator /> : null}
+        {!error && !waiting ? <ActivityIndicator /> : null}
       </Screen>
     );
   }
@@ -301,7 +353,7 @@ export default function SeriesScreen() {
    */
   const flip = (volumeId: string, field: 'owned' | 'read' | 'preordered') => {
     const volume = detail.volumes.find((v) => v.id === volumeId);
-    if (!volume) return;
+    if (!volume || blocked()) return;
     const current = userVolume(volume);
     const patch: Partial<UserVolume> = { [field]: !current[field] };
     if (field === 'owned' && patch.owned) Object.assign(patch, { wishlist: false, preordered: false });
@@ -329,7 +381,7 @@ export default function SeriesScreen() {
       .filter((g) => g.state !== 'upcoming' && g.state !== 'unknown' && g.read !== g.number <= upTo)
       .map((g) => detail.volumes.find((v) => v.id === g.id))
       .filter((v): v is NonNullable<typeof v> => Boolean(v));
-    if (!changes.length) return;
+    if (!changes.length || blocked()) return;
     const ids = new Set(changes.map((v) => v.id));
     setDetail((d) =>
       d
@@ -371,7 +423,7 @@ export default function SeriesScreen() {
 
   const ownAll = (section: string) => {
     const { volumes: changes } = ownAllFor(section);
-    if (!changes.length) return;
+    if (!changes.length || blocked()) return;
     const before = new Map(changes.map((v) => [v.id, userVolume(v)]));
     setOwnAllAsk(null);
     setDetail((d) =>
@@ -395,7 +447,7 @@ export default function SeriesScreen() {
 
   /** Puts back what "Own all" changed, each book as it was. */
   const undoOwnAll = () => {
-    if (!ownAllDone) return;
+    if (!ownAllDone || blocked()) return;
     const { before } = ownAllDone;
     setOwnAllDone(null);
     const changed = detail.volumes.filter((v) => before.has(v.id));
@@ -454,6 +506,7 @@ export default function SeriesScreen() {
   return (
     <Screen>
       <Stack.Screen options={{ title: series.title_display }} />
+      <SavedNote savedAt={savedAt} waiting={waiting} />
       <ErrorText error={error} />
 
       {/* Header */}

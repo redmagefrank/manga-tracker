@@ -7,6 +7,9 @@ import { buildTitleEntries, likeFragment, titleKeys } from './titles';
 import { withCombinedBooks } from './combined-books';
 import { exactContents } from './exact-contents';
 import { supabase } from './supabase';
+import { isNoAnswer, NoSignalError } from './connection';
+import { SHELVES, type Shelf } from './saved-copy';
+import { shelfCopy } from './shelf-copy';
 import { logUsage } from './usage';
 import type { CalendarBook } from './calendar';
 import { immediateProblems, stillProblems } from '@shared/health.ts';
@@ -185,7 +188,7 @@ export function withoutHollowSingles(volumes: Volume[]): Volume[] {
 }
 
 function check<T>(res: { data: T; error: { message: string } | null }): T {
-  if (res.error) throw new Error(res.error.message);
+  if (res.error) throw isNoAnswer(res.error.message) ? new NoSignalError() : new Error(res.error.message);
   return res.data;
 }
 
@@ -250,6 +253,8 @@ async function follow(seriesId: string, wishlist: boolean): Promise<{ alreadyFol
     const alerts = wishlist ? await wishlistAlertsOn() : true;
     check(await supabase.from('user_series').insert({ series_id: seriesId, wishlist, alerts_enabled: alerts }));
     if (!wishlist) logUsage('series_added');
+    // The phone's saved copy gets the new series too.
+    void loadFollows(wishlist).catch(() => {});
     return { alreadyFollowed: false };
   }
   if (existing.wishlist && !wishlist) await startCollecting(seriesId);
@@ -274,6 +279,7 @@ export async function startCollecting(seriesId: string) {
       .update({ wishlist: false, alerts_enabled: true, alerts_chosen: false, updated_at: new Date().toISOString() })
       .eq('series_id', seriesId),
   );
+  await shelfCopy.setFollow(seriesId, { wishlist: false, alerts_enabled: true, alerts_chosen: false });
   logUsage('series_added');
 }
 
@@ -470,7 +476,27 @@ export function loadWishlist(): Promise<LibraryEntry[]> {
   return loadFollows(true);
 }
 
+/**
+ * The signed-in person's id. Without a working sign-in (it couldn't be renewed for lack of signal)
+ * the server would answer as if you followed nothing, so this throws instead.
+ */
+async function signedInId(): Promise<string> {
+  const { data } = await supabase.auth.getSession();
+  if (!data.session) throw new NoSignalError();
+  return data.session.user.id;
+}
+
+/** Loads a list whole, and keeps it as the phone's saved copy. */
 async function loadFollows(wishlist: boolean): Promise<LibraryEntry[]> {
+  const shelf: Shelf = wishlist ? 'wishlist' : 'library';
+  const changes = shelfCopy.changeCount();
+  const userId = await signedInId();
+  const entries = await fetchFollows(wishlist);
+  void shelfCopy.save(shelf, userId, entries, changes);
+  return entries;
+}
+
+async function fetchFollows(wishlist: boolean): Promise<LibraryEntry[]> {
   const follows = check(
     await supabase
       .from('user_series')
@@ -645,7 +671,24 @@ export async function loadReleases(today: string): Promise<ReleaseBook[]> {
 
 export type SeriesDetail = { series: Series; follow: UserSeries | null; volumes: Volume[]; titles: string[] };
 
+/** A followed series from the phone's saved copy, and when that copy is from. */
+export async function savedSeries(
+  seriesId: string,
+  userId: string,
+): Promise<{ detail: SeriesDetail; at: string } | null> {
+  for (const shelf of SHELVES) {
+    const saved = await shelfCopy.read(shelf, userId);
+    const entry = saved?.entries.find((e) => e.series_id === seriesId);
+    if (entry) {
+      const { series, volumes, ...follow } = entry;
+      return { detail: { series, follow, volumes, titles: [] }, at: saved!.at };
+    }
+  }
+  return null;
+}
+
 export async function loadSeries(seriesId: string): Promise<SeriesDetail> {
+  await signedInId();
   const [series, follow, volumes, titles] = await Promise.all([
     supabase.from('series').select('*').eq('id', seriesId).single(),
     supabase.from('user_series').select(FOLLOW_COLUMNS).eq('series_id', seriesId).maybeSingle(),
@@ -817,10 +860,12 @@ export async function updateFollow(seriesId: string, patch: Partial<Omit<UserSer
       .update({ ...patch, updated_at: new Date().toISOString() })
       .eq('series_id', seriesId),
   );
+  await shelfCopy.setFollow(seriesId, patch);
 }
 
 export async function removeFromLibrary(seriesId: string) {
   check(await supabase.from('user_series').delete().eq('series_id', seriesId));
+  await shelfCopy.drop(seriesId);
 }
 
 /** Sets Owned / Read / Wishlist / Preordered on one or more volumes for the signed-in person. */
@@ -835,6 +880,9 @@ export async function setVolumeFlags(volumes: Volume[], patch: Partial<UserVolum
     updated_at: new Date().toISOString(),
   }));
   check(await supabase.from('user_volumes').upsert(rows, { onConflict: 'user_id,volume_id' }));
+  await shelfCopy.setMarks(
+    new Map(rows.map((r) => [r.volume_id, { owned: r.owned, read: r.read, wishlist: r.wishlist, preordered: r.preordered }])),
+  );
   if (patch.owned) logUsage('volumes_marked', volumes.filter((v) => !userVolume(v).owned).length);
 }
 
