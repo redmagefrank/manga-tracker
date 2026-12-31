@@ -85,6 +85,7 @@ function RootStack() {
       <Stack.Protected guard={supabaseConfigured && signedIn}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'My Manga' }} />
         <Stack.Screen name="search" options={{ title: 'Add a series' }} />
+        <Stack.Screen name="calendar" options={{ title: 'Release calendar' }} />
         <Stack.Screen name="missing" options={{ title: 'Missing volumes' }} />
         <Stack.Screen name="attention" options={{ title: 'Needs attention' }} />
         <Stack.Screen name="catalog-totals" options={{ title: 'Catalog totals' }} />

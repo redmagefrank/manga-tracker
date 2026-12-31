@@ -109,6 +109,12 @@ export default function More() {
           tone={theme.missing}
           href="/missing"
         />
+        <Row
+          icon="🗓️"
+          title="Release calendar"
+          detail="Every manga book coming out in English, by day"
+          href="/calendar"
+        />
         <Row icon="✨" title="Recommendations" detail="Series picked from what you collect" href="/recommendations" />
         <Row
           icon="⚠️"
