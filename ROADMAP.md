@@ -72,7 +72,7 @@ Night Market (dark theme, Bebas Neue and Space Grotesk, bottom tabs, More tab, N
 built, on every page. Later: an optional light mode, and fixes and tweaks from day-to-day use.
 
 ## Feature ideas
-- Release calendar with preorder reminders
+- Preorder reminders (the release calendar itself is built: More > Release calendar)
 - Wishlist share link for friends (read-only, for gift ideas): the share-menu text list is built; a live link is a later option
 - Reading progress by volume (not chapters) and ratings, with recommendations
 - Special edition tracking
