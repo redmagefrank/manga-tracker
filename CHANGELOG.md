@@ -5,6 +5,11 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 31, 2026
 
+- About 450 books Yen Press prints that were missing are now listed, upcoming ones included, and about 240 that were
+  listed without an ISBN have theirs, from its own pages.
+- 29 Yen Press books saved under another book's or edition's number now have the right one (Triage X 1, for one), and
+  two books listed in the wrong place were taken out: a novel, and an anthology shown as Lycoris Recoil 7.
+- Light novels from Yen Press's novel line, Yen On, are now kept off the lists even when their title doesn't say so.
 - Twelve printed Seven Seas series the automatic search couldn't find are now listed with their books: GUNBURED ×
   SISTERS, Syrup: A Yuri Anthology and Gladiator Battle Life, for example, and seven due in 2027.
 - About 700 books Seven Seas and Kodansha print that were missing are now listed, upcoming ones included, and about

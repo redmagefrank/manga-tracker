@@ -17,13 +17,15 @@ export function yenTitles(sitemap: string): { isbn: string; path: string; novel:
   return [...out].map(([isbn, path]) => ({ isbn, path, novel: /-novel(?:(?:-vol|-volume|-omnibus)?-\d+|-version)?$/.test(path) && !/graphic-novel/.test(path) }));
 }
 
-/** The ISBNs on a title's page. The page has one block of details for the ebook and one for the paper book. */
+/** The ISBNs on a title's page. The page has one block of details for the ebook and one for the paper book.
+ *  Yen On is its novel imprint: some of those addresses don't say "novel". */
 export function yenPage(html: string): { isbn: string; kind: YenKind }[] {
   const out: { isbn: string; kind: YenKind }[] = [];
   for (const [, label, block] of html.matchAll(/<!-- (Digital|Main) -->([\s\S]*?)(?=<!-- (?:Digital|Main) -->|$)/g)) {
     const isbn = block.match(/>ISBN<\/span>\s*<p[^>]*>\s*(97[89]\d{10})\s*</)?.[1];
     // Only paper has a size: a block without one isn't taken for a paper book's.
-    if (isbn && label === 'Digital') out.push({ isbn, kind: 'ebook' });
+    if (isbn && />Imprint<\/span>\s*<p[^>]*>\s*Yen On\s*</.test(block)) out.push({ isbn, kind: 'novel' });
+    else if (isbn && label === 'Digital') out.push({ isbn, kind: 'ebook' });
     else if (isbn && />Trim Size</.test(block)) out.push({ isbn, kind: 'print' });
   }
   // One number for both says nothing.
