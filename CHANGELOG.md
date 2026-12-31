@@ -3,6 +3,11 @@
 What changed in Manga Tracker, newest first. The label in quotes is what the app's
 version line (☰ menu) shows once that change has reached your phone.
 
+## December 31, 2026
+
+- Everyone's collections are now copied once a day to a private place, and each copy is kept for 30 days:
+  follows, owned and read marks, wishlists and settings. If something is ever lost, it can be put back.
+
 ## December 30, 2026
 
 - 363 volumes that had no ISBN now have their paperback's, from Yen Press's own pages.

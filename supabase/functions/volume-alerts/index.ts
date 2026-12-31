@@ -18,6 +18,10 @@
 //                   10 minutes at :05). Changes no book.
 //   mode "catalog-links": checks cover links for volumes of series nobody follows, and saves
 //                   copies of them in Cloudflare R2 when switched on (every 10 minutes at :09).
+//   mode "backup":  saves the day's copy of what readers entered, once a day (hourly at :24, so a
+//                   failed one is tried again). See docs/backups.md.
+//   mode "restore": puts back what a copy has and the database lacks (`day`, and optionally
+//                   `email`, `add_books`, `from: "r2"`). Only counts unless `apply` is true.
 //   mode "inspect": reports a volume's saved cover and every cover source as the server sees
 //                   them (`title`, `number`). Used by scripts/inspect-cover.ps1.
 //   mode "test":    emails a sample digest built from your followed series right now, and
@@ -30,7 +34,8 @@
 // BUG_REPORTS_TO (who gets bug reports; see _shared/bug-report.ts), GOOGLE_BOOKS_API_KEY
 // (optional extra volume source), ISBNDB_API_KEY (optional, for mode "isbndb"), R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and
 // R2_BUCKET (cover copies in Cloudflare R2; see _shared/cover-copies.ts). Alerts always go to
-// each person's own account email.
+// each person's own account email. BACKUP_R2_BUCKET (optional): a second, private R2 bucket for
+// the readers' copies, with BACKUP_R2_ACCESS_KEY_ID and BACKUP_R2_SECRET_ACCESS_KEY if it has its own key.
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -66,6 +71,18 @@ import {
   type StoredFile,
 } from '../_shared/cover-sources.ts';
 import { coverCopyAllowance, coverCopyKey, mayUpload } from '../_shared/cover-copies.ts';
+import {
+  BACKUP_BUCKET,
+  BACKUP_KEEP_DAYS,
+  backupDay,
+  backupFile,
+  backupProblem,
+  oldBackups,
+  packCopy,
+  unpackCopy,
+  type BackupRow,
+  type ReaderCopy,
+} from '../_shared/reader-backup.ts';
 import { emailOwner, emailPendingBugReports } from '../_shared/bug-report.ts';
 import { usageEmail, usageWarnings, type UsageMeasure } from '../_shared/usage-warning.ts';
 import { GoogleBooksLimit } from '../_shared/catalog-search.ts';
@@ -2794,6 +2811,110 @@ async function checkUsage(db: Client, dry: boolean, summary: Summary) {
     .upsert(Object.entries(steps).map(([key, step]) => ({ key, step, updated_at: now })), { onConflict: 'key' });
 }
 
+/** The second home for the readers' copies: a private R2 bucket, never the public covers one. */
+function backupR2() {
+  const bucket = env('BACKUP_R2_BUCKET');
+  const account = env('R2_ACCOUNT_ID');
+  const id = env('BACKUP_R2_ACCESS_KEY_ID') || env('R2_ACCESS_KEY_ID');
+  const secret = env('BACKUP_R2_SECRET_ACCESS_KEY') || env('R2_SECRET_ACCESS_KEY');
+  if (!bucket || !account || !id || !secret) return null;
+  if (bucket === env('R2_BUCKET')) throw new Error('BACKUP_R2_BUCKET is the public covers bucket');
+  const aws = new AwsClient({ accessKeyId: id, secretAccessKey: secret, service: 's3', region: 'auto' });
+  return async (method: 'GET' | 'PUT' | 'DELETE', file: string, bytes?: Uint8Array) => {
+    const res = await aws.fetch(`https://${account}.r2.cloudflarestorage.com/${bucket}/${file}`, {
+      method,
+      body: bytes?.slice(),
+      headers: bytes ? { 'Content-Type': 'application/gzip', 'Cache-Control': 'private, no-store' } : {},
+      signal: AbortSignal.timeout(30000),
+    });
+    const body = new Uint8Array(await res.arrayBuffer());
+    if (!res.ok && !(method === 'DELETE' && res.status === 404)) throw new Error(`R2 ${method} ${res.status}`);
+    return body;
+  };
+}
+
+/** Saves today's copy unless it is there, reads it back to check it, and drops ones past 30 days. */
+async function backup(db: Client, dry: boolean, summary: Summary) {
+  const now = Date.now();
+  const day = backupDay(now);
+  const { data: done } = await db.from('backup_log').select('day').eq('day', day).is('error', null).maybeSingle();
+  if (done) return void (summary.backup = 'already saved today');
+  const row = { day, marks: 0, follows: 0, bytes: 0, second_copy: null as string | null, error: null as string | null };
+  try {
+    const { data, error } = await db.rpc('reader_backup');
+    if (error) throw new Error(error.message);
+    const copy = data as ReaderCopy;
+    const bytes = await packCopy(copy);
+    Object.assign(row, { marks: copy.user_volumes.length, follows: copy.user_series.length, bytes: bytes.length });
+    if (dry) return void (summary.backup = row);
+    const files = db.storage.from(BACKUP_BUCKET);
+    const up = await files.upload(backupFile(day), bytes, { contentType: 'application/gzip', upsert: true });
+    if (up.error) throw new Error(up.error.message);
+    const back = await files.download(backupFile(day));
+    if (back.error) throw new Error(back.error.message);
+    const saved = await unpackCopy(new Uint8Array(await back.data.arrayBuffer()));
+    if (saved.user_volumes.length !== row.marks || saved.user_series.length !== row.follows)
+      throw new Error('the saved copy differs from the database');
+    try {
+      const second = backupR2();
+      if (second) {
+        await second('PUT', backupFile(day), bytes);
+        // A few days' worth, in case a day was missed; one already gone is fine.
+        for (let i = 1; i <= 5; i++) await second('DELETE', backupFile(backupDay(now - (BACKUP_KEEP_DAYS + i) * 86_400_000)));
+      }
+      row.second_copy = second ? 'saved' : 'not set up';
+    } catch (e) {
+      row.second_copy = e instanceof Error ? e.message : String(e);
+    }
+    const { data: list } = await files.list('', { limit: 1000 });
+    const old = oldBackups((list ?? []).map((f) => f.name), now);
+    if (old.length) await files.remove(old);
+  } catch (e) {
+    row.error = e instanceof Error ? e.message : String(e);
+  }
+  summary.backup = row;
+  if (dry) return;
+  const { error } = await db.from('backup_log').upsert({ ...row, saved_at: new Date().toISOString() }, { onConflict: 'day' });
+  if (error) throw new Error(`backup log: ${error.message}`);
+}
+
+/** Emails the owner, at most once a day, when the copies stop or look wrong. */
+async function checkBackup(db: Client, dry: boolean, summary: Summary) {
+  const { data, error } = await db.from('backup_log').select('*').order('day', { ascending: false }).limit(10);
+  // No rows yet: the first copy is taken within an hour of the job's start.
+  if (error || !data?.length) return;
+  const problem = backupProblem(data as BackupRow[], Date.now());
+  summary.backupCheck = problem ?? 'ok';
+  if (!problem || dry) return;
+  const { data: last } = await db.from('usage_warnings').select('updated_at').eq('key', 'backup').maybeSingle();
+  if (last && Date.now() - Date.parse(last.updated_at as string) < 86_400_000) return;
+  const mail = await emailOwner(db, 'Manga Tracker: a problem with the daily backup', problem);
+  if (mail.sent) await db.from('usage_warnings').upsert({ key: 'backup', step: 1, updated_at: new Date().toISOString() });
+}
+
+async function restore(db: Client, body: Record<string, unknown>, summary: Summary) {
+  const day = String(body.day ?? '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error('restore needs a day, like 2027-01-15');
+  let bytes: Uint8Array;
+  if (body.from === 'r2') {
+    const second = backupR2();
+    if (!second) throw new Error('the second copy is not set up');
+    bytes = await second('GET', backupFile(day));
+  } else {
+    const { data, error } = await db.storage.from(BACKUP_BUCKET).download(backupFile(day));
+    if (error) throw new Error(`no copy for ${day}: ${error.message}`);
+    bytes = new Uint8Array(await data.arrayBuffer());
+  }
+  const { data, error } = await db.rpc('reader_restore', {
+    p_copy: await unpackCopy(bytes),
+    p_email: body.email ? String(body.email) : null,
+    p_add_books: body.add_books === true,
+    p_apply: body.apply === true,
+  });
+  if (error) throw new Error(error.message);
+  summary.restore = data;
+}
+
 Deno.serve(async (req) => {
   if (!env('ALERTS_SECRET') || req.headers.get('x-alerts-secret') !== env('ALERTS_SECRET')) {
     return new Response('Forbidden', { status: 403 });
@@ -2858,6 +2979,9 @@ Deno.serve(async (req) => {
     if (mode === 'all' || mode === 'cleanup' || (mode === 'covers' && new Date().getUTCMinutes() < 10))
       await cleanupCovers(db, dry, summary);
     if (mode === 'usage' || (mode === 'covers' && new Date().getUTCMinutes() < 10)) await checkUsage(db, dry, summary);
+    if (mode === 'covers' && new Date().getUTCMinutes() < 10) await checkBackup(db, dry, summary);
+    if (mode === 'backup') await backup(db, dry, summary);
+    if (mode === 'restore') await restore(db, body, summary);
     if (mode === 'inspect')
       await inspect(
         db,
