@@ -8,6 +8,10 @@ version line (☰ menu) shows once that change has reached your phone.
 - New: a release calendar (More > Release calendar) with every manga book the app knows is coming out in English, by
   month and day. Books from your library and wishlist are marked, and you can show only those, only first volumes, or
   search every month by title. Books with no exact day yet are listed apart.
+- Everyone's collections are now copied once a day to a private place, and each copy is kept for 30 days:
+  follows, owned and read marks, wishlists and settings. If something is ever lost, it can be put back.
+- Fixed: the lookup turned down J-Novel Club's manga (I Shall Survive Using Potions!, for one) as if they were its
+  novels, so missing volumes of theirs can be found again.
 - About 450 books Yen Press prints that were missing are now listed, upcoming ones included, and about 240 that were
   listed without an ISBN have theirs, from its own pages.
 - 29 Yen Press books saved under another book's or edition's number now have the right one (Triage X 1, for one), and

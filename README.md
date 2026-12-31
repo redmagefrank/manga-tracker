@@ -146,6 +146,10 @@ each series up again (with MangaUpdates), and whatever still looks wrong (no vol
 gaps, fewer volumes than MangaUpdates lists, missing covers) shows under **Needs attention** on
 the library screen.
 
+## Backups
+
+What readers entered is copied once a day to a private bucket and kept for 30 days. How to restore, and how to add a second copy in Cloudflare: [docs/backups.md](docs/backups.md).
+
 ## On the computer (web)
 
 The same app runs in a web browser, so you can use it on the computer too (Needs attention
