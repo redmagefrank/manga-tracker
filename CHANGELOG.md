@@ -5,6 +5,8 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 31, 2026
 
+- Reprints of old novels that share a manga's name (The Count of Monte Cristo) are no longer saved as its volumes,
+  nor is a book whose record gives only a title.
 - My Manga has a "Coming up" row with the next books of the series you collect, and a link to the release calendar.
 - Under each cover on My Manga it now just says "Owned 12 of 14": what's missing is already on the cover.
 - The series page fits three volumes across on a phone instead of two.
