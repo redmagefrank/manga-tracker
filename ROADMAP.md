@@ -15,20 +15,10 @@ changes that ship over the air.
 
 - **Screenshot in bug reports**: already built and shipped; the picker switches on by itself
   once the new install is on a phone.
-- **Barcode scanning** (planned, not built):
-  1. A **Scan** button on My Manga next to Add a series opens the camera (Expo's camera
-     library reads barcodes; Android asks for camera permission once).
-  2. Scan the ISBN barcode on the back (EAN-13 starting 978/979; the small price barcode is
-     ignored). The phone buzzes and shows "Series vol. N ✓ marked owned"; the camera stays
-     open for the next book, with a running list and Undo for each.
-  3. Lookup order: your own library's ISBNs (instant, offline), then volumes known from
-     everyone's libraries, then Open Library / Google Books by ISBN, matched to a series and
-     volume number.
-  4. Special cases: already owned says so and changes nothing; combined books (Air Gear
-     15-17) are marked owned as their one volume; a series not in the library offers "Add to
-     library" (ask first, so a mis-scan doesn't add a series); unknown ISBNs stay on the list
-     to search by hand.
-  5. Preview screenshots first, then ship, then rebuild and install, then try on a few books.
+- **Barcode scanning**: built (src/app/scan.tsx). The camera switches on by itself once the new
+  install is on a phone; `canScan()` in src/lib/scanner.ts keeps the camera library from loading
+  on older installs, so one update over the air serves both. Keep the app's `version` in app.json
+  at 1.0.0: updates only reach installs of the same version.
 
 ## Bug report triage agent (when there are more users)
 Not worth it yet. Revisit once bug reports come in faster than they're easy to handle by hand.

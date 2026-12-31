@@ -231,6 +231,7 @@ Success is `Phone notification sent to 1 phone(s)`, and a **[Test]** notificatio
 | --- | --- |
 | `src/app/` | Screens (Expo Router): library, search, series detail, missing volumes, sign-in |
 | `src/lib/titles.ts` | Title normalization and kana romanization for duplicate detection |
+| `src/lib/scan.ts` | Barcode scanning: reading ISBNs and the "do I own it?" answer |
 | `src/lib/collection.ts` | Owned, Read, Missing and gap logic and the series totals line |
 | `src/lib/data.ts` | Supabase reads and writes |
 | `src/lib/anilist.ts` | AniList search |

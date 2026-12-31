@@ -10,6 +10,7 @@ import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { seriesTotals, todayIso } from '@/lib/collection';
 import { isAdmin } from '@/lib/data';
+import { canScan } from '@/lib/scanner';
 import { useLibrary } from '@/lib/use-library';
 
 function Row({
@@ -108,6 +109,12 @@ export default function More() {
           count={missing}
           tone={theme.missing}
           href="/missing"
+        />
+        <Row
+          icon="📷"
+          title={canScan() ? 'Scan a book' : 'Look up a book'}
+          detail={canScan() ? 'Check if you own it, or mark it owned' : 'Check if you own it by its ISBN'}
+          href="/scan"
         />
         <Row
           icon="🗓️"

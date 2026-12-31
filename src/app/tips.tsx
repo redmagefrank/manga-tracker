@@ -6,6 +6,7 @@ import { View } from 'react-native';
 import { Card, Label, Screen, T } from '@/components/ui';
 import { scale, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { canScan } from '@/lib/scanner';
 
 function Pill({ color, text, dark = false }: { color: string; text: string; dark?: boolean }) {
   return (
@@ -150,6 +151,13 @@ export default function Tips() {
             title="Find a series fast"
             detail="The magnifier on My Manga filters by any title: English, romaji or Japanese."
           />
+          {canScan() ? (
+            <Tip
+              icon="📷"
+              title="Scan a book"
+              detail="The barcode button on My Manga tells you if you already own a book, or marks a whole stack as owned."
+            />
+          ) : null}
           <Tip
             icon="⚙"
             title="Filter & sort"

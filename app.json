@@ -41,6 +41,14 @@
           "icon": "./assets/images/notification-icon.png",
           "color": "#2563EB"
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Manga Tracker uses the camera to scan the barcode on a book.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
       ]
     ],
     "experiments": {

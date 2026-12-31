@@ -3,6 +3,13 @@
 What changed in Manga Tracker, newest first. The label in quotes is what the app's
 version line (☰ menu) shows once that change has reached your phone.
 
+## With the next app install
+
+- New: scan a book's barcode (the barcode button on My Manga, or More > Scan a book). "Do I own it?" tells you whether
+  you have it, also when it's inside an omnibus you own, or when you already have the volumes an omnibus holds. "Mark
+  as owned" marks one book after another, each with an Undo, and asks before adding a series. An ISBN can be typed too.
+  The camera needs the new install; on older ones and on the web, More > Look up a book takes a typed ISBN.
+
 ## December 31, 2026
 
 - Sixteen series that were listed twice (D.Gray-man, Wolf's Rain and Fairy Tail, for three) are now one entry each,
