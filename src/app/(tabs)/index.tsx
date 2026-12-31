@@ -5,6 +5,7 @@ import { ActivityIndicator, FlatList, Platform, Pressable, useWindowDimensions, 
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppMenu } from '@/components/app-menu';
+import { ComingUp } from '@/components/coming-up';
 import { FilterButton } from '@/components/filter-sheet';
 import { AUDIENCES, GENRES, genreOptions, matchesGenres, THEMES } from '@/lib/genres';
 import { SeriesCard, toVolumeInputs } from '@/components/series-card';
@@ -235,6 +236,9 @@ export default function Library() {
                 </T>
               </Pressable>
             ) : null}
+
+            {/* Out of the way while you're looking for something. */}
+            {activeFilters || query ? null : <ComingUp library={library} pad={pad} />}
 
             <FilterButton
               activeCount={activeFilters}

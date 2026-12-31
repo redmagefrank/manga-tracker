@@ -19,6 +19,31 @@ function Glyph({ char, color, size = 20 }: { char: string; color: string; size?:
   );
 }
 
+/** Books on a shelf, the last one leaning. Drawn, so it looks the same on every phone. */
+function ShelfIcon({ color }: { color: string }) {
+  const book = { width: scale(5), borderWidth: scale(1.5), borderColor: color, borderRadius: scale(1.5) };
+  return (
+    <View style={{ width: scale(24), borderBottomWidth: scale(2), borderColor: color }}>
+      <View style={{ height: scale(18), flexDirection: 'row', alignItems: 'flex-end', gap: scale(1.5) }}>
+        <View style={[book, { height: scale(17) }]} />
+        <View style={[book, { height: scale(13) }]} />
+        <View style={[book, { height: scale(16), marginLeft: scale(2), transform: [{ rotate: '-16deg' }] }]} />
+      </View>
+    </View>
+  );
+}
+
+/** A bar chart with solid bars going up. */
+function ChartIcon({ color }: { color: string }) {
+  return (
+    <View style={{ height: scale(20), flexDirection: 'row', alignItems: 'flex-end', gap: scale(3) }}>
+      {[8, 13, 19].map((h) => (
+        <View key={h} style={{ width: scale(5), height: scale(h), borderRadius: scale(1.5), backgroundColor: color }} />
+      ))}
+    </View>
+  );
+}
+
 export default function TabsLayout() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -48,7 +73,7 @@ export default function TabsLayout() {
         options={{
           title: 'My Manga',
           tabBarLabel: 'Library',
-          tabBarIcon: ({ color }) => <Glyph char="▤" color={String(color)} />,
+          tabBarIcon: ({ color }) => <ShelfIcon color={String(color)} />,
         }}
       />
       <Tabs.Screen
@@ -84,7 +109,7 @@ export default function TabsLayout() {
       />
       <Tabs.Screen
         name="stats"
-        options={{ title: 'Stats', tabBarIcon: ({ color }) => <Glyph char="▥" color={String(color)} /> }}
+        options={{ title: 'Stats', tabBarIcon: ({ color }) => <ChartIcon color={String(color)} /> }}
       />
       <Tabs.Screen
         name="more"

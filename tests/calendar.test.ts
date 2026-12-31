@@ -5,6 +5,7 @@ import {
   bookLabel,
   calendarBooks,
   calendarPages,
+  comingUp,
   dayGroups,
   firstPage,
   matchesFilter,
@@ -103,4 +104,21 @@ test('filters, search and labels', () => {
   assert.equal(bookLabel(b), 'Vol. 1');
   assert.equal(bookLabel({ number: 2, edition: 'omnibus', coversFrom: 4, coversTo: 6 }), 'Omnibus 2 (vols. 4–6)');
   assert.equal(bookLabel({ number: 4, edition: 'special', coversFrom: 4, coversTo: 4 }), 'Special edition 4');
+});
+
+test('coming up: the next books you don\'t own, soonest first', () => {
+  const list = comingUp(
+    [
+      book('2027-01-05', { id: 'out' }),
+      book('2027-01-01', { id: 'year only', approximate: true }),
+      book('2027-02-01', { id: 'february', approximate: true }),
+      book('2027-02-16', { id: 'feb 16' }),
+      book('2027-01-12', { id: 'owned', owned: true }),
+      book('2027-01-10', { id: 'today' }),
+      book('2027-03-02', { id: 'past the limit' }),
+    ],
+    '2027-01-10',
+    3,
+  );
+  assert.deepEqual(list.map((b) => b.id), ['today', 'feb 16', 'february']);
 });

@@ -64,6 +64,18 @@ export function calendarBooks<B extends CalendarBook>(books: B[], today: string)
     );
 }
 
+/**
+ * The next books to come out that you don't own, soonest first, for the row on My Manga. One
+ * dated only to a month comes after that month's dated ones; one dated only to a year is left out.
+ */
+export function comingUp<B extends CalendarBook>(books: B[], today: string, limit = 10): B[] {
+  const due = (b: B) => latestDate(b.date, b.approximate);
+  return calendarBooks(books, today)
+    .filter((b) => !b.owned && !yearOnly(b.date, b.approximate) && due(b) >= today)
+    .sort((a, b) => due(a).localeCompare(due(b)))
+    .slice(0, limit);
+}
+
 export function matchesFilter(b: CalendarBook, filter: CalendarFilter): boolean {
   if (filter === 'all') return true;
   return filter === 'first' ? b.number === 1 : b.follow === filter;

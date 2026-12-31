@@ -1,4 +1,7 @@
-// The wishlist as plain text, for sending to friends through the phone's share menu.
+// The wishlist as plain text, for sending to friends through the phone's share menu,
+// and lists of volume numbers in words.
+
+import { editionLabel, isCollected, type VolumeInput } from './collection.ts';
 
 export type WishLine = { title: string; note?: string | null; releasedCount: number };
 export type MissingLine = { title: string; numbers: number[]; word: 'Vol.' | 'Omnibus' };
@@ -14,6 +17,40 @@ export function numberRanges(numbers: number[]): string {
     i = j + 1;
   }
   return parts.join(', ');
+}
+
+/**
+ * Missing volumes in the publisher's English numbering, runs as ranges: "vol. 1, 5–27". For a
+ * series published as 2-in-1s that is the 2-in-1s' own numbers; other collected-only lines say
+ * their name and what they hold ("deluxe 2–3 (vols. 4–9)"). Expects them in order.
+ */
+export function missingLabel(vols: Pick<VolumeInput, 'number' | 'edition' | 'coversFrom' | 'coversTo'>[]): string {
+  const edition = vols[0]?.edition;
+  const named = isCollected(edition) && edition !== 'omnibus';
+  // Books in a row, each with the volumes it holds when those are shown.
+  const runs: { numbers: number[]; from: number | null; to: number | null }[] = [];
+  for (const v of vols) {
+    const several = v.coversFrom != null && v.coversTo != null && v.coversTo > v.coversFrom;
+    // One book among the singles holding several of them (Air Gear 15–17) is named by its volumes.
+    const combined = !isCollected(v.edition) && several;
+    const from = named || combined ? (v.coversFrom ?? null) : null;
+    const to = from === null ? null : (v.coversTo ?? from);
+    const last = runs.at(-1);
+    const follows =
+      last &&
+      v.number === last.numbers.at(-1)! + 1 &&
+      (from === null ? last.from === null : named && last.to !== null && from === last.to + 1);
+    if (follows) {
+      last.numbers.push(v.number);
+      last.to = to;
+    } else runs.push({ numbers: [v.number], from, to });
+  }
+  const parts = runs.map(({ numbers, from, to }) => {
+    if (from === null) return numberRanges(numbers);
+    const holds = from === to ? `${from}` : `${from}–${to}`;
+    return named ? `${numberRanges(numbers)} (${from === to ? 'vol.' : 'vols.'} ${holds})` : holds;
+  });
+  return `${named ? (editionLabel(edition) ?? 'edition').toLowerCase() : 'vol.'} ${parts.join(', ')}`;
 }
 
 export function wishlistText(wish: WishLine[], missing: MissingLine[]): string {
