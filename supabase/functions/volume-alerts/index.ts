@@ -2833,12 +2833,43 @@ function backupR2() {
   };
 }
 
+type Second = NonNullable<ReturnType<typeof backupR2>>;
+
+/** Sends a copy to Cloudflare, reads it back, and drops ones past 30 days there. */
+async function saveSecond(second: Second, day: string, bytes: Uint8Array) {
+  await second('PUT', backupFile(day), bytes);
+  await unpackCopy(await second('GET', backupFile(day)));
+  // A few days' worth, in case a day was missed; one already gone is fine.
+  for (let i = 1; i <= 5; i++)
+    await second('DELETE', backupFile(backupDay(Date.parse(day) - (BACKUP_KEEP_DAYS + i) * 86_400_000)));
+}
+
+/** Today's copy is saved, but not in Cloudflare yet (just set up, or it failed): sends that same file. */
+async function catchUpSecond(db: Client, day: string): Promise<string> {
+  let result = 'saved';
+  try {
+    const second = backupR2();
+    if (!second) return 'not set up';
+    const { data, error } = await db.storage.from(BACKUP_BUCKET).download(backupFile(day));
+    if (error) throw new Error(error.message);
+    await saveSecond(second, day, new Uint8Array(await data.arrayBuffer()));
+  } catch (e) {
+    result = e instanceof Error ? e.message : String(e);
+  }
+  await db.from('backup_log').update({ second_copy: result }).eq('day', day);
+  return result;
+}
+
 /** Saves today's copy unless it is there, reads it back to check it, and drops ones past 30 days. */
 async function backup(db: Client, dry: boolean, summary: Summary) {
   const now = Date.now();
   const day = backupDay(now);
-  const { data: done } = await db.from('backup_log').select('day').eq('day', day).is('error', null).maybeSingle();
-  if (done) return void (summary.backup = 'already saved today');
+  const { data: done } = await db.from('backup_log').select('second_copy').eq('day', day).is('error', null).maybeSingle();
+  if (done) {
+    summary.backup = 'already saved today';
+    if (!dry && done.second_copy !== 'saved') summary.secondCopy = await catchUpSecond(db, day);
+    return;
+  }
   const row = { day, marks: 0, follows: 0, bytes: 0, second_copy: null as string | null, error: null as string | null };
   try {
     const { data, error } = await db.rpc('reader_backup');
@@ -2857,11 +2888,7 @@ async function backup(db: Client, dry: boolean, summary: Summary) {
       throw new Error('the saved copy differs from the database');
     try {
       const second = backupR2();
-      if (second) {
-        await second('PUT', backupFile(day), bytes);
-        // A few days' worth, in case a day was missed; one already gone is fine.
-        for (let i = 1; i <= 5; i++) await second('DELETE', backupFile(backupDay(now - (BACKUP_KEEP_DAYS + i) * 86_400_000)));
-      }
+      if (second) await saveSecond(second, day, bytes);
       row.second_copy = second ? 'saved' : 'not set up';
     } catch (e) {
       row.second_copy = e instanceof Error ? e.message : String(e);
