@@ -70,9 +70,23 @@ select s.title_display, v.number, v.edition, v.isbn, b.doubt from isbndb_books b
   join volumes v on v.isbn = b.isbn join series s on s.id = v.series_id where b.doubt is not null order by 1, 2;
 ```
 
-ISBNdb's terms allow storing its data while the subscription is active, as far as the app needs it.
-Within 30 days of the subscription ending, everything but the bare ISBNs must be deleted, backups too, and a cover
-they say was withdrawn must go within 14 days. Nothing here deletes it by itself: run the step below.
+ISBNdb's terms (its answers of December 29 and 31, 2026): while the subscription is active, its covers, dates and
+descriptions may be stored and shown in the app, but not handed out in bulk. Covers are downloaded in the run that asks for
+them, as the address of the original stops working after two hours; no address is saved. Within 30 days of the subscription ending,
+all of it but the bare ISBNs must be deleted. Nothing here does that by itself: run `isbndb_remove_all` below.
+The daily copy of readers' collections (backups.md) holds none of it.
+
+## If ISBNdb asks us to remove one book
+
+It passes on rights holders' requests, and the book's data must go within 14 days. In the Supabase SQL editor:
+
+```sql
+select admin.isbndb_remove_book('9781234567890');
+```
+
+This removes ISBNdb's cover, date and description of that book, and notes the ISBN in `admin.isbndb_removed_books` so
+they are never asked for or saved again. The cover file goes within about ten minutes; a phone may show its own copy for up to
+a day. The book stays in the catalogue, with what other sources gave, their cover included.
 
 ## Relying on it less
 

@@ -71,6 +71,27 @@ begin
     or public.isbndb_details_next(100)::text like '%9781975346485%' then
     raise exception 'asked about the wrong books: %', public.isbndb_details_next(100);
   end if;
+  -- One book, at a rights holder's request: gone, and it doesn't come back.
+  insert into public.isbndb_books (isbn, release_date, description, cover_path) values (n[8], '2020-03-03', 'Theirs', 'z.jpg');
+  r := admin.isbndb_remove_book('978-' || substr(n[8], 4));
+  if r <> jsonb_build_object('isbn', n[8], 'cover_removed', true, 'date_removed', true, 'description_removed', true, 'in_catalogue', true)
+    or not exists (select 1 from public.isbndb_cover_trash where path = 'z.jpg') then
+    raise exception 'removing one book did %', r;
+  end if;
+  insert into public.isbndb_books (isbn, description) values (n[8], 'Again') on conflict (isbn) do update set description = excluded.description;
+  if exists (select 1 from public.isbndb_books where isbn = n[8]) or public.isbndb_details_next(100)::text like '%' || n[8] || '%' then
+    raise exception 'a removed book came back';
+  end if;
+  if (select isbn from public.volumes where series_id = s and number = 8) is distinct from n[8]
+    or not exists (select 1 from public.isbndb_books where isbn = '9781787740044') then
+    raise exception 'removing one book touched something else';
+  end if;
+  begin
+    perform admin.isbndb_remove_book('1787740');
+    raise exception 'a bad ISBN was accepted';
+  exception when raise_exception then
+    if sqlerrm not like 'Give the 13-digit%' then raise; end if;
+  end;
   r := admin.isbndb_remove_all();
   if r <> '{"isbns_from_isbndb":6,"cleared":2,"volumes_removed":1,"left_from_other_sources":3,"test_results_removed":1,"details_removed":2}'::jsonb || jsonb_build_object('log_entries_removed', r -> 'log_entries_removed') then
     raise exception 'the removal did %', r;
@@ -125,6 +146,10 @@ exception when insufficient_privilege then null; end $$;
 do $$ begin
   perform public.isbndb_save('00000000-0000-0000-0000-0000000002a1', 1, 'standard', '9781787740013');
   raise exception 'a user can save as ISBNdb';
+exception when insufficient_privilege then null; end $$;
+do $$ begin
+  perform admin.isbndb_remove_book('9781787740044');
+  raise exception 'a user can remove a book';
 exception when insufficient_privilege then null; end $$;
 do $$ begin
   perform admin.isbndb_remove_all();
