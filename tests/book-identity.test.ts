@@ -86,6 +86,17 @@ test("a record that leaves out the manga's artist, or names the novel's illustra
   assert.equal(check({ ...s, creators: { ...creators, novel: false } }, 2, title, ['Yuu Miyazaki'], 'Yen Press'), 'confirmed');
 });
 
+test('a reprint of the old novel is refused, and a bare title is held', () => {
+  const s = { names: ['The Count of Monte Cristo'], creators: by('Shirakaba', 'Moriyama'), publishers: ['Seven Seas'] };
+  assert.equal(check(s, 1, 'The Count of Monte Cristo, Vol. 1 (Classic Reprint)', [], '', '9781397729323'), 'refused: another book');
+  assert.equal(check(s, 1, 'The Count of Monte Cristo, Vol. 1', ['Alexandre Dumas'], 'Forgotten Books'), 'refused: another book');
+  const bare = 'unconfirmed: only the title is known';
+  assert.equal(check(s, 1, 'The Count of Monte Cristo, Vol. 1', []), bare);
+  // Neither a manga publisher's ISBN nor a title that says it's the manga is bare.
+  assert.equal(check(s, 1, 'The Count of Monte Cristo, Vol. 1', [], '', '9781626920002'), 'confirmed');
+  assert.equal(check(s, 1, 'The Count of Monte Cristo (Manga) Vol. 1', []), 'unconfirmed: no author or publisher given');
+});
+
 test('J-Novel Club prints novels and manga under one name', () => {
   const s = { names: ['I Shall Survive Using Potions!'], creators: by('FUNA', 'Sukima', { novel: true }), publishers: ['Kodansha'] };
   const at = (title: string, authors: string[]) => check(s, 1, title, authors, 'J-Novel Club', '9781718372306');

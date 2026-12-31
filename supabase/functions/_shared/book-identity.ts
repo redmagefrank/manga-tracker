@@ -57,6 +57,7 @@ export type Reason =
   | 'another author'
   | 'another publisher'
   | 'no author or publisher given'
+  | 'only the title is known'
   | 'may be the novel';
 /** Unconfirmed because something about the book speaks against it, not just for lack of proof. */
 export const SPEAKS_AGAINST: ReadonlySet<Reason> = new Set<Reason>([
@@ -64,6 +65,7 @@ export const SPEAKS_AGAINST: ReadonlySet<Reason> = new Set<Reason>([
   'another volume number',
   'another author',
   'another publisher',
+  'only the title is known',
   'may be the novel',
 ]);
 export type Identity = { verdict: 'confirmed' | 'unconfirmed' | 'refused'; why?: Reason };
@@ -76,6 +78,9 @@ const BOTH_KINDS = /^j-novel (?:club|heart)\b/i;
 /** Imprints that print only comics, by name or by their ISBNs: Ize Press' webtoons are as long as novels. */
 const COMICS_ONLY = /^ize press\b/i;
 const COMICS_ONLY_ISBN = /^9798400/;
+/** Print-on-demand copies of old books: Forgotten Books adds the words to every title. */
+const REPRINT = /\(classic reprint\)/i;
+const REPRINTER = /^forgotten books\b/i;
 /** Several books a shop wrapped up and sells as one: "BLAME! 6-Book Set", published by "Generic". */
 const BUNDLE = /\b\d+[- ]books? (?:set|bundle|collection)\b|\b(?:set|bundle|collection) of \d+ books\b/i;
 const COMIC = /\bmanga\b|\bmanhwa\b|\bmanhua\b|\bcomics?\b|\bgraphic novels?\b/i;
@@ -281,6 +286,7 @@ export function bookIdentity(
   }
   if (notMangaBook({ subject: [...(book.subjects ?? [])] }) && !artist && !comic) return refused('a novel');
 
+  if (REPRINT.test(title) || imprints.some((p) => REPRINTER.test(p))) return refused('another book');
   if (BUNDLE.test(title) || imprints.some((p) => /^generic$/i.test(p))) return refused('another book');
 
   // Seven Seas' and Yen's novels are often catalogued without their imprint or the words "light
@@ -330,6 +336,8 @@ export function bookIdentity(
     // Neither its author nor its publisher is the series': Bastard!! (VIZ) for the webtoon Bastard.
     if (stranger) return outside || (manga && !listed && publishers.length) ? refused('another book') : unsure('another author');
     if (listed) return maybeNovel ? unsure('may be the novel') : confirmed;
+    // Dumas' novel has the name of the manga made from it: nothing here says which one this is.
+    if (!authors.length && !book.publisher?.trim() && !block && !comic) return unsure('only the title is known');
     // Nothing is known about who made the series: no reason to refuse a book either.
     if (!creators?.all.length && !publishers.length) return unsure('no author or publisher given');
     return outside ? refused('another book') : unsure('no author or publisher given');
@@ -358,6 +366,7 @@ export function bookIdentity(
 const NEIGHBOURS_SETTLE: ReadonlySet<Reason> = new Set<Reason>([
   'another author',
   'no author or publisher given',
+  'only the title is known',
   'no record of the book',
   'no volume number given',
 ]);
