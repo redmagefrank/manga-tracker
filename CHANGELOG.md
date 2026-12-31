@@ -5,6 +5,10 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## December 31, 2026
 
+- Sixteen series that were listed twice (D.Gray-man, Wolf's Rain and Fairy Tail, for three) are now one entry each,
+  with everyone's owned and read marks. Six empty copies of series listed elsewhere were taken out.
+- Eight series that showed another series' books now show their own, or none if they have none (Ninja Slayer 1 and The
+  Alchemist Who Survived 1, for two). Ai Ore! now lists all 8 volumes.
 - New: a release calendar (More > Release calendar) with every manga book the app knows is coming out in English, by
   month and day. Books from your library and wishlist are marked, and you can show only those, only first volumes, or
   search every month by title. Books with no exact day yet are listed apart.
