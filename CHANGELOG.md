@@ -7,6 +7,12 @@ version line (☰ menu) shows once that change has reached your phone.
 
 - Faeries' Landing 3, 9 and 10 had the number of a later ebook or reissue and now have the paperback's. Twelve more of its
   volumes have an ISBN, a date and a cover.
+- About 520 older and smaller-press books are now listed, in about 250 series that showed no English volumes: Tenjo
+  Tenge, Boys Be, Sanctuary and Tiger & Bunny, for some. Inside Mari 3 has its paperback's ISBN.
+- 408 series without a printed English book of their own were taken out: most were only ever released as ebooks or in an
+  app, and 62 are side stories inside another book. Nobody had them in a library or wishlist.
+- Chapters in the Shonen Jump app, and ebooks from Juné, NETCOMICS and a few others, no longer pass for printed books when
+  new series are added.
 
 ## December 31, 2026
 

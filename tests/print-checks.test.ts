@@ -29,7 +29,7 @@ test('print check: ebook stores and chapter apps with no notes are not printed e
 test('print check: print publishers count, with or without notes', () => {
   for (const [name, notes] of [
     ['Viz', 'Spring 2026'],
-    ['Juné', ''],
+    ['Juné', '1 Volume - Dropped'],
     ['June', 'Complete/Print'],
     ['Seven Seas', 'March 2027'],
     ['Drawn & Quarterly', ''],
@@ -175,4 +175,21 @@ test('print check: a licence that never became a book', () => {
   assert.equal(printedInEnglish([english('ComicsOne', 'Defunct, Never released')]), false); // Lupin III Y
   assert.equal(printedInEnglish([english('TokyoPop', 'Canceled / 4 Vols')]), true); // Demon Sacred
   assert.equal(printedInEnglish([english('Del Rey', 'Defunct / 9 Vols - Complete')]), true);
+});
+
+test('print check: app chapters and ebooks of publishers that also print', () => {
+  // As MangaUpdates lists them: VIZ beside MANGA Plus is the Shonen Jump app, until its entry counts books.
+  assert.equal(printedInEnglish([english('MANGA Plus'), english('Viz')]), false); // Raise Me, Hero!
+  assert.equal(printedInEnglish([english('MANGA Plus'), english('Viz', '3 Volumes - Ongoing')]), true);
+  assert.equal(printedInEnglish([english('Viz')]), true);
+  // NETCOMICS beside the ebook shops, or alone as in its years of print (The Starry Night).
+  assert.equal(printedInEnglish([english('Lezhin US'), english('NetComics', 'Defunct')]), false);
+  assert.equal(printedInEnglish([english('Renta!'), english('Net Comics', '4 Volumes - Ongoing')]), true);
+  assert.equal(printedInEnglish([english('Manta'), english('NETCOMICS', 'Print')]), true);
+  assert.equal(printedInEnglish([english('Net Comics')]), true);
+  assert.equal(printedInEnglish([english('Juné')]), false);
+  assert.equal(printedInEnglish([english('Juné', '1 Volume - Complete/Print')]), true);
+  assert.equal(printedInEnglish([english('Animate International')]), false);
+  assert.equal(printedInEnglish([english('Animate International', '1 Volume - Complete')]), true);
+  assert.equal(printedInEnglish([english('Orange Inc.', '10 Volumes - Ongoing')]), false);
 });
