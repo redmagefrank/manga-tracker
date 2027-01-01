@@ -21,6 +21,9 @@ Yen Press gives its ebooks ISBNs like its paperbacks'. Its own pages settle thos
 `isbn-check` job); one they don't list as a paper book is held. Its light
 novels are refused.
 
+TOKYOPOP gave its older books a second set of numbers around 2010, for ebooks and reissues. Cover sites show the paperback's
+cover for them too, so `is_ebook_isbn` keeps those numbers off volumes.
+
 An ISBN refused in `isbn_checks` is never saved.
 
 A novel publisher or label, or a publisher the series isn't known to have, is a warning. The book still

@@ -3,6 +3,11 @@
 What changed in Manga Tracker, newest first. The label in quotes is what the app's
 version line (☰ menu) shows once that change has reached your phone.
 
+## January 1, 2027
+
+- Faeries' Landing 3, 9 and 10 had the number of a later ebook or reissue and now have the paperback's. Twelve more of its
+  volumes have an ISBN, a date and a cover.
+
 ## December 31, 2026
 
 - My Manga, the wishlist, Missing volumes, Stats and your series pages now open without signal, from a copy kept on

@@ -23,6 +23,12 @@ begin
   -- Another print ISBN still can.
   update public.volumes set isbn = '9781975346508' where id = v;
   if (select isbn from public.volumes where id = v) <> '9781975346508' then raise exception 'a print ISBN was refused'; end if;
+  -- TOKYOPOP's second set of numbers (Faeries' Landing 3 and 9, Dark Metro), but not its paperbacks among and around them.
+  if not (public.is_ebook_isbn('9781427821072') and public.is_ebook_isbn('9781427821195') and public.is_ebook_isbn('9781427828514'))
+    or public.is_ebook_isbn('9781427820051') or public.is_ebook_isbn('9781427820112') or public.is_ebook_isbn('9781427825513')
+    or public.is_ebook_isbn('9781427818904') or public.is_ebook_isbn('9781427830166') or public.is_ebook_isbn(null) then
+    raise exception 'TOKYOPOP''s second numbers are told apart wrongly';
+  end if;
   insert into public.volume_printings (volume_id, isbn) values (v, '9781975346492');
   if exists (select 1 from public.volume_printings where volume_id = v) then raise exception 'an ebook was saved as a printing'; end if;
   -- A volume that came out only as an ebook isn't added back empty, or with that ISBN; one entered
