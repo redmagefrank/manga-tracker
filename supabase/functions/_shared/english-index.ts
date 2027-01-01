@@ -5,7 +5,7 @@
 // helpers, tested on their own; the job itself is in volume-alerts.
 
 import { buildTitleEntries, type TitleEntry } from './titles.ts';
-import { matchKey, printedPublisher } from './volume-parse.ts';
+import { COUNTS_BOOKS, DIGITAL_PUBLISHERS, matchKey, printedPublisher } from './volume-parse.ts';
 
 /**
  * MangaUpdates types that count, with the countries their AniList entry may be from. Korean
@@ -65,11 +65,21 @@ function neverABook(notes: string): boolean {
 
 /**
  * Whether a series has a printed English edition, from its MangaUpdates publishers: an
- * English publisher entry that is a printed edition (see printedPublisher).
+ * English publisher entry that is a printed edition (see printedPublisher). VIZ with no notes
+ * beside MANGA Plus is a series in the Shonen Jump app: its
+ * books come later, if ever, and then VIZ's entry counts them. NETCOMICS printed its books until
+ * about 2010 and has sold ebooks since, in the same shops as everyone: beside one of those, its
+ * entry has to count volumes or say print too.
  */
 export function printedInEnglish(publishers: MuPublisher[] | undefined): boolean {
-  return (publishers ?? []).some((p) => {
-    return /english/i.test(p.type ?? '') && printedPublisher(p) && !neverABook(p.notes ?? '');
+  const english = (publishers ?? []).filter((p) => /english/i.test(p.type ?? ''));
+  const inTheApp = english.some((p) => /\bmanga ?plus\b/i.test(p.publisher_name ?? ''));
+  const inEbookShops = english.some((p) => DIGITAL_PUBLISHERS.test(p.publisher_name ?? ''));
+  return english.some((p) => {
+    const name = p.publisher_name ?? '';
+    if (inTheApp && /^viz\b/i.test(name) && !p.notes?.trim()) return false;
+    if (inEbookShops && /^net ?comics\b/i.test(name) && !COUNTS_BOOKS.test(p.notes ?? '') && !/print|physical/i.test(p.notes ?? '')) return false;
+    return printedPublisher(p) && !neverABook(p.notes ?? '');
   });
 }
 
