@@ -257,7 +257,7 @@ export function oddPublisherIsbn(
  * Library-binding reprints (Turtleback, Paw Prints and the like): the same book rebound for
  * libraries under the rebinder's own ISBN, which cover sites rarely have a picture for.
  */
-const REBIND_PREFIXES = ['9780606', '9780613', '97814176', '97814177', '97814178', '97814287', '97814352'];
+const REBIND_PREFIXES = ['9780606', '9780613', '97814176', '97814177', '97814178', '97814287', '97814352', '97814517'];
 export function isRebindIsbn(isbn: string | null | undefined): boolean {
   return Boolean(isbn) && REBIND_PREFIXES.some((p) => isbn!.startsWith(p));
 }

@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 
 import { healthProblems, stillProblems } from '../supabase/functions/_shared/health.ts';
-import { printIsbnsOnly, printVerdict } from '../supabase/functions/_shared/volume-lookup.ts';
+import { ownBooksOnly, printIsbnsOnly, printVerdict } from '../supabase/functions/_shared/volume-lookup.ts';
+import type { IsbnGate } from '../supabase/functions/_shared/isbn-gate.ts';
 import type { ParsedVolume } from '../supabase/functions/_shared/volume-parse.ts';
 
 const realFetch = globalThis.fetch;
@@ -123,4 +124,33 @@ test('needs attention: volumes that came out only as ebooks are not missing', ()
   assert.deepEqual(healthProblems({ ...series, digitalOnly: ['standard:4', 'standard:5'] }), []);
   assert.deepEqual(healthProblems({ ...series, digitalOnly: ['standard:4'] }), short);
   assert.deepEqual(stillProblems(short, { ...series, digitalOnly: ['standard:4', 'standard:5'] }), []);
+});
+
+test('Rave Master 35: a Tokyopop book announced but never printed is not saved', async () => {
+  const book = (number: number, isbn: string): ParsedVolume => ({
+    number, isbn, releaseDate: '2009-01-01', approximateDate: true, coverUrl: null, inferred: false,
+  });
+  covers({ amazon: ['142781676X'] });
+  assert.equal(await printVerdict('9781427801616', '2009-01-01'), 'unsure');
+  assert.equal(await printVerdict('9781427816764', '2011-01-01'), 'print'); // has a picture
+  const found = [book(3, '9781427816764'), book(4, '9781427801616')];
+  assert.deepEqual((await printIsbnsOnly(found)).map((v) => v.number), [3]); // no volume 4 either
+  // One that is listed already, or has real volumes after it, only goes without the ISBN.
+  assert.deepEqual((await printIsbnsOnly(found, new Map([[4, null]]))).map((v) => v.isbn), ['9781427816764', null]);
+});
+
+test("InuYasha VIZBIG 1: a library's rebound copy doesn't replace the normal book", async () => {
+  const [normal, rebound] = ['9781421532806', '9781451714333'];
+  const gate = (saved: 'confirmed' | 'refused'): IsbnGate => ({
+    check: async (books) => new Map(books.map((b) => [b.isbn, b.isbn === normal ? saved : 'confirmed'])),
+    unchecked: new Set(),
+    settled: new Set(),
+  });
+  const found: ParsedVolume[] = [
+    { number: 1, isbn: rebound, releaseDate: '2009-01-01', approximateDate: true, coverUrl: null, inferred: false },
+  ];
+  const kept = async (saved: 'confirmed' | 'refused') =>
+    (await ownBooksOnly(found, new Map([[1, { isbn: normal }]]), 'named:VIZBIG Edition', gate(saved)))[0].isbn;
+  assert.equal(await kept('confirmed'), null); // nothing to put in its place
+  assert.equal(await kept('refused'), rebound);
 });

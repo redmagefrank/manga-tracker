@@ -10,6 +10,8 @@ version line (☰ menu) shows once that change has reached your phone.
   for two).
 - Inside Mari 8 and 9, Today's Menu for the Emiya Family 2 and 4, and Fate/Grand Order: Chaldea Scrapbook had the
   ebook's ISBN and now have the paperback's.
+- Books TOKYOPOP announced but never printed (Rave Master 35, Future Diary 11) are no longer added, and a library's
+  rebound copy no longer replaces the normal book (InuYasha VIZBIG 1).
 - Eleven series ComicsOne sold only as ebooks (Hamster Club and Standard Blue, for two) were taken out.
 
 ## January 1, 2027

@@ -40,6 +40,7 @@ import {
   lineGaps,
   lineSearchName,
   type ShelfRow,
+  isRebindIsbn,
   parseVolumes,
   publisherGroup,
   searchNames,
@@ -232,7 +233,16 @@ async function hasAmazonCover(isbn: string): Promise<boolean | null> {
   }
 }
 
-/** 'unsure': a cover site didn't answer, so the ISBN can't be told either way for now. */
+/**
+ * Tokyopop's last ISBN block. It gave numbers, and catalogues made records, for volumes it never
+ * printed (Rave Master 35, Future Diary 11: it closed in 2011). None of those has a picture, and of
+ * its 984 saved on Jan 2, 2027 only 30 had none. Wikipedia lists the few real ones among them.
+ */
+const TOKYOPOP_LAST = '97814278';
+const maybeNeverPrinted = (isbn: string) =>
+  isbn.startsWith(TOKYOPOP_LAST) && seenListings.get(isbn)?.source !== 'wikipedia';
+
+/** 'unsure': it can't be told for now: a cover site didn't answer, or the book may never have come out. */
 export type PrintVerdict = 'print' | 'ebook' | 'unsure';
 
 /**
@@ -252,7 +262,8 @@ export async function printVerdict(isbn: string, releaseDate: string | null): Pr
   if (isDigitalIsbn(isbn)) return 'ebook';
   const settled = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
   if (releaseDate && releaseDate > settled) return 'print';
-  if (releaseDate && releaseDate < EBOOK_ERA && !EBOOK_ERA_ISBN.test(isbn)) return 'print';
+  if (releaseDate && releaseDate < EBOOK_ERA && !EBOOK_ERA_ISBN.test(isbn))
+    return maybeNeverPrinted(isbn) && !(await hasAmazonCover(isbn)) ? 'unsure' : 'print';
   const prh = await hasPrintCover(isbn);
   if (prh) return 'print';
   // Amazon has no ISBN-10 for 979-8 books: Penguin Random House's answer decides.
@@ -273,6 +284,7 @@ const MAX_SAVE_CHECKS = 120;
  * The last check before saving, for every source (Wikipedia's lists too, which often give
  * Kodansha's ebook ISBNs): a book whose ISBN isn't clearly print is saved without it, and
  * without the cover that came with it. `saved`: the ISBN each number has now, not checked again.
+ * One that may never have been printed isn't listed at all when it would be the series' last.
  */
 export async function printIsbnsOnly<T extends ParsedVolume>(
   found: T[],
@@ -287,7 +299,12 @@ export async function printIsbnsOnly<T extends ParsedVolume>(
   };
   await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
   const held = new Set(fresh.filter((v) => !ok.has(v.isbn!)));
-  return held.size ? found.map((v) => (held.has(v) ? { ...v, isbn: null, coverUrl: null } : v)) : found;
+  if (!held.size) return found;
+  const last = Math.max(0, ...saved.keys(), ...found.filter((v) => !held.has(v)).map((v) => v.number));
+  return found.flatMap((v) => {
+    if (!held.has(v)) return [v];
+    return v.number > last && maybeNeverPrinted(v.isbn!) ? [] : [{ ...v, isbn: null, coverUrl: null }];
+  });
 }
 
 /** At most this many books get the ebook check per lookup. */
@@ -785,7 +802,7 @@ type ExistingRow = {
  * The found books without the ones that are another series' or another book (see isbn-gate.ts). A
  * book not confirmed doesn't take the place of a saved one, unless that one is known to be wrong.
  */
-async function ownBooksOnly<T extends ParsedVolume>(
+export async function ownBooksOnly<T extends ParsedVolume>(
   found: T[],
   existing: ReadonlyMap<number, { isbn: string | null }>,
   edition: string,
@@ -801,6 +818,8 @@ async function ownBooksOnly<T extends ParsedVolume>(
     if (!v.isbn) return true;
     const saved = existing.get(v.number)?.isbn;
     if (saved === v.isbn) return true; // already there: what is wrong among the saved ones is put right on its own
+    // A library binding is the same book and passes the check too, but it isn't the one shops sell.
+    if (saved && isRebindIsbn(v.isbn) && !isRebindIsbn(saved) && verdicts.get(saved) !== 'refused') return false;
     return mayReplace(
       verdicts.get(v.isbn),
       saved ? { verdict: verdicts.get(saved), settled: gate.settled.has(saved) } : null,
