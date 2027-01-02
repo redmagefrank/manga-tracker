@@ -2324,10 +2324,10 @@ async function isbnCheckRun(db: Client) {
     .select('series_id, isbn, why')
     .eq('verdict', 'unconfirmed')
     .in('series_id', doubtful.map((s) => s.id))
-    .in('why', ['another volume number', 'another title']);
+    .in('why', ['another volume number', 'another title', 'an ebook']);
   if (whyErr) throw new Error(`doubts not read: ${whyErr.message}`);
   const doubts = new Map(
-    ((whys ?? []) as { series_id: string; isbn: string; why: 'another volume number' | 'another title' }[]).map((w) => [
+    ((whys ?? []) as { series_id: string; isbn: string; why: 'another volume number' | 'another title' | 'an ebook' }[]).map((w) => [
       `${w.series_id} ${w.isbn}`,
       w.why,
     ]),

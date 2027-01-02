@@ -5,7 +5,8 @@ import { test } from 'node:test';
 
 import { bookIdentity, seriesIdentity, settleByNeighbours } from '../supabase/functions/_shared/book-identity.ts';
 import { aniListCreators, type Creators } from '../supabase/functions/_shared/creators.ts';
-import { isbnGate, novelOrManga } from '../supabase/functions/_shared/isbn-gate.ts';
+import { isbnGate, isbnRecords, novelOrManga } from '../supabase/functions/_shared/isbn-gate.ts';
+import { identityDoubt } from '../supabase/functions/_shared/isbndb.ts';
 
 const by = (story: string, art = story, extra: Partial<Creators> = {}): Creators => ({
   ...aniListCreators({
@@ -323,4 +324,28 @@ test("a second opinion that leaves the number out doesn't answer a record that g
   assert.equal(bookIdentity(book('Yu-Gi-Oh! Duelist'), nine, s, first.why).verdict, 'unconfirmed');
   assert.equal(bookIdentity(book('Yu-Gi-Oh!, Vol. 9'), nine, s, first.why).verdict, 'confirmed');
   assert.equal(bookIdentity(book('Yu-Gi-Oh!'), nine, s, 'another author').verdict, 'confirmed');
+});
+
+test("a record of the ebook doesn't pass for the printed book", async () => {
+  const mari = seriesIdentity(['Inside Mari'], [], by('Shuzo Oshimi'), ['Denpa']);
+  const book = { title: 'Inside Mari 8', authors: ['Shuzo Oshimi'], publisher: 'DENPA', isbn: '9781634429153' };
+  const volume = { edition: 'standard', number: 8 };
+  assert.deepEqual(bookIdentity(book, volume, mari), { verdict: 'confirmed' });
+  assert.deepEqual(bookIdentity({ ...book, ebook: true }, volume, mari), { verdict: 'unconfirmed', why: 'an ebook' });
+  // A second source that doesn't say so doesn't answer it.
+  assert.deepEqual(bookIdentity(book, volume, mari, 'an ebook'), { verdict: 'unconfirmed', why: 'an ebook' });
+  assert.equal(identityDoubt({ ...book, ebook: true }, volume, mari), 'ebook');
+
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => {
+    const row = (format: string) => ({ title: 'Inside Mari 8', details: { title: 'Inside Mari 8', physical_format: format } });
+    return new Response(JSON.stringify(String(url).includes('openlibrary') ? { 'ISBN:1': row('eBook'), 'ISBN:2': row('Paperback') } : {}));
+  }) as typeof fetch;
+  try {
+    const records = await isbnRecords(['1', '2']);
+    assert.equal(records.get('1')?.ebook, true);
+    assert.equal(records.get('2')?.ebook, undefined);
+  } finally {
+    globalThis.fetch = real;
+  }
 });

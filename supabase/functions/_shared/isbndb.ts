@@ -373,6 +373,7 @@ export function identityDoubt(b: BookFacts, volume: { edition: string; number: n
   if (why === "another series' book") return why;
   if (why === 'another title' || why === 'another volume number') return 'another title';
   if (why === 'may be the novel') return why;
+  if (why === 'an ebook') return 'ebook';
   return verdict === 'refused' ? 'the checks disagree' : null;
 }
 

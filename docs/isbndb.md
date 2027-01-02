@@ -24,6 +24,8 @@ novels are refused.
 TOKYOPOP gave its older books a second set of numbers around 2010, for ebooks and reissues. Cover sites show the paperback's
 cover for them too, so `is_ebook_isbn` keeps those numbers off volumes.
 
+A book whose Open Library record says it's the ebook is refused, also when a cover site has a picture for it.
+
 An ISBN refused in `isbn_checks` is never saved.
 
 A novel publisher or label, or a publisher the series isn't known to have, is a warning. The book still
