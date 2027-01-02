@@ -238,7 +238,7 @@ async function hasAmazonCover(isbn: string): Promise<boolean | null> {
  * printed (Rave Master 35, Future Diary 11: it closed in 2011). None of those has a picture, and of
  * its 984 saved on Jan 2, 2027 only 30 had none. Wikipedia lists the few real ones among them.
  */
-const TOKYOPOP_LAST = '9781427';
+const TOKYOPOP_LAST = '97814278';
 const maybeNeverPrinted = (isbn: string) =>
   isbn.startsWith(TOKYOPOP_LAST) && seenListings.get(isbn)?.source !== 'wikipedia';
 
