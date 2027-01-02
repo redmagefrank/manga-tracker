@@ -186,15 +186,44 @@ export type IsbnGate = {
   check: (books: readonly CheckedBook[]) => Promise<Map<string, GateVerdict>>;
   /** ISBNs that couldn't be checked. */
   unchecked: Set<string>;
+  /** ISBNs a person, or the publisher's own page, settled as the series' book (known once `check` has run). */
+  settled: Set<string>;
 };
 
 /** Whether an ISBN with this verdict may be saved on a volume that has none. */
 export const mayBeSaved = (v: GateVerdict | undefined) => v === 'confirmed' || v === 'unconfirmed';
 
+/**
+ * Whether a found book may take the place of the saved one. Never of one a person settled: a
+ * search finds the ebook or another printing of it, and that one passes the check as well.
+ */
+export function mayReplace(
+  found: GateVerdict | undefined,
+  saved: { verdict: GateVerdict | undefined; settled: boolean } | null,
+): boolean {
+  if (!mayBeSaved(found)) return false;
+  if (!saved) return true;
+  return !saved.settled && (found === 'confirmed' || saved.verdict === 'refused');
+}
+
+/**
+ * Whether a found date may take the place of the saved one. A source that gives only the year or
+ * month never blurs an exact date, unless the book itself is being replaced.
+ */
+export function betterDate(
+  saved: { date: string | null; approximate: boolean },
+  found: { date: string | null; approximate: boolean },
+  newBook: boolean,
+): boolean {
+  if (!found.date || found.date === saved.date) return false;
+  return !saved.date || saved.approximate || !found.approximate || newBook;
+}
+
 /** Lets everything through: for a series whose books are all entered by hand. */
 export const openGate: IsbnGate = {
   check: async (books) => new Map(books.map((b) => [b.isbn, 'confirmed'])),
   unchecked: new Set(),
+  settled: new Set(),
 };
 
 export function isbnGate(
@@ -215,6 +244,7 @@ export function isbnGate(
   const { listingOf, known = true, googleKey = googleKeyOf() } = opts;
   const checks = new Map<string, IsbnCheck>();
   const unchecked = new Set<string>();
+  const settledByPerson = new Set<string>();
   let loaded = false;
   const load = async () => {
     loaded = true;
@@ -222,7 +252,11 @@ export function isbnGate(
       .from('isbn_checks')
       .select('isbn, edition, number, verdict, why, source, checked_by, book, rules')
       .eq('series_id', seriesId);
-    for (const c of (data ?? []) as IsbnCheck[]) if (c.isbn) checks.set(c.isbn, c);
+    for (const c of (data ?? []) as IsbnCheck[]) {
+      if (!c.isbn) continue;
+      checks.set(c.isbn, c);
+      if (c.checked_by === 'person' && c.verdict === 'confirmed') settledByPerson.add(c.isbn);
+    }
   };
   const current = (b: CheckedBook) => {
     const c = checks.get(b.isbn);
@@ -300,5 +334,5 @@ export function isbnGate(
     }
     return out;
   };
-  return { check, unchecked };
+  return { check, unchecked, settled: settledByPerson };
 }
