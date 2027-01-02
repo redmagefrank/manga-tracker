@@ -19,7 +19,7 @@ import {
   renamedVolume,
 } from './isbn-neighbours.ts';
 import { exactContents } from './exact-contents.ts';
-import { isbnGate, mayBeSaved, openGate, type IsbnGate } from './isbn-gate.ts';
+import { betterDate, isbnGate, mayBeSaved, mayReplace, openGate, type IsbnGate } from './isbn-gate.ts';
 import { fetchLibraryOfCongress } from './library-of-congress.ts';
 import { mangaUpdatesInfo } from './mangaupdates.ts';
 import { normalizeTitle } from './titles.ts';
@@ -774,6 +774,7 @@ type ExistingRow = {
   number: number;
   source: string;
   release_date: string | null;
+  date_approximate: boolean;
   isbn: string | null;
   cover_url: string | null;
   covers_from: number | null;
@@ -800,9 +801,10 @@ async function ownBooksOnly<T extends ParsedVolume>(
     if (!v.isbn) return true;
     const saved = existing.get(v.number)?.isbn;
     if (saved === v.isbn) return true; // already there: what is wrong among the saved ones is put right on its own
-    const verdict = verdicts.get(v.isbn);
-    if (!mayBeSaved(verdict)) return false;
-    return verdict === 'confirmed' || !saved || verdicts.get(saved) === 'refused';
+    return mayReplace(
+      verdicts.get(v.isbn),
+      saved ? { verdict: verdicts.get(saved), settled: gate.settled.has(saved) } : null,
+    );
   };
   const last = Math.max(0, ...found.filter(fits).map((v) => v.number));
   return found.flatMap((v) => {
@@ -981,8 +983,8 @@ async function saveEdition(
   if (!found.length) return { added: 0, updated: 0 };
   const columns =
     edition !== 'standard'
-      ? 'id, number, source, release_date, isbn, cover_url, covers_from, covers_to'
-      : 'id, number, source, release_date, isbn, cover_url';
+      ? 'id, number, source, release_date, date_approximate, isbn, cover_url, covers_from, covers_to'
+      : 'id, number, source, release_date, date_approximate, isbn, cover_url';
   const existingRes = await db.from('volumes').select(columns).eq('series_id', seriesId).eq('edition', edition);
   if (existingRes.error) {
     if (edition !== 'standard' && /covers_(from|to)/.test(existingRes.error.message)) {
@@ -1038,12 +1040,19 @@ async function saveEdition(
       // and a listing's thumbnail (an Open Library upload, a guide book) must not pass for one.
     } else if (!v.inferred) {
       // A source that doesn't know the date never clears a known one: a book still to come would
-      // then count as released.
-      if (v.releaseDate && v.releaseDate !== row.release_date)
-        Object.assign(patch, { release_date: v.releaseDate, date_approximate: v.approximateDate });
+      // then count as released. Nor does one that knows only the year blur an exact one.
       // A corrected ISBN brings its own cover.
       // Not one another line of the series already has (an omnibus listed under a single's number).
       const taken = v.isbn !== row.isbn && otherLines.has(v.isbn);
+      const newBook = Boolean(row.isbn && v.isbn && v.isbn !== row.isbn && !taken);
+      if (
+        betterDate(
+          { date: row.release_date, approximate: row.date_approximate },
+          { date: v.releaseDate, approximate: v.approximateDate },
+          newBook,
+        )
+      )
+        Object.assign(patch, { release_date: v.releaseDate, date_approximate: v.approximateDate });
       if (v.isbn && v.isbn !== row.isbn && !taken) Object.assign(patch, { isbn: v.isbn, cover_url: v.coverUrl });
       if (v.coverUrl && !row.cover_url && !taken) patch.cover_url = v.coverUrl;
       if (row.source === 'inferred') patch.source = 'imported';

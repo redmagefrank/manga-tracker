@@ -5,6 +5,9 @@ version line (☰ menu) shows once that change has reached your phone.
 
 ## January 2, 2027
 
+- An automatic lookup no longer replaces an exact release date with just its year, or a checked ISBN with another
+  printing's. About 135 dates and four ISBNs it had changed are put back (My Sketchy Roommate and GUNBURED × SISTERS,
+  for two).
 - Inside Mari 8 and 9, Today's Menu for the Emiya Family 2 and 4, and Fate/Grand Order: Chaldea Scrapbook had the
   ebook's ISBN and now have the paperback's.
 - Eleven series ComicsOne sold only as ebooks (Hamster Club and Standard Blue, for two) were taken out.
