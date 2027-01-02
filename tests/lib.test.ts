@@ -1657,6 +1657,7 @@ test('a volume out in the last 14 days and not owned is flagged as new', async (
 test("library rebinds (Turtleback, Paw Prints) are never taken for the publisher's book", async () => {
   const { isRebindIsbn } = await import('../supabase/functions/_shared/volume-parse.ts');
   assert.ok(isRebindIsbn('9781428709591'));
+  assert.ok(isRebindIsbn('9781451714333')); // Paw Prints' InuYasha VIZBIG 1
   assert.ok(!isRebindIsbn('9780345481436'));
   // Listings: the rebind is skipped, Del Rey's listing kept.
   const parsed = parseVolumes(
