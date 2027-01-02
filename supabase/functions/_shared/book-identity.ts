@@ -28,6 +28,8 @@ export type BookFacts = {
   publisher?: string | null;
   subjects?: readonly string[];
   isbn?: string | null;
+  /** The record says it's the ebook: its number isn't the printed book's. */
+  ebook?: boolean;
 };
 
 export type SeriesIdentity = {
@@ -58,7 +60,8 @@ export type Reason =
   | 'another publisher'
   | 'no author or publisher given'
   | 'only the title is known'
-  | 'may be the novel';
+  | 'may be the novel'
+  | 'an ebook';
 /** Unconfirmed because something about the book speaks against it, not just for lack of proof. */
 export const SPEAKS_AGAINST: ReadonlySet<Reason> = new Set<Reason>([
   'another title',
@@ -67,6 +70,7 @@ export const SPEAKS_AGAINST: ReadonlySet<Reason> = new Set<Reason>([
   'another publisher',
   'only the title is known',
   'may be the novel',
+  'an ebook',
 ]);
 export type Identity = { verdict: 'confirmed' | 'unconfirmed' | 'refused'; why?: Reason };
 
@@ -252,6 +256,8 @@ export function bookIdentity(
   const refused = (why: Reason): Identity => ({ verdict: 'refused', why });
   const unsure = (why: Reason): Identity => ({ verdict: 'unconfirmed', why });
   const confirmed: Identity = { verdict: 'confirmed' };
+  // Denpa's and ComicsOne's ebooks have the paperback's title, writer and cover everywhere (Jan 2, 2027).
+  if (book.ebook || doubt === 'an ebook') return unsure('an ebook');
   const { parents, spinOffs, creators, publishers } = series;
   // Catalogues drop a leading "A", and don't have the words AniList adds in brackets.
   const names = [

@@ -3,6 +3,12 @@
 What changed in Manga Tracker, newest first. The label in quotes is what the app's
 version line (☰ menu) shows once that change has reached your phone.
 
+## January 2, 2027
+
+- Inside Mari 8 and 9, Today's Menu for the Emiya Family 2 and 4, and Fate/Grand Order: Chaldea Scrapbook had the
+  ebook's ISBN and now have the paperback's.
+- Eleven series ComicsOne sold only as ebooks (Hamster Club and Standard Blue, for two) were taken out.
+
 ## January 1, 2027
 
 - Faeries' Landing 3, 9 and 10 had the number of a later ebook or reissue and now have the paperback's. Twelve more of its

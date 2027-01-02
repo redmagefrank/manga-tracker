@@ -39,6 +39,7 @@ type OpenLibraryEdition = {
   authors?: Named[];
   contributions?: Named[];
   publishers?: Named[];
+  physical_format?: string;
 };
 const list = (v: Named[] | undefined): string[] =>
   (Array.isArray(v) ? v : []).map((x) => (typeof x === 'string' ? x : x?.name)).filter((x): x is string => Boolean(x));
@@ -79,6 +80,7 @@ export async function isbnRecords(isbns: readonly string[]): Promise<Map<string,
               authors: [...new Set([...list(d?.authors), ...list(w?.authors), ...list(d?.contributions)])],
               publisher: [...new Set([...list(d?.publishers), ...list(w?.publishers)])].join('; ') || null,
               isbn,
+              ...(/\be-?book\b/i.test(d?.physical_format ?? '') ? { ebook: true } : {}),
             }
           : null,
       );
